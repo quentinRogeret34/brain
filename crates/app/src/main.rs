@@ -4,9 +4,11 @@ mod mcp_client;
 
 use brain_core::{
     AgentEvent, AgentSpec, AgentToolbox, Board, BoardNode, ChatClient, ChatMessage, ChatThread,
-    ChatTurn, CliBackendInfo, DEFAULT_BASE_URL, Drawing, Item, NoteRevision, OpenRouter, Proposal,
-    Scored, Store, Suggestion, SyncClient, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus,
-    builtin_agents, detect_cli_backends, extract_citations, pick_auto_backend, rrf, run_cli_agent,
+    ChatTurn, CliBackendInfo, ConnectorConfig, ConnectorSecrets, ConnectorSpec, ConnectorStatus,
+    DEFAULT_BASE_URL, Drawing, ExternalResource, Item, NoteRevision, OpenRouter, Proposal, Scored,
+    Store, Suggestion, SyncClient, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus,
+    builtin_agents, connectors as native_connectors, detect_cli_backends, extract_citations,
+    pick_auto_backend, rrf, run_cli_agent,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -24,6 +26,7 @@ const CHAT_CLI_MODEL_SETTING: &str = "chat_cli_model";
 const CHAT_BASE_URL_SETTING: &str = "chat_base_url";
 const SYNC_CONFIG_SETTING: &str = "sync_config";
 const SYNC_LAST_SETTING: &str = "sync_last";
+const CONNECTORS_SETTING: &str = "connectors_config";
 const DEVICE_ID_SETTING: &str = "device_id";
 const KEYRING_SERVICE: &str = "brain";
 const KEYRING_USER: &str = "openrouter";
@@ -39,6 +42,7 @@ struct AppState {
     api_key: Mutex<Option<String>>,
     mcp: Arc<Clients>,
     sync: SyncClient,
+    http: reqwest::Client,
     chat_tasks: Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
 }
 
@@ -1482,6 +1486,185 @@ async fn sync_now(state: State<'_, AppState>) -> CmdResult<SyncStatus> {
     Ok(status)
 }
 
+/* Native 1-Click Connectors & @Mentions */
+
+fn connector_keyring(id: &str) -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, &format!("connector:{id}"))
+}
+
+fn load_connector_secrets(id: &str) -> ConnectorSecrets {
+    let mut secrets: ConnectorSecrets = connector_keyring(id)
+        .ok()
+        .and_then(|e| e.get_password().ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    // Convenience: Google Drive connector reuses Drive sync OAuth tokens when not overridden.
+    if id == "google_drive" && !secrets.values.contains_key("access_token") {
+        let sync_sec = load_sync_secrets();
+        if let Some(v) = sync_sec.gdrive_access_token {
+            secrets.values.insert("access_token".into(), v);
+        }
+        if let Some(v) = sync_sec.gdrive_refresh_token {
+            secrets.values.entry("refresh_token".into()).or_insert(v);
+        }
+        if let Some(v) = sync_sec.gdrive_client_id {
+            secrets.values.entry("client_id".into()).or_insert(v);
+        }
+        if let Some(v) = sync_sec.gdrive_client_secret {
+            secrets.values.entry("client_secret".into()).or_insert(v);
+        }
+    }
+    secrets
+}
+
+fn save_connector_secrets(id: &str, secrets: &ConnectorSecrets) -> CmdResult<()> {
+    let entry = connector_keyring(id).map_err(err)?;
+    let raw = serde_json::to_string(secrets).map_err(err)?;
+    entry.set_password(&raw).map_err(err)
+}
+
+fn merge_connector_secrets(id: &str, incoming: HashMap<String, String>) -> ConnectorSecrets {
+    let mut merged = load_connector_secrets(id);
+    for (k, v) in incoming {
+        let trimmed = v.trim();
+        if !trimmed.is_empty() {
+            merged.values.insert(k, trimmed.to_string());
+        }
+    }
+    merged
+}
+
+fn load_connector_configs(store: &Store) -> Vec<ConnectorConfig> {
+    store
+        .setting(CONNECTORS_SETTING)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_connector_configs(store: &Store, configs: &[ConnectorConfig]) -> CmdResult<()> {
+    let raw = serde_json::to_string(configs).map_err(err)?;
+    store.set_setting(CONNECTORS_SETTING, &raw).map_err(err)
+}
+
+fn status_for_connector(id: &str, configs: &[ConnectorConfig]) -> ConnectorStatus {
+    let cfg = configs.iter().find(|c| c.id == id);
+    let cli = native_connectors::detect_cli_for(id);
+    let secrets = load_connector_secrets(id);
+    let mut has_secrets: Vec<String> = secrets.values.keys().cloned().collect();
+    has_secrets.sort();
+    ConnectorStatus {
+        id: id.to_string(),
+        installed: cfg.map(|c| c.enabled).unwrap_or(false),
+        cli_detected: cli.is_some(),
+        cli_label: cli,
+        has_secrets,
+        settings: cfg.map(|c| c.settings.clone()).unwrap_or_default(),
+    }
+}
+
+#[derive(Serialize)]
+struct ConnectorsCatalogView {
+    specs: Vec<ConnectorSpec>,
+    statuses: Vec<ConnectorStatus>,
+}
+
+#[tauri::command]
+fn connectors_catalog(state: State<AppState>) -> CmdResult<ConnectorsCatalogView> {
+    let configs = load_connector_configs(&state.store.lock().unwrap());
+    let specs = native_connectors::all_specs();
+    let statuses = specs
+        .iter()
+        .map(|s| status_for_connector(&s.id, &configs))
+        .collect();
+    Ok(ConnectorsCatalogView { specs, statuses })
+}
+
+#[tauri::command]
+fn connector_install(
+    state: State<AppState>,
+    id: String,
+    settings: HashMap<String, String>,
+    secrets: HashMap<String, String>,
+) -> CmdResult<ConnectorStatus> {
+    if !secrets.is_empty() {
+        let merged = merge_connector_secrets(&id, secrets);
+        save_connector_secrets(&id, &merged)?;
+    }
+    let store = state.store.lock().unwrap();
+    let mut configs = load_connector_configs(&store);
+    configs.retain(|c| c.id != id);
+    configs.push(ConnectorConfig {
+        id: id.clone(),
+        enabled: true,
+        settings,
+    });
+    save_connector_configs(&store, &configs)?;
+    Ok(status_for_connector(&id, &configs))
+}
+
+#[tauri::command]
+fn connector_uninstall(state: State<AppState>, id: String) -> CmdResult<()> {
+    let store = state.store.lock().unwrap();
+    let mut configs = load_connector_configs(&store);
+    configs.retain(|c| c.id != id);
+    save_connector_configs(&store, &configs)?;
+    if let Ok(entry) = connector_keyring(&id) {
+        let _ = entry.delete_credential();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn connector_test(
+    state: State<'_, AppState>,
+    id: String,
+    settings: HashMap<String, String>,
+    secrets: HashMap<String, String>,
+) -> CmdResult<String> {
+    let config = ConnectorConfig {
+        id: id.clone(),
+        enabled: true,
+        settings,
+    };
+    let effective = merge_connector_secrets(&id, secrets);
+    native_connectors::test_connector(&state.http, &config, &effective)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn connector_search(
+    state: State<'_, AppState>,
+    query: String,
+    kind: Option<String>,
+    connector: Option<String>,
+    limit: Option<usize>,
+) -> CmdResult<Vec<ExternalResource>> {
+    let configs = load_connector_configs(&state.store.lock().unwrap());
+    let enabled: Vec<(ConnectorConfig, ConnectorSecrets)> = configs
+        .into_iter()
+        .filter(|c| c.enabled)
+        .map(|c| {
+            let sec = load_connector_secrets(&c.id);
+            (c, sec)
+        })
+        .collect();
+    if enabled.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(native_connectors::search_all(
+        &state.http,
+        &enabled,
+        &query,
+        kind.as_deref(),
+        connector.as_deref(),
+        limit.unwrap_or(16),
+    )
+    .await)
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -1494,6 +1677,7 @@ fn main() {
                 api_key: Mutex::new(api_key),
                 mcp: Arc::new(Clients::default()),
                 sync: SyncClient::new(),
+                http: reqwest::Client::new(),
                 chat_tasks: Mutex::new(HashMap::new()),
             });
 
@@ -1611,7 +1795,12 @@ fn main() {
             get_sync_config,
             save_sync_config,
             sync_test,
-            sync_now
+            sync_now,
+            connectors_catalog,
+            connector_install,
+            connector_uninstall,
+            connector_test,
+            connector_search
         ])
         .run(tauri::generate_context!())
         .expect("impossible de lancer Brain");

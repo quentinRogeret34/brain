@@ -83,11 +83,12 @@ function plainText(markdown) {
 }
 
 const editor = BrainEditor.create($("#body"), {
-  placeholderText: "Écris tes idées... Tape / pour insérer un bloc, [[ pour lier une note.",
+  placeholderText: "Écris tes idées... Tape / pour un bloc, [[ pour une note, @ pour mentionner (commit, branche, Drive, image).",
   onChange: () => onEdit(),
   onOpenLink: (title) => openLink(title),
   onHoverLink: (title, anchor) => hoverLink(title, anchor),
   getNoteTitles: () => state.allItems.filter((item) => item.id !== state.note?.id).map((item) => item.title),
+  searchResources: (query, kind) => window.BrainConnectors?.searchResources(query, kind) ?? [],
   isResolved: (title) => findByTitle(title) !== null,
   extraSlash: EXTRA_SLASH,
   renderBlock: (...args) => renderBlock(...args),
@@ -1196,10 +1197,13 @@ function placeBelow(layer, anchor, align) {
   layer.hidden = false;
   const rect = anchor.getBoundingClientRect();
   const width = layer.offsetWidth;
+  const height = layer.offsetHeight;
   let left = align === "end" ? rect.right - width : rect.left;
   left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+  const fitsBelow = rect.bottom + 8 + height <= window.innerHeight - 8;
+  const top = fitsBelow ? rect.bottom + 8 : Math.max(8, rect.top - height - 8);
   layer.style.left = `${left}px`;
-  layer.style.top = `${rect.bottom + 8}px`;
+  layer.style.top = `${top}px`;
   layer.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`);
 }
 

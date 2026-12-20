@@ -25,6 +25,15 @@ const checks = [
     ],
   },
   {
+    file: path.join(uiDir, "connector-hub.css"),
+    rules: [
+      { name: "no hardcoded hex colors", regex: /#[0-9a-fA-F]{3,8}\b/g },
+      { name: "no hardcoded rgb/rgba colors", regex: /rgba?\(/g },
+      { name: "no hardcoded font-size in px", regex: /font-size:\s*\d+px/g },
+      { name: "no font-weight 700", regex: /font-weight:\s*700\b/g },
+    ],
+  },
+  {
     file: path.join(uiDir, "capture.html"),
     rules: [
       { name: "no hardcoded hex colors", regex: /#[0-9a-fA-F]{3,8}\b/g },

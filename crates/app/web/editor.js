@@ -486,6 +486,46 @@ const FORMAT_BUTTONS = [
 ];
 
 
+function mentionSource(searchResources) {
+  return async (context) => {
+    const match = context.matchBefore(/(?:^|\s)@[^\s@]*$/);
+    if (!match) return null;
+    const atOffset = match.text.lastIndexOf("@");
+    const from = match.from + atOffset;
+    const raw = match.text.slice(atOffset + 1);
+    let kind = null;
+    let query = raw;
+    const colon = raw.indexOf(":");
+    if (colon > 0) {
+      const k = raw.slice(0, colon).toLowerCase();
+      if (["commit", "branch", "repo", "project", "pr", "issue", "doc", "image", "file"].includes(k)) {
+        kind = k;
+        query = raw.slice(colon + 1);
+      }
+    }
+    let resources = [];
+    try {
+      resources = (await searchResources(query, kind)) || [];
+    } catch {
+      resources = [];
+    }
+    if (!resources.length) return null;
+    return {
+      from,
+      filter: false,
+      options: resources.slice(0, 12).map((res) => ({
+        label: res.title,
+        detail: `${res.connector} · ${res.kind}`,
+        type: "variable",
+        apply: (view, _completion, start, end) => {
+          const insert = `${res.markdown} `;
+          view.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: start + insert.length } });
+        },
+      })),
+    };
+  };
+}
+
 export function create(parent, options = {}) {
   const {
     doc = "",
@@ -493,6 +533,7 @@ export function create(parent, options = {}) {
     onOpenLink = () => {},
     onHoverLink = () => {},
     getNoteTitles = () => [],
+    searchResources = async () => [],
     isResolved = () => true,
     placeholderText = "",
     extraSlash = [],
@@ -514,7 +555,11 @@ export function create(parent, options = {}) {
     decorations(isResolved),
     blockField(hooks),
     selectionToolbar(FORMAT_BUTTONS),
-    autocompletion({ override: [slashSource(extraSlash), wikiSource(getNoteTitles)], icons: false, closeOnBlur: true }),
+    autocompletion({
+      override: [slashSource(extraSlash), wikiSource(getNoteTitles), mentionSource(searchResources)],
+      icons: false,
+      closeOnBlur: true,
+    }),
     keymap.of([
       { key: "Mod-b", run: (view) => wrap(view, "**") },
       { key: "Mod-i", run: (view) => wrap(view, "*") },
@@ -550,7 +595,9 @@ export function create(parent, options = {}) {
       const line = update.state.doc.lineAt(head);
       const before = line.text.slice(0, head - line.from);
       // Dispatching from inside an update listener is not allowed, so defer it.
-      if (before.endsWith("[[") || /^\s*\/$/.test(before)) setTimeout(() => startCompletion(update.view));
+      if (before.endsWith("[[") || /^\s*\/$/.test(before) || /(?:^|\s)@$/.test(before)) {
+        setTimeout(() => startCompletion(update.view));
+      }
     }),
     EditorView.domEventHandlers({
       mousedown(event, view) {

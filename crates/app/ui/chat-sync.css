@@ -1035,6 +1035,27 @@ body.is-resizing-chat .chat-resizer::after {
   color: var(--text-muted);
 }
 
+.chat-backend-btn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--space-6);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  margin-right: auto;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.chat-backend-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
 .chat-send-btn {
   margin-left: auto;
   min-width: 28px;

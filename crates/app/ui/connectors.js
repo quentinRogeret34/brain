@@ -53,7 +53,7 @@ async function onExternalChange() {
 
 /* Brain as an MCP client: external servers */
 
-async function openConnectors() {
+async function openConnectors(initialTab) {
   closeFloating();
   if ($("#settings").open) $("#settings").close();
   connectors.servers = await call("mcp_servers");
@@ -62,6 +62,7 @@ async function openConnectors() {
   connectors.tool = null;
   $("#connectors").showModal();
   renderConnectors();
+  window.BrainConnectors?.renderHub($("#connectors"), { tab: initialTab });
 }
 
 function renderConnectors() {

@@ -173,6 +173,7 @@
     proposalStates: new Map(), // proposal.id -> "applied" | "ignored"
     threadMenuOpen: false,
     mention: { open: false, query: "", index: 0, triggerStart: -1 },
+    effectiveBackend: null,
     rafId: null,
     listenersBound: false,
     refs: {},
@@ -1130,7 +1131,7 @@
   function renderEmptyState() {
     const spec = currentAgentSpec();
     const starters = AGENT_STARTERS[spec.id] ?? AGENT_STARTERS.chat;
-    const noKey = state.settings && !state.settings.has_key;
+    const noKey = chat.effectiveBackend === "api" && state.settings && !state.settings.has_key;
 
     return el(
       "div",
@@ -1211,25 +1212,62 @@
 
   /* @ Mention / Attach note picker */
 
+  let mentionSearchSeq = 0;
+
   function mentionCandidates() {
     const q = chat.mention.query.trim().toLowerCase();
     const excluded = new Set(chat.attachedIds);
-    return state.allItems
+    const notes = state.allItems
       .filter((item) => !excluded.has(item.id))
       .filter((item) => !q || (item.title || UNTITLED).toLowerCase().includes(q))
-      .slice(0, 8);
+      .slice(0, 6)
+      .map((item) => ({ kind: "note", item }));
+    const external = (chat.mention.resources || []).slice(0, 6).map((res) => ({ kind: "resource", res }));
+    return [...notes, ...external];
   }
 
   function openMentionPicker(triggerStart = -1, query = "") {
-    chat.mention = { open: true, query, index: 0, triggerStart };
+    chat.mention = { open: true, query, index: 0, triggerStart, resources: chat.mention.resources || [] };
     renderMentionPicker();
+    if (window.BrainConnectors?.searchResources) {
+      const seq = ++mentionSearchSeq;
+      window.BrainConnectors.searchResources(query, null).then((list) => {
+        if (seq !== mentionSearchSeq || !chat.mention.open) return;
+        chat.mention.resources = Array.isArray(list) ? list : [];
+        renderMentionPicker();
+      });
+    }
   }
 
   function closeMentionPicker() {
     if (!chat.mention.open) return;
     chat.mention.open = false;
     chat.mention.triggerStart = -1;
+    chat.mention.resources = [];
     if (chat.refs.mentionPop) chat.refs.mentionPop.hidden = true;
+  }
+
+  function insertMentionResource(res) {
+    const ta = chat.refs.input;
+    if (ta) {
+      const pos = ta.selectionStart ?? ta.value.length;
+      const start = chat.mention.triggerStart >= 0 ? chat.mention.triggerStart : pos;
+      const before = ta.value.slice(0, start);
+      const after = ta.value.slice(pos);
+      const snippet = `${res.markdown} `;
+      ta.value = `${before}${snippet}${after}`;
+      ta.selectionStart = ta.selectionEnd = before.length + snippet.length;
+      autosizeInput();
+      updateComposerState();
+    }
+    closeMentionPicker();
+    ta?.focus();
+  }
+
+  function pickMentionEntry(entry) {
+    if (!entry) return;
+    if (entry.kind === "resource") insertMentionResource(entry.res);
+    else attachNote(entry.item);
   }
 
   function attachNote(item) {
@@ -1266,15 +1304,31 @@
     }
     chat.mention.index = Math.max(0, Math.min(chat.mention.index, items.length - 1));
     pop.replaceChildren(
-      ...items.map((item, idx) =>
-        el(
+      ...items.map((entry, idx) => {
+        const isRes = entry.kind === "resource";
+        const iconName = isRes
+          ? entry.res.kind === "image"
+            ? "image"
+            : entry.res.kind === "commit"
+              ? "git-commit"
+              : entry.res.kind === "branch" || entry.res.kind === "repo"
+                ? "git-branch"
+                : "file-text"
+          : entry.item.private
+            ? "lock"
+            : "lines";
+        const titleText = isRes ? entry.res.title : entry.item.title || UNTITLED;
+        const badgeText = isRes
+          ? `${entry.res.connector} · ${entry.res.kind}`
+          : boardName(entry.item.board_id);
+        return el(
           "button",
           {
             type: "button",
             class: idx === chat.mention.index ? "chat-mention-item is-selected" : "chat-mention-item",
             onmousedown: (e) => {
               e.preventDefault();
-              attachNote(item);
+              pickMentionEntry(entry);
             },
             onmousemove: () => {
               if (chat.mention.index !== idx) {
@@ -1283,11 +1337,11 @@
               }
             },
           },
-          item.private ? uiIcon("lock") : uiIcon("lines"),
-          el("span", { class: "chat-mention-title", text: item.title || UNTITLED }),
-          boardName(item.board_id) ? el("span", { class: "chat-mention-board", text: boardName(item.board_id) }) : null,
-        ),
-      ),
+          uiIcon(iconName),
+          el("span", { class: "chat-mention-title", text: titleText }),
+          badgeText ? el("span", { class: "chat-mention-board", text: badgeText }) : null,
+        );
+      }),
     );
   }
 
@@ -1635,9 +1689,12 @@
     try {
       const info = await invoke("detect_chat_backends");
       const eff = info?.effective ?? "claude";
+      chat.effectiveBackend = eff;
       chat.refs.backendBtn.textContent = backendShortLabel(eff);
       chat.refs.backendBtn.title = `Moteur actif : ${backendShortLabel(eff)} (${info?.configured === "auto" ? "auto" : "manuel"}). Cliquer pour changer.`;
+      if (!chat.messages.length) renderMessages();
     } catch {
+      chat.effectiveBackend = "claude";
       chat.refs.backendBtn.textContent = "Local";
     }
   }
@@ -1762,7 +1819,7 @@
         }
         if (event.key === "Enter") {
           event.preventDefault();
-          if (items[chat.mention.index]) attachNote(items[chat.mention.index]);
+          if (items[chat.mention.index]) pickMentionEntry(items[chat.mention.index]);
           return;
         }
         if (event.key === "Escape") {
