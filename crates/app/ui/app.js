@@ -1241,6 +1241,7 @@ function openMenu(anchor, options, currentValue, onPick, footer) {
           },
         },
         option.status === undefined ? null : el("span", { class: "status-dot" }),
+        option.icon ? (typeof option.icon === "string" ? icon(option.icon) : option.icon) : null,
         el("span", { text: option.label }),
         check,
       );
