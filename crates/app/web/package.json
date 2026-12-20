@@ -1,0 +1,29 @@
+{
+  "name": "brain-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "npm run build:editor && npm run build:mermaid && npm run build:excalidraw",
+    "build:editor": "esbuild editor.js --bundle --minify --format=iife --global-name=BrainEditor --target=safari16 --outfile=../ui/vendor/editor.js",
+    "build:mermaid": "esbuild mermaid-entry.js --bundle --minify --format=iife --global-name=BrainMermaid --target=safari16 --outfile=../ui/vendor/mermaid.js",
+    "build:excalidraw": "esbuild excalidraw-entry.js --bundle --minify --format=iife --global-name=BrainExcalidraw --target=safari16 --conditions=production --define:process.env.NODE_ENV='\"production\"' --define:import.meta.env='{}' --loader:.woff2=file --loader:.ttf=file --outfile=../ui/vendor/excalidraw/excalidraw.js && rm -rf ../ui/vendor/excalidraw/fonts && cp -R node_modules/@excalidraw/excalidraw/dist/prod/fonts ../ui/vendor/excalidraw/fonts && rm -rf ../ui/vendor/excalidraw/fonts/Xiaolai",
+    "check:ui": "node check-ui.mjs"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@excalidraw/excalidraw": "^0.18.1",
+    "@lezer/highlight": "^1.2.5",
+    "codemirror": "^6.0.2",
+    "mermaid": "^13.0.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

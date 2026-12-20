@@ -1,0 +1,55 @@
+# Brain - design system
+
+Inspired by two references: a calm feed of notes on a warm canvas (sidebar + floating rounded panel + pill dock), and a focused editor with a dark AI helper and a guided tour. Accent is a deep green-teal ("sapin") instead of orange; cyan is reserved for AI signals.
+
+Usage rules (spacing, type, motion, layout) taken from the competitor study live in the Obsidian note "Brain - règles UI" (vault `01 - PROJETS/NOTES`). Tokens live in `crates/app/ui/tokens.css`, components in `crates/app/ui/style.css`. Light and dark themes follow `prefers-color-scheme`. Never hardcode a color, size or radius in a component: use a token.
+
+## Tokens
+
+- Surfaces: `--canvas` (window, sidebar), `--surface` (main panel, dialogs), `--surface-sunken` (chips, selects, crumbs), `--surface-hover`, `--surface-active` (selected nav item).
+- Text: `--text` (titles), `--text-body` (long text), `--text-secondary` (meta), `--text-muted` (placeholders, counts). All pass 4.5:1 on their surfaces.
+- Accent: `--accent` / `--accent-hover` for the single primary action of a view, `--on-accent` for its label, `--accent-soft` / `--accent-ink` for selection and tinted states.
+- AI: `--ai` only for things the AI detected (dots indicator, signal badge, AI popover icon, tour highlight).
+- Inverse: `--inverse-*` for dark floating helpers (AI popover, tour, toasts), in both themes.
+- Type: `--font-serif` (Newsreader) for page titles, note titles, dialog titles and the brand; `--font-sans` (Inter) for everything else. Scale `--text-xs` 12 to `--text-3xl` 40.
+- Space: 4 px grid, `--space-1` to `--space-16` (2 px only between list rows). Control heights: `--control-sm` 32 (nav, menus, icon buttons), `--control-md` 34 (buttons, selects), `--control-lg` 40 (dock, palette search); 44 px minimum on coarse pointers.
+- Radius: `--radius-xs` 4 (checkboxes, highlights), `--radius-sm` 6 (chips, kbd), `--radius-md` 8 (buttons, inputs, list items), `--radius-lg` 12 (entries, popovers), `--radius-xl` 16 (panel, dialogs), `--radius-pill` (nav items, dock).
+- Icons: `--icon-sm` 14 (menus, small controls), `--icon-md` 16 (interface), `--icon-lg` 18 (palette). Lucide stroke 1.75.
+- Layout: `--sidebar-width` 248, `--inspector-width` 320, `--reading-width` 700 (680-720 px measure).
+- Elevation: one per element, shadow only: `--shadow-xs` (segmented/cards), `--shadow-panel`, `--shadow-float` (dock), `--shadow-pop` (menus, popovers, dialogs, toasts). Backdrop: `--backdrop`.
+- Motion: `--ease-out`, `--dur-fast` 100 ms for hovers, `--dur` 150 ms for menus and popovers, `--dur-slow` 300 ms for dialogs and panels. No bounce. Disabled under `prefers-reduced-motion`.
+- Note body: `--text-note` 16 px, line height 1.7, tracking -0.011em.
+
+## Components
+
+- `.btn` + `.btn-primary` | `.btn-secondary` | `.btn-danger` | `.btn-inverse`, `.btn-pill` for the dock.
+- `.icon-btn` (32 px), `.icon-btn-sm` (24), `.icon-btn-lg` (40, round). `.is-active` for toggled tools.
+- Two-step destructive buttons: `armable()` in `app.js` swaps the content for "Confirmer" with `.is-armed` for 3 s. No native `confirm()`.
+- `.chip` (board label), `.chip-quiet` (Beta badge), `.kbd`, `.input`, `.select`.
+- Sidebar: `.brand`, `.nav-item` (pill, `.is-active`), `.section-head`, `.nav-list`, `.board-row` (count swaps for a delete button on hover), `.outline` (notes of the open note's board).
+- Feed: `.page-head` + serif `.page-title`, `.entry` (title, `.entry-meta` with dots and chip, 3-line `.entry-body`, hover `.entry-actions`), `.empty-state`.
+- `.dock`: floating pill at the bottom of the panel with the primary capture action.
+- Editor: `.note-bar` (back, board crumb picker, title, word count, tools), `.note-doc` (700 px reading column, serif autosized title, body with contextual Bear-style Markdown hiding and Focus mode dimming/typewriter scrolling), `.ai-dots` indicator.
+- Floating layers: `.menu` (light), `.popover-inverse` (dark, with arrow via `--arrow-x` / `--arrow-y`), `.tour` (progress segments, Passer / Suivant), `.palette` (⌘K), `.dialog`, `.toast` (with optional action, e.g. Annuler).
+
+- Status: `.status-dot` / `.status-chip` / `.status-pill`, colour from `[data-status]` (`active` accent, `on_hold` `--warning`, `done` muted, `dropped` dashed).
+- `.segmented` (Liste / Kanban / Canvas), `.check-label`, `.kanban` + `.kanban-col` + `.kanban-card`, `.tasks` + `.task-row`.
+- `.bulkbar` and `.focus-chip`: dark pills at the bottom of the panel, like the dock.
+- `.tabs` + `.tab`, `.inspector` (320 px right panel: properties, AI suggestions, links), `.suggestion` rows with shared terms.
+- `.explore` dialog with a breadcrumb trail, `.theme-picker` with swatches.
+- Canvas (`canvas.js`): `.canvas-viewport` (adaptive dotted grid from `--grid` and `--grid-alpha`, semantic zoom `.is-zoom-far` / `.is-zoom-micro`), `.canvas-node.is-note|is-board|is-section` (hover connection anchors), `.canvas-links` (cubic Bezier paths from card borders: wiki links in accent, manual links in `--border-strong`, AI suggestions dashed `--ai`), `.canvas-guide`, `.canvas-zoom`, `.canvas-minimap`.
+
+- Diagrams and drawings: `.cm-block` (rendered ```mermaid / ```drawing block in the editor, tools on hover), `.diagram-dialog` (code + live preview), `.drawing-dialog` (full-screen Excalidraw), `.canvas-node.is-drawing` and `.canvas-node-visual`. Mermaid colours come from the tokens (`initMermaid` in `diagrams.js`); drawings are inverted in dark themes like Excalidraw does.
+- MCP: `.mcp-snippet` (copyable command), `.connectors` dialog with `.mcp-tool` rows and `.mcp-runner`.
+
+## Themes
+
+`:root[data-theme="papier|graphite|nuit"]` in `tokens.css` overrides the system palette; "Système" removes the attribute. Each theme only redefines tokens, never component rules.
+
+## Rules
+
+- One primary (accent) action per view: "Nouvelle note" in the header or the dock.
+- Icons are Lucide-style strokes (1.75) from the SVG sprite in `index.html`; no emoji or glyph icons.
+- Copy is French, short, and names the action ("Mettre à la corbeille", "Lier", "Retirer").
+- Focus is always visible (`:focus-visible` uses `--accent`); selection, caret and scrollbars are themed.
+- Automated lint: `cd crates/app/web && npm run check:ui` checks for hardcoded colors, shadows, font sizes, and forbidden weight 700.

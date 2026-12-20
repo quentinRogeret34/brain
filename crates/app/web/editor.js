@@ -1,0 +1,617 @@
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  drawSelection,
+  keymap,
+  placeholder,
+  showTooltip,
+} from "@codemirror/view";
+import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
+import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { autocompletion, closeBrackets, completionKeymap, startCompletion } from "@codemirror/autocomplete";
+import { tags as t } from "@lezer/highlight";
+
+const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
+const TASK = /^(\s*(?:[-*+]|\d+[.)])\s)\[( |x|X)\]/;
+const HEADING_PREFIX = /^(#{1,6})\s+/;
+const QUOTE_PREFIX = /^>\s?/;
+const INLINE_SYNTAX = [
+  { regex: /`([^`\n]+)`/g, open: 1, close: 1 },
+  { regex: /\*\*([^*\n]+)\*\*/g, open: 2, close: 2 },
+  { regex: /~~([^~\n]+)~~/g, open: 2, close: 2 },
+  { regex: /(?<!\*)\*([^*\n]+)\*(?!\*)/g, open: 1, close: 1 },
+];
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const refreshLinks = StateEffect.define();
+const refreshBlocks = StateEffect.define();
+const FENCE_OPEN = /^```\s*(mermaid|drawing)\s*$/;
+const FENCE_CLOSE = /^```\s*$/;
+
+// Fenced ```mermaid and ```drawing blocks: rendered as widgets by the host app.
+function findBlocks(doc) {
+  const blocks = [];
+  for (let n = 1; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    const open = FENCE_OPEN.exec(line.text);
+    if (!open) continue;
+    for (let m = n + 1; m <= doc.lines; m++) {
+      const end = doc.line(m);
+      if (!FENCE_CLOSE.test(end.text)) continue;
+      const start = Math.min(line.to + 1, end.from);
+      blocks.push({ kind: open[1], from: line.from, to: end.to, contentFrom: start, contentTo: end.from, content: doc.sliceString(start, end.from).replace(/\n$/, "") });
+      n = m;
+      break;
+    }
+  }
+  return blocks;
+}
+
+class BlockWidget extends WidgetType {
+  constructor(block, hooks) {
+    super();
+    this.block = block;
+    this.hooks = hooks;
+    this.version = hooks.version();
+  }
+  eq(other) {
+    return other.block.kind === this.block.kind && other.block.content === this.block.content && other.version === this.version;
+  }
+  toDOM(view) {
+    const dom = document.createElement("div");
+    dom.className = `cm-block cm-block-${this.block.kind}`;
+    const body = document.createElement("div");
+    body.className = "cm-block-body";
+    const tools = document.createElement("div");
+    tools.className = "cm-block-tools";
+    dom.append(body, tools);
+    const position = () => view.posAtDOM(dom);
+    this.hooks.renderBlock(this.block, body, tools, position);
+    dom.addEventListener("mousedown", (event) => {
+      if (event.target.closest(".cm-block-tools")) return;
+      event.preventDefault();
+      if (this.hooks.onBlockClick?.(this.block, position())) return;
+      const line = view.state.doc.lineAt(position());
+      const target = line.number < view.state.doc.lines ? view.state.doc.line(line.number + 1).from : line.from;
+      view.dispatch({ selection: { anchor: target } });
+      view.focus();
+    });
+    return dom;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function blockField(hooks) {
+  const build = (state) => {
+    const head = state.selection.main.head;
+    const marks = [];
+    for (const block of findBlocks(state.doc)) {
+      const inside = head >= block.from && head <= block.to;
+      const widget = new BlockWidget(block, hooks);
+      if (!inside) marks.push(Decoration.replace({ widget, block: true }).range(block.from, block.to));
+      else if (block.kind === "mermaid") marks.push(Decoration.widget({ widget, block: true, side: 1 }).range(block.to));
+    }
+    return Decoration.set(marks, true);
+  };
+  return StateField.define({
+    create: build,
+    update: (value, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refreshBlocks)) ? build(tr.state) : value),
+    provide: (field) => EditorView.decorations.from(field),
+  });
+}
+
+function spriteIcon(name) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG_NS, "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+const highlight = HighlightStyle.define([
+  { tag: t.heading1, fontFamily: "var(--font-serif)", fontSize: "1.65em", fontWeight: "500", letterSpacing: "-0.015em" },
+  { tag: t.heading2, fontFamily: "var(--font-serif)", fontSize: "1.35em", fontWeight: "500", letterSpacing: "-0.01em" },
+  { tag: t.heading3, fontSize: "1.12em", fontWeight: "600" },
+  { tag: [t.heading4, t.heading5, t.heading6], fontWeight: "600" },
+  { tag: t.processingInstruction, color: "var(--text-muted)" },
+  { tag: t.strong, fontWeight: "600", color: "var(--text)" },
+  { tag: t.emphasis, fontStyle: "italic" },
+  { tag: t.strikethrough, textDecoration: "line-through", color: "var(--text-muted)" },
+  { tag: [t.link, t.url], color: "var(--accent)" },
+  {
+    tag: t.monospace,
+    fontFamily: "var(--font-mono)",
+    fontSize: "0.9em",
+    backgroundColor: "var(--surface-sunken)",
+    borderRadius: "var(--radius-xs)",
+    padding: "1px 4px",
+  },
+  { tag: t.quote, color: "var(--text-secondary)" },
+  { tag: t.contentSeparator, color: "var(--text-muted)" },
+]);
+
+const theme = EditorView.theme({
+  "&": { color: "var(--text-body)", backgroundColor: "transparent", fontSize: "var(--text-note)", letterSpacing: "-0.011em" },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": { fontFamily: "var(--font-sans)", lineHeight: "1.7", overflow: "visible" },
+  ".cm-content": { padding: "0", minHeight: "50vh", caretColor: "var(--accent)" },
+  ".cm-line": { padding: "0" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--accent)", borderLeftWidth: "2px" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
+    backgroundColor: "var(--accent-soft) !important",
+  },
+  ".cm-placeholder": { color: "var(--text-muted)" },
+});
+
+class TaskWidget extends WidgetType {
+  constructor(checked) {
+    super();
+    this.checked = checked;
+  }
+  eq(other) {
+    return other.checked === this.checked;
+  }
+  toDOM() {
+    const box = document.createElement("span");
+    box.className = this.checked ? "cm-task is-checked" : "cm-task";
+    box.setAttribute("role", "checkbox");
+    box.setAttribute("aria-checked", String(this.checked));
+    return box;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+function cursorTouches(state, from, to) {
+  for (const range of state.selection.ranges) {
+    if (range.from <= to && range.to >= from) return true;
+  }
+  return false;
+}
+
+function fenceStateBefore(doc, pos) {
+  let inFence = false;
+  const targetLine = doc.lineAt(pos).number;
+  for (let n = 1; n < targetLine; n++) {
+    if (/^\s*```/.test(doc.line(n).text)) inFence = !inFence;
+  }
+  return inFence;
+}
+
+function buildDecorations(view, isResolved) {
+  const marks = [];
+  const doc = view.state.doc;
+  const hidden = Decoration.replace({});
+  for (const { from, to } of view.visibleRanges) {
+    let pos = from;
+    let inFence = fenceStateBefore(doc, from);
+    while (pos <= to) {
+      const line = doc.lineAt(pos);
+      const lineActive = cursorTouches(view.state, line.from, line.to);
+      if (lineActive) marks.push(Decoration.line({ class: "cm-active-line" }).range(line.from));
+      if (/^\s*```/.test(line.text)) {
+        inFence = !inFence;
+        pos = line.to + 1;
+        continue;
+      }
+      if (!inFence) {
+        const occupied = [];
+        const claim = (a, b) => {
+          if (occupied.some(([x, y]) => a < y && b > x)) return false;
+          occupied.push([a, b]);
+          return true;
+        };
+
+        const heading = HEADING_PREFIX.exec(line.text);
+        if (heading) {
+          const level = heading[1].length;
+          if (level <= 3) marks.push(Decoration.line({ class: `cm-h${level}` }).range(line.from));
+          if (!lineActive && claim(line.from, line.from + heading[0].length)) {
+            marks.push(hidden.range(line.from, line.from + heading[0].length));
+          }
+        } else {
+          const quote = QUOTE_PREFIX.exec(line.text);
+          if (quote) {
+            marks.push(Decoration.line({ class: "cm-quote-line" }).range(line.from));
+            if (!lineActive && claim(line.from, line.from + quote[0].length)) {
+              marks.push(hidden.range(line.from, line.from + quote[0].length));
+            }
+          }
+        }
+
+        const task = TASK.exec(line.text);
+        if (task) {
+          const start = line.from + task[1].length;
+          if (claim(start, start + 3)) {
+            marks.push(Decoration.replace({ widget: new TaskWidget(task[2] !== " ") }).range(start, start + 3));
+          }
+          if (task[2] !== " ") marks.push(Decoration.line({ class: "cm-task-done" }).range(line.from));
+        }
+
+        for (const match of line.text.matchAll(WIKI_LINK)) {
+          const title = match[1].trim();
+          const start = line.from + match.index;
+          const end = start + match[0].length;
+          marks.push(
+            Decoration.mark({
+              class: isResolved(title) ? "cm-wikilink" : "cm-wikilink is-missing",
+              attributes: { "data-title": title },
+            }).range(start, end),
+          );
+          if (claim(start, end) && !cursorTouches(view.state, start, end)) {
+            const prefixLen = match[2] ? 2 + match[1].length + 1 : 2;
+            marks.push(hidden.range(start, start + prefixLen));
+            marks.push(hidden.range(end - 2, end));
+          }
+        }
+
+        for (const { regex, open, close } of INLINE_SYNTAX) {
+          for (const match of line.text.matchAll(regex)) {
+            const start = line.from + match.index;
+            const end = start + match[0].length;
+            if (cursorTouches(view.state, start, end)) continue;
+            if (!claim(start, end)) continue;
+            marks.push(hidden.range(start, start + open));
+            marks.push(hidden.range(end - close, end));
+          }
+        }
+      }
+      pos = line.to + 1;
+    }
+  }
+  return Decoration.set(marks, true);
+}
+
+function decorations(isResolved) {
+  return ViewPlugin.fromClass(
+    class {
+      constructor(view) {
+        this.decorations = buildDecorations(view, isResolved);
+      }
+      update(update) {
+        const forced = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLinks)));
+        if (update.docChanged || update.viewportChanged || update.selectionSet || forced) {
+          this.decorations = buildDecorations(update.view, isResolved);
+        }
+      }
+    },
+    { decorations: (plugin) => plugin.decorations },
+  );
+}
+
+function toggleTask(view, pos) {
+  const line = view.state.doc.lineAt(pos);
+  const task = TASK.exec(line.text);
+  if (!task) return false;
+  const at = line.from + task[1].length + 1;
+  view.dispatch({ changes: { from: at, to: at + 1, insert: task[2] === " " ? "x" : " " } });
+  return true;
+}
+
+function wrap(view, marker) {
+  view.dispatch(
+    view.state.changeByRange((range) => {
+      const text = view.state.sliceDoc(range.from, range.to);
+      const wrapped = text.startsWith(marker) && text.endsWith(marker) && text.length >= marker.length * 2;
+      const insert = wrapped ? text.slice(marker.length, text.length - marker.length) : marker + text + marker;
+      const from = range.from;
+      const offset = wrapped ? 0 : marker.length;
+      return {
+        changes: { from, to: range.to, insert },
+        range: range.empty
+          ? EditorSelection.cursor(from + offset)
+          : EditorSelection.range(from, from + insert.length),
+      };
+    }),
+  );
+  view.focus();
+  return true;
+}
+
+function insertLink(view) {
+  const range = view.state.selection.main;
+  const text = view.state.sliceDoc(range.from, range.to) || "texte";
+  const insert = `[${text}](https://)`;
+  const urlStart = range.from + text.length + 3;
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert },
+    selection: EditorSelection.range(urlStart, urlStart + 8),
+  });
+  view.focus();
+  return true;
+}
+
+function prefixLines(view, prefix) {
+  const { state } = view;
+  const changes = [];
+  const seen = new Set();
+  for (const range of state.selection.ranges) {
+    for (let pos = range.from; pos <= range.to; ) {
+      const line = state.doc.lineAt(pos);
+      if (!seen.has(line.number)) {
+        seen.add(line.number);
+        const existing = /^(#{1,6} |> |[-*+] \[[ xX]\] |[-*+] |\d+\. )/.exec(line.text);
+        const current = existing ? existing[1] : "";
+        const insert = current === prefix ? "" : prefix;
+        changes.push({ from: line.from, to: line.from + current.length, insert });
+      }
+      pos = line.to + 1;
+    }
+  }
+  view.dispatch({ changes });
+  view.focus();
+  return true;
+}
+
+const SLASH = [
+  { label: "Titre 1", detail: "#", insert: "# " },
+  { label: "Titre 2", detail: "##", insert: "## " },
+  { label: "Titre 3", detail: "###", insert: "### " },
+  { label: "Liste", detail: "-", insert: "- " },
+  { label: "Liste numérotée", detail: "1.", insert: "1. " },
+  { label: "Liste à cocher", detail: "- [ ]", insert: "- [ ] " },
+  { label: "Citation", detail: ">", insert: "> " },
+  { label: "Bloc de code", detail: "```", insert: "```\n\n```", cursor: 4 },
+  { label: "Séparateur", detail: "---", insert: "---\n" },
+  { label: "Tableau", detail: "| |", insert: "| Colonne | Colonne |\n| --- | --- |\n|  |  |", cursor: 2 },
+];
+
+function slashSource(extra) {
+  return (context) => slashCompletions(context, extra);
+}
+
+function slashCompletions(context, extra) {
+  const match = context.matchBefore(/^\s*\/[A-Za-zÀ-ÿ0-9 ]*$/);
+  if (!match) return null;
+  const slash = match.from + match.text.indexOf("/");
+  const query = match.text.slice(match.text.indexOf("/") + 1).toLowerCase();
+  if (query.includes("  ")) return null;
+  return {
+    from: slash,
+    filter: false,
+    options: [...SLASH, ...extra].filter((item) => item.label.toLowerCase().includes(query.trim())).map((item) => ({
+      label: item.label,
+      detail: item.detail,
+      type: "keyword",
+      apply: (view, _completion, from, to) => {
+        if (item.run) {
+          view.dispatch({ changes: { from, to, insert: "" } });
+          return item.run(from);
+        }
+        const cursor = from + (item.cursor ?? item.insert.length);
+        view.dispatch({ changes: { from, to, insert: item.insert }, selection: { anchor: cursor } });
+      },
+    })),
+  };
+}
+
+function wikiSource(getNoteTitles) {
+  return (context) => {
+    const match = context.matchBefore(/\[\[[^\[\]\n]*$/);
+    if (!match) return null;
+    const query = match.text.slice(2);
+    const from = match.from + 2;
+    const titles = getNoteTitles().filter(Boolean);
+    const lower = query.trim().toLowerCase();
+    const options = titles
+      .filter((title) => title.toLowerCase().includes(lower))
+      .slice(0, 30)
+      .map((title) => ({ label: title, type: "text" }));
+    if (lower && !titles.some((title) => title.toLowerCase() === lower)) {
+      options.push({ label: query.trim(), detail: "Nouvelle note", type: "keyword" });
+    }
+    return {
+      from,
+      filter: false,
+      options: options.map((option) => ({
+        ...option,
+        apply: (view, _completion, start, end) => {
+          const closing = view.state.sliceDoc(end, end + 2) === "]]" ? "" : "]]";
+          const insert = option.label + closing;
+          view.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: start + option.label.length + 2 } });
+        },
+      })),
+    };
+  };
+}
+
+function selectionToolbar(buttons) {
+  return StateField.define({
+    create: () => null,
+    update(value, tr) {
+      const range = tr.state.selection.main;
+      if (range.empty || tr.state.selection.ranges.length > 1) return null;
+      return {
+        pos: range.from,
+        end: range.to,
+        above: true,
+        arrow: false,
+        create: (view) => {
+          const dom = document.createElement("div");
+          dom.className = "cm-format-bar";
+          for (const button of buttons) {
+            const el = document.createElement("button");
+            el.type = "button";
+            el.className = "cm-format-btn";
+            el.title = button.title;
+            el.setAttribute("aria-label", button.title);
+            el.append(spriteIcon(button.icon));
+            el.addEventListener("mousedown", (event) => {
+              event.preventDefault();
+              button.run(view);
+            });
+            dom.append(el);
+          }
+          return { dom };
+        },
+      };
+    },
+    provide: (field) => showTooltip.from(field),
+  });
+}
+
+function wrapWiki(view) {
+  view.dispatch(
+    view.state.changeByRange((range) => {
+      const text = view.state.sliceDoc(range.from, range.to);
+      const insert = `[[${text}]]`;
+      return {
+        changes: { from: range.from, to: range.to, insert },
+        range: EditorSelection.cursor(range.from + insert.length),
+      };
+    }),
+  );
+  view.focus();
+  return true;
+}
+
+const FORMAT_BUTTONS = [
+  { icon: "bold", title: "Gras (⌘B)", run: (view) => wrap(view, "**") },
+  { icon: "italic", title: "Italique (⌘I)", run: (view) => wrap(view, "*") },
+  { icon: "strikethrough", title: "Barré", run: (view) => wrap(view, "~~") },
+  { icon: "code", title: "Code", run: (view) => wrap(view, "`") },
+  { icon: "link", title: "Lien (⌘⇧K)", run: insertLink },
+  { icon: "brackets", title: "Lien vers une note", run: wrapWiki },
+  { icon: "quote", title: "Citation", run: (view) => prefixLines(view, "> ") },
+  { icon: "heading", title: "Titre", run: (view) => prefixLines(view, "## ") },
+];
+
+
+export function create(parent, options = {}) {
+  const {
+    doc = "",
+    onChange = () => {},
+    onOpenLink = () => {},
+    onHoverLink = () => {},
+    getNoteTitles = () => [],
+    isResolved = () => true,
+    placeholderText = "",
+    extraSlash = [],
+    renderBlock = () => {},
+    onBlockClick = () => false,
+    blockVersion = () => 0,
+  } = options;
+  const hooks = { renderBlock, onBlockClick, version: blockVersion };
+
+  const extensions = () => [
+    history(),
+    drawSelection(),
+    EditorView.lineWrapping,
+    closeBrackets(),
+    markdown({ base: markdownLanguage }),
+    syntaxHighlighting(highlight),
+    theme,
+    placeholder(placeholderText),
+    decorations(isResolved),
+    blockField(hooks),
+    selectionToolbar(FORMAT_BUTTONS),
+    autocompletion({ override: [slashSource(extraSlash), wikiSource(getNoteTitles)], icons: false, closeOnBlur: true }),
+    keymap.of([
+      { key: "Mod-b", run: (view) => wrap(view, "**") },
+      { key: "Mod-i", run: (view) => wrap(view, "*") },
+      { key: "Mod-Shift-k", run: insertLink },
+      { key: "Mod-Shift-7", run: (view) => prefixLines(view, "1. ") },
+      { key: "Mod-Shift-8", run: (view) => prefixLines(view, "- ") },
+      { key: "Mod-Shift-9", run: (view) => prefixLines(view, "- [ ] ") },
+      { key: "Mod-Enter", run: (view) => toggleTask(view, view.state.selection.main.head) },
+      { key: "Tab", run: indentMore, shift: indentLess },
+      ...completionKeymap,
+      ...historyKeymap,
+      ...defaultKeymap,
+    ]),
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) onChange(update.state.doc.toString());
+      if ((update.selectionSet || update.docChanged) && document.body.classList.contains("focus-mode")) {
+        const scroller = update.view.dom.closest(".note-scroll");
+        if (scroller) {
+          requestAnimationFrame(() => {
+            const coords = update.view.coordsAtPos(update.state.selection.main.head);
+            if (!coords) return;
+            const rect = scroller.getBoundingClientRect();
+            const delta = coords.top - (rect.top + rect.height * 0.45);
+            if (Math.abs(delta) > 24) {
+              const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              scroller.scrollBy({ top: delta, behavior: reduced ? "auto" : "smooth" });
+            }
+          });
+        }
+      }
+      if (!update.docChanged) return;
+      const head = update.state.selection.main.head;
+      const line = update.state.doc.lineAt(head);
+      const before = line.text.slice(0, head - line.from);
+      // Dispatching from inside an update listener is not allowed, so defer it.
+      if (before.endsWith("[[") || /^\s*\/$/.test(before)) setTimeout(() => startCompletion(update.view));
+    }),
+    EditorView.domEventHandlers({
+      mousedown(event, view) {
+        const task = event.target.closest(".cm-task");
+        if (task) {
+          event.preventDefault();
+          return toggleTask(view, view.posAtDOM(task));
+        }
+        const link = event.target.closest(".cm-wikilink");
+        if (link && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          onOpenLink(link.dataset.title);
+          return true;
+        }
+        return false;
+      },
+      mouseover(event) {
+        const link = event.target.closest(".cm-wikilink");
+        onHoverLink(link ? link.dataset.title : null, link);
+        return false;
+      },
+    }),
+  ];
+
+  const view = new EditorView({ parent, state: EditorState.create({ doc, extensions: extensions() }) });
+
+  return {
+    view,
+    getDoc: () => view.state.doc.toString(),
+    setDoc(text) {
+      view.setState(EditorState.create({ doc: text, extensions: extensions() }));
+    },
+    focus(atStart = false) {
+      view.focus();
+      if (atStart) view.dispatch({ selection: { anchor: 0 } });
+    },
+    refreshLinks() {
+      view.dispatch({ effects: refreshLinks.of(null) });
+    },
+    refreshBlocks() {
+      view.dispatch({ effects: refreshBlocks.of(null) });
+    },
+    blockAt(pos) {
+      return findBlocks(view.state.doc).find((b) => pos >= b.from && pos <= b.to) ?? null;
+    },
+    replaceBlock(pos, content) {
+      const block = findBlocks(view.state.doc).find((b) => pos >= b.from && pos <= b.to);
+      if (!block) return false;
+      view.dispatch({ changes: { from: block.contentFrom, to: block.contentTo, insert: `${content}\n` } });
+      return true;
+    },
+    insertBlock(kind, content, at = view.state.selection.main.head) {
+      const line = view.state.doc.lineAt(at);
+      const before = line.text.trim() ? "\n" : "";
+      const insertAt = line.text.trim() ? line.to : line.from;
+      const text = `${before}\`\`\`${kind}\n${content}\n\`\`\`\n`;
+      view.dispatch({ changes: { from: insertAt, to: insertAt, insert: text }, selection: { anchor: insertAt + text.length } });
+      view.focus();
+    },
+    replaceAll(text) {
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    },
+  };
+}

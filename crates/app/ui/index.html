@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Brain</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="drag-strip" data-tauri-drag-region></div>
+        <div class="brand" data-tauri-drag-region>
+          <span class="brand-name">Brain</span>
+          <span class="chip chip-quiet">Beta</span>
+        </div>
+
+        <nav class="nav" aria-label="Navigation">
+          <button class="nav-item" id="nav-today">
+            <svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg>
+            <span class="nav-label">Aujourd'hui</span>
+            <kbd class="kbd">⌘ D</kbd>
+          </button>
+          <button class="nav-item" id="nav-home">
+            <svg class="icon" aria-hidden="true"><use href="#i-home" /></svg>
+            <span class="nav-label">Accueil</span>
+          </button>
+          <button class="nav-item" id="nav-tasks">
+            <svg class="icon" aria-hidden="true"><use href="#i-square-check" /></svg>
+            <span class="nav-label">Tâches</span>
+            <span class="nav-count" id="tasks-count"></span>
+          </button>
+          <button class="nav-item" id="nav-search">
+            <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+            <span class="nav-label">Rechercher</span>
+            <kbd class="kbd">⌘ K</kbd>
+          </button>
+          <button class="nav-item" id="nav-trash">
+            <svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg>
+            <span class="nav-label">Corbeille</span>
+            <span class="nav-count" id="trash-count"></span>
+          </button>
+        </nav>
+
+        <div class="sidebar-scroll">
+          <section class="sidebar-section" id="pinned-section" hidden>
+            <div class="section-head"><span>Épinglées</span></div>
+            <ul id="pinned-list" class="nav-list"></ul>
+          </section>
+          <section class="sidebar-section">
+            <div class="section-head">
+              <span>Boards</span>
+              <button class="icon-btn icon-btn-sm" id="add-board" aria-label="Nouveau board" title="Nouveau board">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+              </button>
+            </div>
+            <form id="board-form" class="board-form" hidden>
+              <input id="board-name" class="input input-sm" placeholder="Nom du board" autocomplete="off" />
+            </form>
+            <ul id="board-list" class="nav-list"></ul>
+            <p id="boards-empty" class="sidebar-hint">Regroupe tes notes par projet ou par thème.</p>
+          </section>
+
+          <section class="sidebar-section" id="outline-section" hidden>
+            <div class="section-head"><span id="outline-title">Notes</span></div>
+            <ul id="outline" class="nav-list outline"></ul>
+          </section>
+        </div>
+
+        <div class="sidebar-foot">
+          <button class="nav-item" id="open-settings">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
+            <span class="nav-label">Réglages</span>
+            <kbd class="kbd">⌘ ,</kbd>
+          </button>
+          <button class="nav-item nav-item-quiet" id="nav-connectors">
+            <svg class="icon" aria-hidden="true"><use href="#i-plug" /></svg>
+            <span class="nav-label">Connecteurs</span>
+          </button>
+          <button class="nav-item nav-item-quiet" id="start-tour">
+            <svg class="icon" aria-hidden="true"><use href="#i-help" /></svg>
+            <span class="nav-label">Visite guidée</span>
+          </button>
+        </div>
+      </aside>
+
+      <main class="panel">
+        <section id="feed-view" class="feed-view">
+          <div class="feed-inner">
+            <header class="page-head">
+              <h1 id="feed-title" class="page-title">Accueil</h1>
+              <div class="page-actions">
+                <label class="select">
+                  <span class="visually-hidden">Trier</span>
+                  <select id="sort">
+                    <option value="updated">Modifiées récemment</option>
+                    <option value="created">Créées récemment</option>
+                    <option value="title">Titre A-Z</option>
+                  </select>
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                </label>
+                <div class="segmented" id="layout-toggle" role="tablist" aria-label="Affichage" hidden>
+                  <button data-layout="list" role="tab">Liste</button>
+                  <button data-layout="kanban" role="tab">Kanban</button>
+                  <button data-layout="canvas" role="tab">Canvas</button>
+                </div>
+                <label class="check-label" id="show-done-label" hidden>
+                  <input type="checkbox" id="show-done" />
+                  Afficher les terminées
+                </label>
+                <button id="empty-trash" class="btn btn-secondary" hidden>Vider la corbeille</button>
+                <button id="feed-new" class="btn btn-secondary" title="Nouvelle note (⌘N)">
+                  <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+                  Nouvelle note
+                </button>
+              </div>
+            </header>
+            <ul id="feed" class="feed"></ul>
+            <div id="kanban" class="kanban" hidden></div>
+            <div id="tasks" class="tasks" hidden></div>
+            <div id="feed-empty" class="empty-state" hidden>
+              <h2 id="empty-title"></h2>
+              <p id="empty-text"></p>
+              <button id="empty-action" class="btn btn-secondary">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+                Nouvelle note
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section id="canvas-view" class="canvas-view" hidden>
+          <header class="canvas-bar">
+            <h1 id="canvas-title" class="canvas-title"></h1>
+            <div class="canvas-tools">
+              <div class="segmented" id="canvas-layout-toggle" role="tablist" aria-label="Affichage">
+                <button data-layout="list" role="tab">Liste</button>
+                <button data-layout="kanban" role="tab">Kanban</button>
+                <button data-layout="canvas" role="tab" class="is-active">Canvas</button>
+              </div>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <button class="icon-btn" id="canvas-add-note" title="Nouvelle carte" aria-label="Nouvelle carte">
+                <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-add-section" title="Nouvelle section" aria-label="Nouvelle section">
+                <svg class="icon" aria-hidden="true"><use href="#i-square-dashed" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-add-board" title="Lier un sous-board" aria-label="Lier un sous-board">
+                <svg class="icon" aria-hidden="true"><use href="#i-layers" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-add-drawing" title="Nouveau dessin" aria-label="Nouveau dessin">
+                <svg class="icon" aria-hidden="true"><use href="#i-pen-tool" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-add-diagram" title="Nouveau diagramme" aria-label="Nouveau diagramme">
+                <svg class="icon" aria-hidden="true"><use href="#i-workflow" /></svg>
+              </button>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <button class="icon-btn" id="canvas-ai" title="Liens proposés par l'IA" aria-label="Liens proposés par l'IA">
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-fit" title="Tout afficher" aria-label="Tout afficher">
+                <svg class="icon" aria-hidden="true"><use href="#i-scan" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-tidy" title="Ranger les cartes" aria-label="Ranger les cartes">
+                <svg class="icon" aria-hidden="true"><use href="#i-layout-grid" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-export" title="Exporter" aria-label="Exporter">
+                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+              </button>
+              <button class="icon-btn" id="canvas-import" title="Importer un fichier JSON Canvas" aria-label="Importer un fichier JSON Canvas">
+                <svg class="icon" aria-hidden="true"><use href="#i-upload" /></svg>
+              </button>
+              <input type="file" id="canvas-file" accept=".canvas,application/json" hidden />
+            </div>
+          </header>
+          <div id="canvas-viewport" class="canvas-viewport" tabindex="0" aria-label="Canvas du board">
+            <div id="canvas-world" class="canvas-world">
+              <svg id="canvas-links" class="canvas-links" aria-hidden="true"></svg>
+            </div>
+            <div id="canvas-guides" class="canvas-guides" aria-hidden="true"></div>
+          </div>
+          <div class="canvas-zoom" aria-label="Zoom">
+            <button class="icon-btn icon-btn-sm" id="canvas-zoom-out" title="Dézoomer" aria-label="Dézoomer">
+              <svg class="icon" aria-hidden="true"><use href="#i-minus" /></svg>
+            </button>
+            <button class="canvas-zoom-level" id="canvas-zoom-reset" title="Réinitialiser à 100 %">100 %</button>
+            <button class="icon-btn icon-btn-sm" id="canvas-zoom-in" title="Zoomer" aria-label="Zoomer">
+              <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+            </button>
+          </div>
+          <canvas id="canvas-minimap" class="canvas-minimap" width="200" height="140" aria-label="Minimap"></canvas>
+          <div id="canvas-hint" class="canvas-hint">Glisser le fond pour se déplacer, ⌘ molette pour zoomer, double-clic pour créer une carte.</div>
+        </section>
+
+        <section id="note-view" class="note-view" hidden>
+          <div id="tabs" class="tabs" role="tablist" hidden></div>
+          <div class="note-layout">
+          <div class="note-main">
+          <header class="note-bar">
+            <div class="breadcrumb">
+              <button class="icon-btn" id="note-back" aria-label="Retour" title="Retour (Échap)">
+                <svg class="icon" aria-hidden="true"><use href="#i-arrow-left" /></svg>
+              </button>
+              <span id="day-nav" class="day-nav" hidden>
+                <button class="icon-btn" id="day-prev" aria-label="Jour précédent" title="Jour précédent">
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+                </button>
+                <button class="icon-btn" id="day-next" aria-label="Jour suivant" title="Jour suivant">
+                  <svg class="icon" aria-hidden="true"><use href="#i-chevron-right" /></svg>
+                </button>
+              </span>
+              <button class="crumb-board" id="note-board">
+                <span id="note-board-name">Sans board</span>
+                <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+              </button>
+              <button class="status-pill" id="note-status" title="Statut">
+                <span class="status-dot"></span>
+                <span id="note-status-name">Statut</span>
+              </button>
+              <span id="crumb-title" class="crumb-title"></span>
+            </div>
+            <div class="note-tools">
+              <span id="saved-state" class="meta"></span>
+              <span id="word-count" class="meta tabular"></span>
+              <span class="tool-sep" aria-hidden="true"></span>
+              <button class="icon-btn" id="pin-note" aria-label="Épingler" title="Épingler">
+                <svg class="icon" aria-hidden="true"><use href="#i-pin" /></svg>
+              </button>
+              <button class="icon-btn" id="copy-note" aria-label="Copier en Markdown" title="Copier en Markdown">
+                <svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg>
+              </button>
+              <button class="icon-btn" id="ai-toggle" aria-label="Contexte IA" title="Contexte IA">
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles" /></svg>
+              </button>
+              <button class="icon-btn" id="focus-note" aria-label="Mode focus" title="Mode focus (⌘⇧F)">
+                <svg class="icon" aria-hidden="true"><use href="#i-maximize" /></svg>
+              </button>
+              <button class="icon-btn" id="trash-note" aria-label="Mettre à la corbeille" title="Mettre à la corbeille">
+                <svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg>
+              </button>
+              <button class="icon-btn" id="inspector-toggle" aria-label="Panneau latéral" title="Panneau latéral (⌘⇧I)">
+                <svg class="icon" aria-hidden="true"><use href="#i-panel-right" /></svg>
+              </button>
+            </div>
+          </header>
+          <button id="ai-dots" class="ai-dots" hidden aria-label="Des notes proches ont été détectées" title="Des notes proches ont été détectées">
+            <i></i><i></i><i></i><i></i><i></i><i></i>
+          </button>
+          <button id="ai-heads" class="ai-heads" hidden></button>
+          <div class="note-scroll">
+            <article class="note-doc">
+              <textarea id="title" class="note-title" rows="1" placeholder="Sans titre" aria-label="Titre"></textarea>
+              <div id="body" class="note-body" aria-label="Contenu"></div>
+              <section id="note-links" class="note-links" hidden>
+                <div id="backlinks-block" class="links-block">
+                  <h2 class="links-title">Rétroliens <span id="backlinks-count" class="links-count"></span></h2>
+                  <ul id="backlinks" class="links-list"></ul>
+                </div>
+                <div id="mentions-block" class="links-block">
+                  <h2 class="links-title">Mentions non liées <span id="mentions-count" class="links-count"></span></h2>
+                  <ul id="mentions" class="links-list"></ul>
+                </div>
+              </section>
+            </article>
+          </div>
+          </div>
+          <aside id="inspector" class="inspector" aria-label="Panneau latéral" hidden></aside>
+          </div>
+        </section>
+
+        <div class="bulkbar" id="bulkbar" hidden>
+          <span id="bulk-count" class="bulk-count"></span>
+          <button class="btn btn-inverse btn-sm" id="bulk-move">Déplacer</button>
+          <button class="btn btn-inverse btn-sm" id="bulk-status">Statut</button>
+          <button class="btn btn-inverse btn-sm" id="bulk-pin">Épingler</button>
+          <button class="btn btn-inverse btn-sm" id="bulk-trash">Corbeille</button>
+          <button class="icon-btn bulk-close" id="bulk-clear" aria-label="Annuler la sélection" title="Annuler la sélection (Échap)">
+            <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+          </button>
+        </div>
+        <div class="focus-chip" id="focus-chip" hidden>
+          <span>Mode focus</span>
+          <span id="focus-timer" class="tabular">00:00</span>
+          <button class="btn btn-inverse btn-sm" id="focus-exit">Quitter</button>
+        </div>
+
+        <div class="dock" id="dock">
+          <button class="btn btn-primary btn-pill" id="dock-new" title="Nouvelle note (⌘N)">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+            Nouvelle note
+          </button>
+          <button class="icon-btn icon-btn-lg" id="dock-search" aria-label="Rechercher" title="Rechercher (⌘K)">
+            <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+          </button>
+          <button class="icon-btn icon-btn-lg" id="dock-settings" aria-label="Réglages" title="Réglages">
+            <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
+          </button>
+        </div>
+      </main>
+    </div>
+
+    <div id="board-menu" class="menu" role="menu" hidden></div>
+
+    <div id="link-preview" class="link-preview" hidden></div>
+
+    <div id="ai-pop" class="popover popover-inverse" role="dialog" aria-label="Contexte IA" hidden>
+      <div class="pop-head">
+        <svg class="icon" aria-hidden="true"><use href="#i-sparkles" /></svg>
+        Contexte détecté par l'IA
+      </div>
+      <div id="ai-pop-body" class="pop-body"></div>
+    </div>
+
+    <div id="tour" class="tour popover-inverse" role="dialog" aria-live="polite" hidden>
+      <div id="tour-progress" class="tour-progress"></div>
+      <h3 id="tour-title" class="tour-title"></h3>
+      <p id="tour-text" class="tour-text"></p>
+      <div class="tour-actions">
+        <button id="tour-skip" class="btn btn-inverse">Passer</button>
+        <button id="tour-next" class="btn btn-inverse">Suivant</button>
+      </div>
+    </div>
+
+    <dialog id="explore" class="dialog explore" aria-label="Explorer les notes proches">
+      <div class="explore-head">
+        <h2 class="dialog-title">Explorer</h2>
+        <button class="icon-btn" id="explore-close" aria-label="Fermer" title="Fermer">
+          <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <div id="explore-trail" class="explore-trail"></div>
+      <ul id="explore-list" class="explore-list"></ul>
+    </dialog>
+
+    <dialog id="diagram-dialog" class="dialog diagram-dialog" aria-label="Éditeur de diagramme">
+      <header class="diagram-head">
+        <h2 class="dialog-title">Diagramme</h2>
+        <label class="select">
+          <span class="visually-hidden">Modèle</span>
+          <select id="diagram-template"></select>
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+        </label>
+        <div class="diagram-actions">
+          <button class="btn btn-secondary btn-sm" id="diagram-copy">Copier le SVG</button>
+          <button class="btn btn-secondary btn-sm" id="diagram-export">Exporter</button>
+          <span class="tool-sep" aria-hidden="true"></span>
+          <button class="btn btn-secondary" id="diagram-cancel">Annuler</button>
+          <button class="btn btn-primary" id="diagram-save">Enregistrer</button>
+        </div>
+      </header>
+      <div class="diagram-body">
+        <textarea id="diagram-code" class="diagram-code" spellcheck="false" aria-label="Code Mermaid"></textarea>
+        <div class="diagram-preview-wrap">
+          <div id="diagram-preview" class="diagram-preview"></div>
+          <p id="diagram-error" class="diagram-error" hidden></p>
+        </div>
+      </div>
+      <p class="diagram-help">Syntaxe Mermaid : <span class="kbd">flowchart</span> <span class="kbd">sequenceDiagram</span> <span class="kbd">mindmap</span> <span class="kbd">gantt</span>... ⌘ Entrée pour enregistrer.</p>
+    </dialog>
+
+    <dialog id="drawing-dialog" class="drawing-dialog" aria-label="Dessin">
+      <header class="drawing-head">
+        <input id="drawing-title" class="drawing-title" placeholder="Sans titre" aria-label="Titre du dessin" />
+        <span id="drawing-state" class="meta"></span>
+        <div class="drawing-actions">
+          <button class="btn btn-secondary btn-sm" id="drawing-export">Exporter</button>
+          <button class="btn btn-primary btn-sm" id="drawing-close">Terminer</button>
+        </div>
+      </header>
+      <div id="drawing-host" class="drawing-host"></div>
+    </dialog>
+
+    <dialog id="connectors" class="dialog connectors" aria-label="Connecteurs MCP">
+      <div class="explore-head">
+        <h2 class="dialog-title">Connecteurs MCP</h2>
+        <button class="icon-btn" id="connectors-close" aria-label="Fermer" title="Fermer">
+          <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+        </button>
+      </div>
+      <div class="connectors-body">
+        <aside class="connectors-list">
+          <ul id="mcp-list" class="nav-list"></ul>
+          <button class="btn btn-secondary btn-sm" id="mcp-add">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+            Ajouter un serveur
+          </button>
+        </aside>
+        <section id="mcp-detail" class="connectors-detail"></section>
+      </div>
+    </dialog>
+
+    <dialog id="palette" class="palette" aria-label="Rechercher">
+      <div class="palette-field">
+        <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+        <input id="palette-input" placeholder="Rechercher dans tes notes..." autocomplete="off" />
+        <button id="palette-scope" class="chip palette-scope" hidden></button>
+        <kbd class="kbd">Échap</kbd>
+      </div>
+      <ul id="palette-list" class="palette-list" role="listbox"></ul>
+    </dialog>
+
+    <dialog id="settings" class="dialog">
+      <form method="dialog">
+        <h2 class="dialog-title">Réglages</h2>
+        <label class="field">
+          <span class="field-label">Clé API OpenRouter</span>
+          <input id="api-key" class="input" type="password" autocomplete="off" />
+          <span class="field-hint">Stockée dans le trousseau macOS. Laisse vide pour garder la clé actuelle.</span>
+        </label>
+        <div class="field">
+          <span class="field-label">Thème</span>
+          <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Thème"></div>
+        </div>
+        <label class="field">
+          <span class="field-label">Modèle d'embedding</span>
+          <input id="model" class="input" type="text" autocomplete="off" />
+          <span class="field-hint">Changer de modèle relance l'indexation de toutes les notes.</span>
+        </label>
+        <div class="field">
+          <span class="field-label">Serveur MCP de Brain</span>
+          <span class="field-hint" id="mcp-server-hint">Donne accès à tes notes à Claude Code, Claude Desktop ou un autre agent.</span>
+          <div class="mcp-snippet">
+            <code id="mcp-command"></code>
+            <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-command">Copier</button>
+          </div>
+          <div class="mcp-snippet">
+            <code id="mcp-json"></code>
+            <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-json">Copier</button>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Connecteurs MCP</span>
+          <span class="field-hint">Brain peut aussi utiliser des serveurs MCP externes (GitHub, Drive, outils locaux) et ranger leurs résultats dans tes notes.</span>
+          <button type="button" class="btn btn-secondary btn-sm field-button" id="open-connectors">Gérer les connecteurs</button>
+        </div>
+        <div class="dialog-actions">
+          <button value="cancel" class="btn btn-secondary">Annuler</button>
+          <button value="save" class="btn btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <svg class="sprite" aria-hidden="true">
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><path d="M10 11v6" /><path d="M14 11v6" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" /></symbol>
+      <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /><path d="M20 3v4" /><path d="M22 5h-4" /></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
+      <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2v4" /><path d="M16 2v4" /><rect width="18" height="18" x="3" y="4" rx="2" /><path d="M3 10h18" /></symbol>
+      <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5" /><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" /></symbol>
+      <symbol id="i-square-check" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="m9 12 2 2 4-4" /></symbol>
+      <symbol id="i-panel-right" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /></symbol>
+      <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" /></symbol>
+      <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /><path d="M9 21H3v-6" /></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12" /><path d="m17 8-5-5-5 5" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /></symbol>
+      <symbol id="i-square-dashed" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2" /><path d="M19 3a2 2 0 0 1 2 2" /><path d="M21 19a2 2 0 0 1-2 2" /><path d="M5 21a2 2 0 0 1-2-2" /><path d="M9 3h1" /><path d="M9 21h1" /><path d="M14 3h1" /><path d="M14 21h1" /><path d="M3 9v1" /><path d="M21 9v1" /><path d="M3 14v1" /><path d="M21 14v1" /></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" /><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" /><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" /></symbol>
+      <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /></symbol>
+      <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" /><circle cx="17.5" cy="10.5" r=".5" /><circle cx="8.5" cy="7.5" r=".5" /><circle cx="6.5" cy="12.5" r=".5" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" /></symbol>
+      <symbol id="i-pen-tool" viewBox="0 0 24 24"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z" /><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18" /><path d="m2.3 2.3 7.286 7.286" /><circle cx="11" cy="11" r="2" /></symbol>
+      <symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2" /><path d="M7 11v4a2 2 0 0 0 2 2h4" /><rect width="8" height="8" x="13" y="13" rx="2" /></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5" /><path d="M9 8V2" /><path d="M15 8V2" /><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" /></symbol>
+      <symbol id="i-lines" viewBox="0 0 24 24"><path d="M21 5H3" /><path d="M15 12H3" /><path d="M17 19H3" /></symbol>
+      <symbol id="i-bold" viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" /></symbol>
+      <symbol id="i-italic" viewBox="0 0 24 24"><line x1="19" x2="10" y1="4" y2="4" /><line x1="14" x2="5" y1="20" y2="20" /><line x1="15" x2="9" y1="4" y2="20" /></symbol>
+      <symbol id="i-strikethrough" viewBox="0 0 24 24"><path d="M16 4H9a3 3 0 0 0-2.83 4" /><path d="M14 12a4 4 0 0 1 0 8H6" /><line x1="4" x2="20" y1="12" y2="12" /></symbol>
+      <symbol id="i-code" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></symbol>
+      <symbol id="i-brackets" viewBox="0 0 24 24"><path d="M8 5H5v14h3" /><path d="M16 5h3v14h-3" /></symbol>
+      <symbol id="i-quote" viewBox="0 0 24 24"><path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" /><path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" /></symbol>
+      <symbol id="i-heading" viewBox="0 0 24 24"><path d="M6 12h12" /><path d="M6 20V4" /><path d="M18 20V4" /></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></symbol>
+      <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></symbol>
+    </svg>
+
+    <script src="vendor/editor.js"></script>
+    <script src="vendor/mermaid.js"></script>
+    <script src="app.js"></script>
+    <script src="diagrams.js"></script>
+    <script src="connectors.js"></script>
+    <script src="canvas.js"></script>
+  </body>
+</html>

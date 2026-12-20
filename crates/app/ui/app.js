@@ -1,0 +1,1894 @@
+const { invoke } = window.__TAURI__.core;
+const $ = (selector) => document.querySelector(selector);
+const SVG_NS = "http://www.w3.org/2000/svg";
+const UNTITLED = "Sans titre";
+const TOUR_KEY = "brain.tour.done";
+
+const state = {
+  view: "home",
+  boardId: null,
+  note: null,
+  origin: { view: "home", boardId: null },
+  boards: [],
+  items: [],
+  outline: [],
+  ai: { linked: [], related: [] },
+  allItems: [],
+  layout: "list",
+  selected: new Set(),
+  lastSelected: null,
+  tabs: [],
+  tabIndex: 0,
+  inspector: false,
+  indexedText: {},
+  seenHeads: {},
+  explore: null,
+  scopeAll: false,
+  theme: "system",
+  settings: { has_key: false, model: "" },
+};
+
+let saveTimer = null;
+let indexTimer = null;
+let paletteTimer = null;
+let palette = { results: [], index: 0 };
+let tourStep = -1;
+let previewTimer = null;
+let titleAtFocus = "";
+let blockVersion = 0;
+const EXTRA_SLASH = [];
+let focusTimer = null;
+let headsTimer = null;
+
+const STATUS_ORDER = [null, "active", "on_hold", "done", "dropped"];
+const STATUS_LABELS = { active: "Actif", on_hold: "En pause", done: "Terminé", dropped: "Abandonné" };
+const statusLabel = (status) => STATUS_LABELS[status] ?? "Sans statut";
+const TASK_LINE = /^(\s*[-*+] )\[( |x|X)\] (.*)$/;
+const INDEX_MIN_CHANGE = 40;
+const HEADS_MIN_SCORE = 0.6;
+const THEMES = [
+  { id: "system", label: "Système", colors: ["#efede9", "#fffefc", "#2c6a61"] },
+  { id: "papier", label: "Papier", colors: ["#ebe4d6", "#fbf7ee", "#8a4b2a"] },
+  { id: "graphite", label: "Graphite", colors: ["#e9ebee", "#ffffff", "#2f4a6d"] },
+  { id: "nuit", label: "Nuit", colors: ["#131416", "#1b1c1f", "#8fb3e3"] },
+];
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const dateKey = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const dailyTitle = (d) =>
+  new Intl.DateTimeFormat("fr", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
+const parseKey = (key) => {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+
+const normalize = (title) => title.trim().split(/\s+/).join(" ").toLowerCase();
+
+function findByTitle(title) {
+  const wanted = normalize(title);
+  return state.allItems.find((item) => normalize(item.title) === wanted) ?? null;
+}
+
+function plainText(markdown) {
+  return markdown
+    .replace(/```mermaid[\s\S]*?```/g, "[Diagramme]")
+    .replace(/```drawing[\s\S]*?```/g, "[Dessin]")
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(#{1,6}|>|[-*+]( \[[ xX]\])?|\d+\.)\s+/gm, "")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .trim();
+}
+
+const editor = BrainEditor.create($("#body"), {
+  placeholderText: "Écris tes idées... Tape / pour insérer un bloc, [[ pour lier une note.",
+  onChange: () => onEdit(),
+  onOpenLink: (title) => openLink(title),
+  onHoverLink: (title, anchor) => hoverLink(title, anchor),
+  getNoteTitles: () => state.allItems.filter((item) => item.id !== state.note?.id).map((item) => item.title),
+  isResolved: (title) => findByTitle(title) !== null,
+  extraSlash: EXTRA_SLASH,
+  renderBlock: (...args) => renderBlock(...args),
+  onBlockClick: (...args) => onBlockClick(...args),
+  blockVersion: () => blockVersion,
+});
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  node.append(...children.filter(Boolean));
+  return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG_NS, "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+async function call(command, args) {
+  try {
+    return await invoke(command, args);
+  } catch (error) {
+    toast(String(error), { error: true });
+    throw error;
+  }
+}
+
+function toast(message, { error = false, action, onAction } = {}) {
+  const node = el("div", { class: error ? "toast toast-error" : "toast", role: "status" }, el("span", { text: message }));
+  if (action) {
+    node.append(
+      el("button", {
+        class: "toast-action",
+        text: action,
+        onclick: () => {
+          node.remove();
+          onAction();
+        },
+      }),
+    );
+  }
+  $("#toasts").append(node);
+  setTimeout(() => node.remove(), action ? 6000 : 4000);
+}
+
+const relative = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
+const UNITS = [
+  ["year", 31536000],
+  ["month", 2592000],
+  ["week", 604800],
+  ["day", 86400],
+  ["hour", 3600],
+  ["minute", 60],
+];
+
+function ago(ms) {
+  const seconds = (ms - Date.now()) / 1000;
+  for (const [unit, size] of UNITS) {
+    if (Math.abs(seconds) >= size) return relative.format(Math.round(seconds / size), unit);
+  }
+  return "à l'instant";
+}
+
+function boardName(id) {
+  return state.boards.find((b) => b.id === id)?.name ?? null;
+}
+
+function wordCount(text) {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function autosize(textarea) {
+  textarea.style.height = "auto";
+  textarea.style.height = `${textarea.scrollHeight}px`;
+}
+
+// Icon buttons that destroy something need a second click; native confirm() would block the webview.
+function armable(button, onConfirm) {
+  let original = null;
+  let timer = null;
+  const disarm = () => {
+    clearTimeout(timer);
+    button.classList.remove("is-armed");
+    if (original) button.replaceChildren(...original);
+    original = null;
+  };
+  button.addEventListener("click", async (event) => {
+    event.stopPropagation();
+    if (original) {
+      disarm();
+      await onConfirm();
+      return;
+    }
+    original = [...button.childNodes];
+    button.classList.add("is-armed");
+    button.textContent = "Confirmer";
+    timer = setTimeout(disarm, 3000);
+  });
+  return button;
+}
+
+/* Sidebar */
+
+async function refreshBoards() {
+  const [boards, trash, allItems] = await Promise.all([
+    call("list_boards"),
+    call("list_trash"),
+    call("list_items", { boardId: null }),
+  ]);
+  state.boards = boards;
+  state.allItems = allItems;
+  $("#trash-count").textContent = trash.length || "";
+  renderSidebar();
+  editor.refreshLinks();
+}
+
+function renderSidebar() {
+  $("#nav-today").classList.toggle("is-active", state.view === "note" && state.note?.daily_date === dateKey(new Date()));
+  $("#nav-home").classList.toggle("is-active", state.view === "home");
+  $("#nav-trash").classList.toggle("is-active", state.view === "trash");
+  $("#nav-tasks").classList.toggle("is-active", state.view === "tasks");
+  const openTasks = collectTasks(false).reduce((sum, group) => sum + group.tasks.length, 0);
+  $("#tasks-count").textContent = openTasks || "";
+
+  const pinned = state.allItems.filter((item) => item.pinned_at).sort((a, b) => b.pinned_at - a.pinned_at);
+  $("#pinned-section").hidden = pinned.length === 0;
+  $("#pinned-list").replaceChildren(
+    ...pinned.map((item) =>
+      el(
+        "li",
+        {},
+        el(
+          "button",
+          {
+            class: item.id === state.note?.id ? "nav-item is-active" : "nav-item",
+            onclick: (event) => openNote(item.id, { newTab: event.metaKey || event.ctrlKey }),
+          },
+          icon("pin"),
+          el("span", { class: "nav-label", text: item.title || UNTITLED }),
+        ),
+      ),
+    ),
+  );
+
+  const activeBoard = state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null;
+  $("#board-list").replaceChildren(
+    ...state.boards.map((board) =>
+      el(
+        "li",
+        { class: "board-row" },
+        el(
+          "button",
+          {
+            class: board.id === activeBoard ? "nav-item is-active" : "nav-item",
+            onclick: () => go("board", board.id),
+          },
+          el("span", { class: "nav-label", text: board.name }),
+          el("span", { class: "nav-count", text: board.item_count || "" }),
+        ),
+        armable(
+          el(
+            "button",
+            {
+              class: "icon-btn icon-btn-sm board-delete",
+              "aria-label": `Supprimer le board ${board.name}`,
+              title: "Supprimer le board (les notes restent)",
+            },
+            icon("x"),
+          ),
+          async () => {
+            await call("delete_board", { id: board.id });
+            toast(`Board « ${board.name} » supprimé, ses notes sont dans l'accueil`);
+            if (state.view === "board" && state.boardId === board.id) await go("home");
+            await refreshBoards();
+            if (state.view === "note") await loadOutline();
+            else await loadFeed();
+          },
+        ),
+      ),
+    ),
+  );
+  $("#boards-empty").hidden = state.boards.length > 0;
+
+  $("#outline-section").hidden = state.view !== "note";
+  if (state.view === "note") {
+    $("#outline-title").textContent = boardName(state.note?.board_id) ?? "Sans board";
+    $("#outline").replaceChildren(
+      ...state.outline.map((item) =>
+        el(
+          "li",
+          {},
+          el(
+            "button",
+            {
+              class: item.id === state.note?.id ? "nav-item is-active" : "nav-item",
+              onclick: (event) => openNote(item.id, { newTab: event.metaKey || event.ctrlKey }),
+            },
+            icon("lines"),
+            el("span", { class: "nav-label", text: item.title || UNTITLED }),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+function showBoardForm() {
+  $("#board-form").hidden = false;
+  $("#board-name").value = "";
+  $("#board-name").focus();
+}
+
+async function submitBoardForm(event) {
+  event.preventDefault();
+  const name = $("#board-name").value.trim();
+  $("#board-form").hidden = true;
+  if (!name) return;
+  const board = await call("create_board", { name });
+  await refreshBoards();
+  await go("board", board.id);
+}
+
+/* Navigation */
+
+function showView(name) {
+  $("#note-view").hidden = name !== "note";
+  $("#feed-view").hidden = name !== "feed";
+  $("#canvas-view").hidden = name !== "canvas";
+  $("#dock").hidden = name !== "feed";
+}
+
+function showFeed() {
+  showView("feed");
+}
+
+async function go(view, boardId = null) {
+  await flushSave();
+  closeFloating();
+  toggleFocus(false);
+  clearSelection();
+  state.view = view;
+  state.boardId = boardId;
+  state.note = null;
+  state.origin = { view, boardId };
+  renderSidebar();
+  if (view === "board" && state.layout === "canvas") {
+    showView("canvas");
+    await openCanvas(boardId);
+    return;
+  }
+  showFeed();
+  await loadFeed();
+}
+
+async function setLayout(layout) {
+  state.layout = layout;
+  call("set_pref", { key: "layout", value: layout });
+  if (state.view === "board") await go("board", state.boardId);
+}
+
+function back() {
+  return go(state.origin.view, state.origin.boardId);
+}
+
+/* Feed */
+
+async function loadFeed() {
+  if (state.view === "tasks") {
+    await refreshBoards();
+    state.items = [];
+  } else {
+    state.items =
+      state.view === "trash"
+        ? await call("list_trash")
+        : await call("list_items", { boardId: state.view === "board" ? state.boardId : null });
+  }
+  renderFeed();
+}
+
+function sortedItems() {
+  const items = [...state.items];
+  const sort = $("#sort").value;
+  if (state.view === "trash") return items;
+  if (sort === "created") items.sort((a, b) => b.created_at - a.created_at);
+  else if (sort === "title") items.sort((a, b) => (a.title || UNTITLED).localeCompare(b.title || UNTITLED, "fr"));
+  return items;
+}
+
+const EMPTY = {
+  home: ["Rien ici pour l'instant", "Capture ta première idée : une phrase suffit pour commencer.", true],
+  board: ["Ce board est vide", "Crée une note ici, ou déplace-en une depuis l'accueil.", true],
+  trash: ["La corbeille est vide", "Les notes supprimées restent ici jusqu'à ce que tu vides la corbeille.", false],
+  tasks: ["Aucune tâche ouverte", "Écris « - [ ] » au début d'une ligne dans n'importe quelle note pour créer une tâche.", false],
+};
+
+function renderFeed() {
+  const trash = state.view === "trash";
+  const tasks = state.view === "tasks";
+  const board = state.view === "board";
+  const kanban = board && state.layout === "kanban";
+  $("#feed-title").textContent = trash
+    ? "Corbeille"
+    : tasks
+      ? "Tâches"
+      : board
+        ? boardName(state.boardId)
+        : "Accueil";
+  $("#sort").parentElement.hidden = trash || tasks || kanban;
+  $("#feed-new").hidden = trash || tasks;
+  $("#empty-trash").hidden = !trash || state.items.length === 0;
+  $("#layout-toggle").hidden = !board;
+  $("#show-done-label").hidden = !tasks;
+  document.querySelectorAll("#layout-toggle button").forEach((b) => b.classList.toggle("is-active", b.dataset.layout === state.layout));
+  $(".feed-inner").classList.toggle("is-wide", kanban);
+  $("#feed").hidden = tasks || kanban;
+  $("#kanban").hidden = !kanban;
+  $("#tasks").hidden = !tasks;
+
+  let count;
+  if (tasks) {
+    count = renderTasks();
+  } else if (kanban) {
+    renderKanban();
+    count = state.items.length || 1;
+  } else {
+    const items = sortedItems();
+    const pinned = state.view === "home" ? items.filter((i) => i.pinned_at) : [];
+    const rest = pinned.length ? items.filter((i) => !i.pinned_at) : items;
+    $("#feed").replaceChildren(
+      ...(pinned.length ? [el("li", { class: "feed-label", text: "Épinglées" }), ...pinned.map(entryNode)] : []),
+      ...(pinned.length && rest.length ? [el("li", { class: "feed-label", text: "Récentes" })] : []),
+      ...rest.map(entryNode),
+    );
+    count = items.length;
+  }
+  const [title, text, canCreate] = EMPTY[state.view];
+  $("#feed-empty").hidden = count > 0;
+  $("#empty-title").textContent = title;
+  $("#empty-text").textContent = text;
+  $("#empty-action").hidden = !canCreate;
+  renderBulk();
+}
+
+function statusChip(status) {
+  return el("span", { class: "status-chip", "data-status": status }, el("span", { class: "status-dot" }), statusLabel(status));
+}
+
+function renderKanban() {
+  $("#kanban").replaceChildren(
+    ...STATUS_ORDER.map((status) => {
+      const items = state.items.filter((i) => (i.status ?? null) === status);
+      const column = el(
+        "div",
+        { class: "kanban-col", "data-status": status ?? "" },
+        el(
+          "div",
+          { class: "kanban-head", "data-status": status },
+          el("span", { class: "status-dot" }),
+          statusLabel(status),
+          el("span", { class: "links-count", text: items.length }),
+        ),
+        ...items.map((item) => {
+          const card = el(
+            "div",
+            {
+              class: "kanban-card",
+              draggable: "true",
+              onclick: () => openNote(item.id),
+              ondragstart: (event) => {
+                event.dataTransfer.setData("text/plain", item.id);
+                card.classList.add("is-dragging");
+              },
+              ondragend: () => card.classList.remove("is-dragging"),
+            },
+            el("div", { class: "kanban-card-title", text: item.title || UNTITLED }),
+            plainText(item.body) ? el("div", { class: "kanban-card-body", text: plainText(item.body) }) : null,
+          );
+          return card;
+        }),
+      );
+      column.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        column.classList.add("is-over");
+      });
+      column.addEventListener("dragleave", () => column.classList.remove("is-over"));
+      column.addEventListener("drop", async (event) => {
+        event.preventDefault();
+        column.classList.remove("is-over");
+        const id = event.dataTransfer.getData("text/plain");
+        await call("set_status", { id, status });
+        await Promise.all([loadFeed(), refreshBoards()]);
+      });
+      return column;
+    }),
+  );
+}
+
+function collectTasks(includeDone) {
+  return state.allItems
+    .map((item) => ({
+      item,
+      tasks: item.body
+        .split("\n")
+        .map((line, index) => ({ match: TASK_LINE.exec(line), index }))
+        .filter(({ match }) => match && (includeDone || match[2] === " "))
+        .map(({ match, index }) => ({ index, done: match[2] !== " ", text: plainText(match[3]) || match[3] })),
+    }))
+    .filter((group) => group.tasks.length)
+    .sort((a, b) => b.item.updated_at - a.item.updated_at);
+}
+
+function renderTasks() {
+  const groups = collectTasks($("#show-done").checked);
+  $("#tasks").replaceChildren(
+    ...groups.map(({ item, tasks }) =>
+      el(
+        "section",
+        {},
+        el("button", { class: "task-group-title", text: item.title || UNTITLED, onclick: () => openNote(item.id) }),
+        ...tasks.map((task) => {
+          const box = el("input", { type: "checkbox", "aria-label": task.text });
+          box.checked = task.done;
+          box.addEventListener("change", () => toggleTaskLine(item, task.index));
+          return el("label", { class: task.done ? "task-row is-done" : "task-row" }, box, el("span", { text: task.text }));
+        }),
+      ),
+    ),
+  );
+  return groups.length;
+}
+
+async function toggleTaskLine(item, index) {
+  const lines = item.body.split("\n");
+  const match = TASK_LINE.exec(lines[index]);
+  if (!match) return;
+  lines[index] = `${match[1]}[${match[2] === " " ? "x" : " "}] ${match[3]}`;
+  await call("save_item", { id: item.id, title: item.title, body: lines.join("\n") });
+  await refreshBoards();
+  renderFeed();
+}
+
+/* Selection and bulk actions */
+
+function clearSelection() {
+  state.selected.clear();
+  state.lastSelected = null;
+  document.querySelectorAll(".entry.is-selected").forEach((n) => n.classList.remove("is-selected"));
+  renderBulk();
+}
+
+function selectEntry(id, range) {
+  if (range && state.lastSelected) {
+    const ids = sortedItems().map((i) => i.id);
+    const [from, to] = [ids.indexOf(state.lastSelected), ids.indexOf(id)].sort((a, b) => a - b);
+    ids.slice(from, to + 1).forEach((i) => state.selected.add(i));
+  } else if (state.selected.has(id)) {
+    state.selected.delete(id);
+  } else {
+    state.selected.add(id);
+  }
+  state.lastSelected = id;
+  document.querySelectorAll(".entry[data-id]").forEach((n) => n.classList.toggle("is-selected", state.selected.has(n.dataset.id)));
+  renderBulk();
+}
+
+function renderBulk() {
+  const count = state.selected.size;
+  $("#bulkbar").hidden = count === 0;
+  $("#dock").hidden = count > 0 || $("#feed-view").hidden;
+  $("#bulk-count").textContent = `${count} sélectionnée${count > 1 ? "s" : ""}`;
+}
+
+async function bulkApply(run, message) {
+  const ids = [...state.selected];
+  for (const id of ids) await run(id);
+  toast(message(ids.length));
+  clearSelection();
+  await Promise.all([loadFeed(), refreshBoards()]);
+}
+
+function entryNode(item) {
+  const trash = state.view === "trash";
+  const meta = el("div", { class: "entry-meta" }, el("span", { text: ago(trash ? item.deleted_at : item.updated_at) }));
+  if (item.kind === "daily") meta.append(el("span", { class: "dot" }), el("span", { class: "chip", text: "Journal" }));
+  const board = boardName(item.board_id);
+  if (board && state.view !== "board") meta.append(el("span", { class: "dot" }), el("span", { class: "chip", text: board }));
+  if (item.status) meta.append(el("span", { class: "dot" }), statusChip(item.status));
+
+  const title = el("button", {
+    class: item.title ? "entry-title" : "entry-title is-untitled",
+    text: item.title || UNTITLED,
+    disabled: trash,
+  });
+  const main = el("div", { class: "entry-main" }, title, meta);
+  const preview = plainText(item.body);
+  if (preview) main.append(el("p", { class: "entry-body", text: preview }));
+
+  const actions = el("div", { class: "entry-actions" });
+  if (trash) {
+    actions.append(
+      el(
+        "button",
+        {
+          class: "icon-btn",
+          title: "Restaurer",
+          "aria-label": "Restaurer",
+          onclick: async (event) => {
+            event.stopPropagation();
+            await call("restore_item", { id: item.id });
+            toast("Note restaurée");
+            await Promise.all([loadFeed(), refreshBoards()]);
+          },
+        },
+        icon("restore"),
+      ),
+      armable(
+        el("button", { class: "icon-btn", title: "Supprimer définitivement", "aria-label": "Supprimer définitivement" }, icon("x")),
+        async () => {
+          await call("delete_item", { id: item.id });
+          await Promise.all([loadFeed(), refreshBoards()]);
+        },
+      ),
+    );
+  } else {
+    actions.append(
+      el(
+        "button",
+        {
+          class: "icon-btn",
+          title: item.pinned_at ? "Désépingler" : "Épingler",
+          "aria-label": item.pinned_at ? "Désépingler" : "Épingler",
+          onclick: async (event) => {
+            event.stopPropagation();
+            await call("set_pinned", { id: item.id, pinned: !item.pinned_at });
+            await Promise.all([loadFeed(), refreshBoards()]);
+          },
+        },
+        icon("pin"),
+      ),
+      el(
+        "button",
+        {
+          class: "icon-btn",
+          title: "Copier en Markdown",
+          "aria-label": "Copier en Markdown",
+          onclick: (event) => {
+            event.stopPropagation();
+            copyMarkdown(item);
+          },
+        },
+        icon("copy"),
+      ),
+      el(
+        "button",
+        {
+          class: "icon-btn",
+          title: "Déplacer vers un board",
+          "aria-label": "Déplacer vers un board",
+          onclick: (event) => {
+            event.stopPropagation();
+            openBoardMenu(event.currentTarget, item.board_id, async (boardId) => {
+              await call("move_item", { id: item.id, boardId });
+              await Promise.all([loadFeed(), refreshBoards()]);
+            });
+          },
+        },
+        icon("folder"),
+      ),
+      el(
+        "button",
+        {
+          class: "icon-btn",
+          title: "Mettre à la corbeille",
+          "aria-label": "Mettre à la corbeille",
+          onclick: (event) => {
+            event.stopPropagation();
+            trashNote(item.id);
+          },
+        },
+        icon("trash"),
+      ),
+    );
+  }
+
+  const classes = ["entry", trash && "is-static", item.pinned_at && "is-pinned", state.selected.has(item.id) && "is-selected"];
+  const entry = el("li", { class: classes.filter(Boolean).join(" "), "data-id": item.id }, main, actions);
+  if (!trash) {
+    entry.addEventListener("click", (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey) selectEntry(item.id, event.shiftKey);
+      else if (state.selected.size) selectEntry(item.id, false);
+      else openNote(item.id, { newTab: event.altKey });
+    });
+    entry.addEventListener("auxclick", (event) => {
+      if (event.button === 1) openNote(item.id, { newTab: true });
+    });
+  }
+  return entry;
+}
+
+async function copyMarkdown(item) {
+  const text = item.title ? `# ${item.title}\n\n${item.body}` : item.body;
+  await navigator.clipboard.writeText(text.trim());
+  toast("Note copiée en Markdown");
+}
+
+async function trashNote(id) {
+  const wasOpen = state.note?.id === id;
+  const tab = state.tabs.indexOf(id);
+  if (tab >= 0) {
+    state.tabs.splice(tab, 1);
+    state.tabIndex = Math.max(0, Math.min(state.tabIndex, state.tabs.length - 1));
+  }
+  if (wasOpen) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  await call("trash_item", { id });
+  toast("Note mise à la corbeille", {
+    action: "Annuler",
+    onAction: async () => {
+      await call("restore_item", { id });
+      await refreshBoards();
+      if (wasOpen) await openNote(id);
+      else await loadFeed();
+    },
+  });
+  await refreshBoards();
+  if (wasOpen) await back();
+  else await loadFeed();
+}
+
+async function newNote() {
+  await flushSave();
+  const boardId = state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null;
+  const item = await call("create_note", { boardId: boardId ?? null });
+  await openNote(item.id);
+  refreshBoards();
+  $("#title").focus();
+}
+
+/* Note */
+
+async function openNote(id, { newTab = false } = {}) {
+  await flushSave();
+  closeFloating();
+  clearSelection();
+  const note = await call("get_item", { id });
+  if (!note) return;
+  if (state.view !== "note") state.origin = { view: state.view, boardId: state.boardId };
+  const existing = state.tabs.indexOf(id);
+  if (existing >= 0) state.tabIndex = existing;
+  else if (newTab || !state.tabs.length) {
+    state.tabs.push(id);
+    state.tabIndex = state.tabs.length - 1;
+  } else state.tabs[state.tabIndex] = id;
+  state.view = "note";
+  state.note = note;
+  state.ai = { linked: [], related: [] };
+  state.indexedText[id] ??= `${note.title}\n\n${note.body}`;
+  $("#ai-heads").hidden = true;
+
+  $("#title").value = note.title;
+  editor.setDoc(note.body);
+  $("#saved-state").textContent = "";
+  showView("note");
+  $(".note-scroll").scrollTop = 0;
+  autosize($("#title"));
+  renderNoteChrome();
+  hidePreview();
+  $("#ai-dots").hidden = true;
+  $("#ai-toggle").classList.remove("has-signal");
+
+  renderTabs();
+  $("#inspector").hidden = !state.inspector;
+  renderInspector();
+  await Promise.all([loadOutline(), refreshAi(), refreshNoteLinks()]);
+}
+
+function renderTabs() {
+  $("#tabs").hidden = state.tabs.length < 2;
+  $("#tabs").replaceChildren(
+    ...state.tabs.map((id, index) => {
+      const item = state.allItems.find((i) => i.id === id) ?? (state.note?.id === id ? state.note : null);
+      return el(
+        "div",
+        {
+          class: index === state.tabIndex ? "tab is-active" : "tab",
+          role: "tab",
+          "aria-selected": index === state.tabIndex,
+          onclick: () => {
+            state.tabIndex = index;
+            openNote(id);
+          },
+        },
+        el("span", { class: "tab-title", text: item?.title || UNTITLED }),
+        el(
+          "button",
+          {
+            class: "icon-btn",
+            "aria-label": "Fermer l'onglet",
+            title: "Fermer l'onglet (⌘W)",
+            onclick: (event) => {
+              event.stopPropagation();
+              closeTab(index);
+            },
+          },
+          icon("x"),
+        ),
+      );
+    }),
+  );
+}
+
+async function closeTab(index) {
+  await flushSave();
+  state.tabs.splice(index, 1);
+  if (!state.tabs.length) return back();
+  state.tabIndex = Math.min(index, state.tabs.length - 1);
+  await openNote(state.tabs[state.tabIndex]);
+}
+
+async function openDaily(date = new Date()) {
+  await flushSave();
+  const item = await call("open_daily", { date: dateKey(date), title: dailyTitle(date) });
+  if (!state.allItems.some((i) => i.id === item.id)) await refreshBoards();
+  await openNote(item.id);
+}
+
+function renderNoteChrome() {
+  const note = state.note;
+  $("#day-nav").hidden = !note.daily_date;
+  $("#note-board-name").textContent = boardName(note.board_id) ?? "Sans board";
+  $("#crumb-title").textContent = $("#title").value || UNTITLED;
+  const words = wordCount(`${$("#title").value} ${editor.getDoc()}`);
+  $("#word-count").textContent = `${words} mot${words > 1 ? "s" : ""}`;
+  $("#note-status").dataset.status = note.status ?? "";
+  $("#note-status-name").textContent = statusLabel(note.status);
+  $("#pin-note").classList.toggle("is-active", Boolean(note.pinned_at));
+  $("#pin-note").title = note.pinned_at ? "Désépingler" : "Épingler";
+}
+
+function openStatusMenu(anchor, current, onPick) {
+  openMenu(
+    anchor,
+    STATUS_ORDER.map((status) => ({ value: status, label: statusLabel(status), status })),
+    current ?? null,
+    onPick,
+  );
+}
+
+async function setNoteStatus(status) {
+  await call("set_status", { id: state.note.id, status });
+  state.note.status = status;
+  renderNoteChrome();
+  renderInspector();
+  await refreshBoards();
+}
+
+async function toggleNotePin() {
+  const pinned = !state.note.pinned_at;
+  await call("set_pinned", { id: state.note.id, pinned });
+  state.note.pinned_at = pinned ? Date.now() : null;
+  renderNoteChrome();
+  renderInspector();
+  await refreshBoards();
+}
+
+async function loadOutline() {
+  const note = state.note;
+  if (!note) return;
+  const items = await call("list_items", { boardId: note.board_id ?? null });
+  if (state.note?.id !== note.id) return;
+  state.outline = (note.board_id ? items : items.filter((i) => !i.board_id)).slice(0, 40);
+  renderSidebar();
+}
+
+function onEdit(event) {
+  if (event?.target === $("#title")) autosize(event.target);
+  renderNoteChrome();
+  $("#saved-state").textContent = "Modifié";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 600);
+}
+
+async function save() {
+  saveTimer = null;
+  const note = state.note;
+  if (!note) return;
+  const updated = await call("save_item", { id: note.id, title: $("#title").value, body: editor.getDoc() });
+  const cached = state.allItems.find((i) => i.id === updated.id);
+  if (cached) Object.assign(cached, updated);
+  if (state.note?.id === note.id) {
+    state.note = updated;
+    $("#saved-state").textContent = "Enregistré";
+    const entry = state.outline.find((i) => i.id === updated.id);
+    if (entry) entry.title = updated.title;
+    renderSidebar();
+    editor.refreshLinks();
+    refreshNoteLinks();
+  }
+  const text = `${updated.title}\n\n${updated.body}`;
+  if (changedChars(state.indexedText[note.id] ?? "", text) >= INDEX_MIN_CHANGE) {
+    clearTimeout(indexTimer);
+    indexTimer = setTimeout(() => {
+      state.indexedText[note.id] = text;
+      indexNote(note.id);
+    }, 1500);
+  }
+}
+
+function changedChars(a, b) {
+  let prefix = 0;
+  while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
+  return Math.max(a.length, b.length) - prefix - suffix;
+}
+
+async function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  await save();
+}
+
+async function indexNote(id) {
+  try {
+    if ((await invoke("index_item", { id })) && state.note?.id === id) await refreshAi({ afterIndex: true });
+  } catch (error) {
+    toast(`Indexation impossible : ${error}`, { error: true });
+  }
+}
+
+/* Links between notes */
+
+async function openLink(title) {
+  await flushSave();
+  hidePreview();
+  const item = await call("resolve_or_create", { title, boardId: state.note?.board_id ?? null });
+  if (!findByTitle(title)) await refreshBoards();
+  await openNote(item.id);
+}
+
+function lineMentioning(body, needle) {
+  const lower = needle.toLowerCase();
+  const line = body.split("\n").find((l) => l.toLowerCase().includes(lower)) ?? "";
+  return plainText(line).slice(0, 160);
+}
+
+function snippetNode(text, needle) {
+  const node = el("p", { class: "links-snippet" });
+  const index = text.toLowerCase().indexOf(needle.toLowerCase());
+  if (index < 0 || !needle) {
+    node.textContent = text;
+    return node;
+  }
+  node.append(
+    text.slice(0, index),
+    el("mark", { text: text.slice(index, index + needle.length) }),
+    text.slice(index + needle.length),
+  );
+  return node;
+}
+
+function linkRow(item, needle, action) {
+  const snippet = lineMentioning(item.body, needle);
+  const row = el(
+    "li",
+    { class: "links-row", onclick: () => openNote(item.id) },
+    el(
+      "div",
+      { class: "links-main" },
+      el("button", { class: "links-row-title", text: item.title || UNTITLED }),
+      snippet ? snippetNode(snippet, needle) : null,
+    ),
+  );
+  if (action) row.append(action);
+  return row;
+}
+
+async function refreshNoteLinks() {
+  const note = state.note;
+  if (!note) return;
+  const [backlinks, mentions] = await Promise.all([
+    call("backlinks", { id: note.id }),
+    call("unlinked_mentions", { id: note.id }),
+  ]);
+  if (state.note?.id !== note.id) return;
+  const title = note.title.trim();
+
+  $("#backlinks").replaceChildren(...backlinks.map((item) => linkRow(item, title)));
+  $("#backlinks-count").textContent = backlinks.length;
+  $("#backlinks-block").hidden = backlinks.length === 0;
+
+  $("#mentions").replaceChildren(
+    ...mentions.map((item) =>
+      linkRow(
+        item,
+        title,
+        el("button", {
+          class: "btn btn-secondary btn-sm",
+          text: "Lier",
+          onclick: async (event) => {
+            event.stopPropagation();
+            await call("link_mention", { sourceId: item.id, targetId: note.id });
+            toast(`Lien ajouté dans « ${item.title || UNTITLED} »`);
+            await refreshBoards();
+            await refreshNoteLinks();
+          },
+        }),
+      ),
+    ),
+  );
+  $("#mentions-count").textContent = mentions.length;
+  $("#mentions-block").hidden = mentions.length === 0;
+  $("#note-links").hidden = backlinks.length === 0 && mentions.length === 0;
+}
+
+async function onTitleCommit() {
+  const before = titleAtFocus.trim();
+  const after = $("#title").value.trim();
+  titleAtFocus = $("#title").value;
+  if (!before || normalize(before) === normalize(after)) return;
+  await flushSave();
+  const sources = await call("backlinks_for_title", { title: before });
+  if (!sources.length) return;
+  const count = sources.length;
+  toast(`${count} note${count > 1 ? "s" : ""} pointe${count > 1 ? "nt" : ""} encore vers « ${before} »`, {
+    action: "Mettre à jour les liens",
+    onAction: async () => {
+      const changed = await call("retarget_links", { oldTitle: before, newTitle: after || UNTITLED });
+      toast(`${changed} lien${changed > 1 ? "s" : ""} mis à jour`);
+      await refreshBoards();
+      await refreshNoteLinks();
+    },
+  });
+}
+
+function hidePreview() {
+  clearTimeout(previewTimer);
+  $("#link-preview").hidden = true;
+}
+
+function hoverLink(title, anchor) {
+  clearTimeout(previewTimer);
+  if (!title) {
+    previewTimer = setTimeout(() => ($("#link-preview").hidden = true), 120);
+    return;
+  }
+  previewTimer = setTimeout(() => {
+    const item = findByTitle(title);
+    const preview = $("#link-preview");
+    const body = item ? plainText(item.body) : "";
+    preview.replaceChildren(
+      el("div", { class: "link-preview-title", text: item ? item.title : title }),
+      body ? el("p", { class: "link-preview-body", text: body }) : null,
+      el("p", {
+        class: "link-preview-hint",
+        text: item ? "⌘ clic pour ouvrir" : "Cette note n'existe pas encore. ⌘ clic pour la créer.",
+      }),
+    );
+    preview.hidden = false;
+    const rect = anchor.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - preview.offsetWidth - 8));
+    const below = rect.bottom + 8 + preview.offsetHeight < window.innerHeight;
+    preview.style.left = `${left}px`;
+    preview.style.top = `${below ? rect.bottom + 8 : rect.top - preview.offsetHeight - 8}px`;
+  }, 350);
+}
+
+/* AI context popover */
+
+async function refreshAi({ afterIndex = false } = {}) {
+  const note = state.note;
+  if (!note) return;
+  const [linked, related] = await Promise.all([call("linked", { id: note.id }), call("related", { id: note.id })]);
+  if (state.note?.id !== note.id) return;
+  state.ai = { linked, related };
+  const signal = related.length > 0;
+  $("#ai-toggle").classList.toggle("has-signal", signal);
+  $("#ai-dots").hidden = !signal || !$("#ai-pop").hidden || state.inspector;
+  if (!$("#ai-pop").hidden) renderAiPop();
+  renderInspector();
+  if (afterIndex) showHeadsUp(note.id, related[0]);
+}
+
+function showHeadsUp(noteId, top) {
+  const seen = (state.seenHeads[noteId] ??= new Set());
+  if (!top || top.score < HEADS_MIN_SCORE || seen.has(top.item.id)) return;
+  seen.add(top.item.id);
+  const heads = $("#ai-heads");
+  heads.replaceChildren("Note proche détectée", el("strong", { text: top.item.title || UNTITLED }));
+  heads.hidden = false;
+  clearTimeout(headsTimer);
+  headsTimer = setTimeout(() => (heads.hidden = true), 8000);
+}
+
+const suggestionTerms = (terms) => (terms?.length ? `En commun : ${terms.join(", ")}` : "");
+
+async function linkSuggestion(item) {
+  await call("link", { a: state.note.id, b: item.id });
+  await refreshAi();
+}
+
+async function dismissSuggestion(item) {
+  await call("dismiss_suggestion", { a: state.note.id, b: item.id });
+  toast(`« ${item.title || UNTITLED} » ne sera plus proposée ici`);
+  await refreshAi();
+}
+
+function popRow(item, label, action, score, terms) {
+  return el(
+    "div",
+    { class: "pop-row" },
+    el(
+      "div",
+      { class: "pop-row-main" },
+      el("button", { class: "pop-row-title", text: item.title || UNTITLED, onclick: () => openNote(item.id) }),
+      terms?.length ? el("span", { class: "pop-row-terms", text: suggestionTerms(terms) }) : null,
+    ),
+    score === undefined ? null : el("span", { class: "pop-row-score", text: `${Math.round(score * 100)} %` }),
+    el(
+      "button",
+      {
+        class: "pop-row-btn",
+        text: label,
+        onclick: async () => {
+          await action();
+          await refreshAi();
+        },
+      },
+    ),
+    score === undefined
+      ? null
+      : el(
+          "button",
+          {
+            class: "icon-btn icon-btn-sm pop-row-ignore",
+            title: "Ignorer cette suggestion",
+            "aria-label": "Ignorer cette suggestion",
+            onclick: () => dismissSuggestion(item),
+          },
+          icon("x"),
+        ),
+  );
+}
+
+function renderAiPop() {
+  const body = $("#ai-pop-body");
+  const id = state.note.id;
+  if (!state.settings.has_key) {
+    body.replaceChildren(
+      el("p", { class: "pop-text", text: "Ajoute une clé OpenRouter pour que Brain détecte les notes proches de celle-ci." }),
+      el("button", { class: "pop-action", onclick: openSettings }, "Ouvrir les réglages", icon("arrow-right")),
+    );
+    return;
+  }
+  const { related, linked } = state.ai;
+  body.replaceChildren(
+    el("div", { class: "pop-label", text: "Notes proches" }),
+    ...(related.length
+      ? related.map(({ item, score, terms }) => popRow(item, "Lier", () => call("link", { a: id, b: item.id }), score, terms))
+      : [el("p", { class: "pop-text", text: "Rien de proche pour l'instant. Écris un peu plus ou ajoute d'autres notes." })]),
+    el("div", { class: "pop-label", text: "Liées" }),
+    ...(linked.length
+      ? linked.map((item) => popRow(item, "Retirer", () => call("unlink", { a: id, b: item.id })))
+      : [el("p", { class: "pop-text", text: "Aucun lien pour l'instant." })]),
+    el("button", { class: "pop-action", onclick: () => openExplore(id) }, icon("compass"), "Explorer à partir de cette note"),
+  );
+}
+
+function placeBelow(layer, anchor, align) {
+  layer.hidden = false;
+  const rect = anchor.getBoundingClientRect();
+  const width = layer.offsetWidth;
+  let left = align === "end" ? rect.right - width : rect.left;
+  left = Math.max(8, Math.min(left, window.innerWidth - width - 8));
+  layer.style.left = `${left}px`;
+  layer.style.top = `${rect.bottom + 8}px`;
+  layer.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`);
+}
+
+function toggleAi() {
+  if (state.inspector) {
+    $("#inspector").scrollTop = 0;
+    return;
+  }
+  if (!$("#ai-pop").hidden) return closeFloating();
+  closeFloating();
+  renderAiPop();
+  placeBelow($("#ai-pop"), $("#ai-toggle"), "end");
+  $("#ai-toggle").classList.add("is-active");
+  $("#ai-dots").hidden = true;
+}
+
+function openMenu(anchor, options, currentValue, onPick, footer) {
+  closeFloating();
+  const menu = $("#board-menu");
+  menu.replaceChildren(
+    ...options.map((option) => {
+      if (option.separator) return el("div", { class: "menu-sep" });
+      const current = option.value === currentValue;
+      const check = current ? icon("check") : null;
+      check?.classList.add("check");
+      return el(
+        "button",
+        {
+          class: "menu-item",
+          role: "menuitem",
+          "data-status": option.status === undefined ? null : option.status ?? "",
+          onclick: async () => {
+            closeFloating();
+            if (!current) await onPick(option.value);
+          },
+        },
+        option.status === undefined ? null : el("span", { class: "status-dot" }),
+        el("span", { text: option.label }),
+        check,
+      );
+    }),
+  );
+  if (footer) menu.append(footer);
+  placeBelow(menu, anchor, "start");
+}
+
+function openBoardMenu(anchor, currentId, onPick) {
+  openMenu(
+    anchor,
+    [{ value: null, label: "Sans board" }, { separator: true }, ...state.boards.map((b) => ({ value: b.id, label: b.name }))],
+    currentId ?? null,
+    onPick,
+    state.boards.length ? null : el("p", { class: "pop-text", text: "Crée un board avec le + de la barre latérale." }),
+  );
+}
+
+function closeFloating() {
+  $("#ai-pop").hidden = true;
+  $("#board-menu").hidden = true;
+  $("#ai-toggle").classList.remove("is-active");
+  if (state.view === "note") $("#ai-dots").hidden = state.ai.related.length === 0 || state.inspector;
+}
+
+/* Inspector */
+
+async function setInspector(open) {
+  state.inspector = open;
+  call("set_pref", { key: "inspector", value: open ? "1" : "0" });
+  $("#inspector-toggle").classList.toggle("is-active", open);
+  if (state.view !== "note") return;
+  closeFloating();
+  $("#inspector").hidden = !open;
+  renderInspector();
+}
+
+function suggestionNode(item, score, terms, actions) {
+  return el(
+    "div",
+    { class: "suggestion" },
+    el(
+      "div",
+      { class: "suggestion-top" },
+      el("button", { class: "suggestion-title", text: item.title || UNTITLED, onclick: (event) => openNote(item.id, { newTab: event.metaKey || event.ctrlKey }) }),
+      score === undefined ? null : el("span", { class: "suggestion-score", text: `${Math.round(score * 100)} %` }),
+    ),
+    terms?.length ? el("div", { class: "suggestion-terms", text: suggestionTerms(terms) }) : null,
+    actions.length ? el("div", { class: "suggestion-actions" }, ...actions) : null,
+  );
+}
+
+function renderInspector() {
+  const panel = $("#inspector");
+  if (!state.inspector || !state.note || panel.hidden) return;
+  const note = state.note;
+  const prop = (label, value) => el("div", { class: "prop-row" }, el("span", { class: "prop-label", text: label }), value);
+  const boardButton = el("button", { class: "prop-value", text: boardName(note.board_id) ?? "Sans board" });
+  boardButton.addEventListener("click", () =>
+    openBoardMenu(boardButton, note.board_id, async (boardId) => {
+      await call("move_item", { id: note.id, boardId });
+      note.board_id = boardId;
+      renderNoteChrome();
+      renderInspector();
+      await Promise.all([refreshBoards(), loadOutline()]);
+    }),
+  );
+  const statusButton = el("button", { class: "prop-value", "data-status": note.status ?? "" }, el("span", { class: "status-dot" }), statusLabel(note.status));
+  statusButton.addEventListener("click", () => openStatusMenu(statusButton, note.status, setNoteStatus));
+  const day = new Intl.DateTimeFormat("fr", { day: "numeric", month: "long", year: "numeric" });
+
+  const { related, linked } = state.ai;
+  const btn = (label, run) => el("button", { class: "btn btn-secondary btn-sm", text: label, onclick: run });
+  const aiBody = !state.settings.has_key
+    ? [
+        el("p", { class: "sidebar-hint", text: "Ajoute une clé OpenRouter pour que Brain détecte les notes proches." }),
+        btn("Ouvrir les réglages", openSettings),
+      ]
+    : related.length
+      ? related.map(({ item, score, terms }) =>
+          suggestionNode(item, score, terms, [btn("Lier", () => linkSuggestion(item)), btn("Ignorer", () => dismissSuggestion(item))]),
+        )
+      : [el("p", { class: "sidebar-hint", text: "Rien de proche pour l'instant. Écris un peu plus ou ajoute d'autres notes." })];
+
+  panel.replaceChildren(
+    el(
+      "section",
+      {},
+      el("h2", { class: "inspector-title", text: "Propriétés" }),
+      prop("Board", boardButton),
+      prop("Statut", statusButton),
+      prop("Épinglée", el("button", { class: "prop-value", text: note.pinned_at ? "Oui" : "Non", onclick: toggleNotePin })),
+      prop("Créée", el("span", { class: "prop-value", text: day.format(new Date(note.created_at)) })),
+      prop("Modifiée", el("span", { class: "prop-value", text: ago(note.updated_at) })),
+    ),
+    el("section", {}, el("h2", { class: "inspector-title is-ai" }, icon("sparkles"), "Notes proches"), ...aiBody),
+    el(
+      "section",
+      {},
+      el("h2", { class: "inspector-title" }, icon("link"), "Liées"),
+      ...(linked.length
+        ? linked.map((item) =>
+            suggestionNode(item, undefined, null, [
+              btn("Retirer", async () => {
+                await call("unlink", { a: note.id, b: item.id });
+                await refreshAi();
+              }),
+            ]),
+          )
+        : [el("p", { class: "sidebar-hint", text: "Aucun lien pour l'instant." })]),
+    ),
+    el("button", { class: "btn btn-secondary", onclick: () => openExplore(note.id) }, icon("compass"), "Explorer à partir de cette note"),
+  );
+}
+
+/* Explore */
+
+async function openExplore(startId) {
+  closeFloating();
+  state.explore = { trail: [startId], boardId: state.note?.board_id ?? null };
+  $("#explore").showModal();
+  await renderExplore();
+}
+
+function titleOf(id) {
+  return (state.allItems.find((i) => i.id === id) ?? (state.note?.id === id ? state.note : null))?.title || UNTITLED;
+}
+
+async function renderExplore() {
+  const { trail, boardId } = state.explore;
+  const current = trail.at(-1);
+  $("#explore-trail").replaceChildren(
+    ...trail.flatMap((id, index) => [
+      index ? el("span", { text: "›" }) : null,
+      el("button", {
+        class: index === trail.length - 1 ? "is-current" : "",
+        text: titleOf(id),
+        onclick: () => {
+          state.explore.trail = trail.slice(0, index + 1);
+          renderExplore();
+        },
+      }),
+    ]).filter(Boolean),
+  );
+  const related = await call("related", { id: current });
+  const btn = (label, run) => el("button", { class: "btn btn-secondary btn-sm", text: label, onclick: run });
+  $("#explore-list").replaceChildren(
+    ...(related.length
+      ? related.map(({ item, score, terms }) =>
+          suggestionNode(item, score, terms, [
+            btn("Explorer", () => {
+              state.explore.trail.push(item.id);
+              renderExplore();
+            }),
+            btn("Ouvrir", () => {
+              $("#explore").close();
+              openNote(item.id);
+            }),
+            boardId && item.board_id !== boardId
+              ? btn(`Ajouter à « ${boardName(boardId)} »`, async () => {
+                  await call("move_item", { id: item.id, boardId });
+                  toast(`« ${item.title || UNTITLED} » ajoutée au board`);
+                  await refreshBoards();
+                  await renderExplore();
+                })
+              : null,
+          ].filter(Boolean)),
+        )
+      : [el("li", { class: "palette-empty", text: "Aucune note proche : cette note n'est peut-être pas encore indexée." })]),
+  );
+}
+
+/* Themes and focus mode */
+
+function applyTheme(id) {
+  state.theme = id;
+  if (id === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = id;
+  renderThemePicker();
+  if (typeof onThemeChanged === "function") onThemeChanged();
+}
+
+async function chooseTheme(id) {
+  applyTheme(id);
+  await call("set_pref", { key: "theme", value: id });
+}
+
+function cycleTheme() {
+  const index = THEMES.findIndex((t) => t.id === state.theme);
+  const next = THEMES[(index + 1) % THEMES.length];
+  chooseTheme(next.id);
+  toast(`Thème : ${next.label}`);
+}
+
+function renderThemePicker() {
+  $("#theme-picker").replaceChildren(
+    ...THEMES.map((theme) =>
+      el(
+        "button",
+        {
+          type: "button",
+          role: "radio",
+          "aria-checked": theme.id === state.theme,
+          class: theme.id === state.theme ? "theme-option is-active" : "theme-option",
+          onclick: () => chooseTheme(theme.id),
+        },
+        el("span", { class: "theme-swatch" }, ...theme.colors.map((c) => el("span", { style: `background:${c}` }))),
+        theme.label,
+      ),
+    ),
+  );
+}
+
+function toggleFocus(force) {
+  const on = force ?? !document.body.classList.contains("focus-mode");
+  if (on && state.view !== "note") return;
+  document.body.classList.toggle("focus-mode", on);
+  $("#focus-chip").hidden = !on;
+  clearInterval(focusTimer);
+  if (!on) return;
+  const start = Date.now();
+  const tick = () => {
+    const seconds = Math.floor((Date.now() - start) / 1000);
+    $("#focus-timer").textContent = `${pad2(Math.floor(seconds / 60))}:${pad2(seconds % 60)}`;
+  };
+  tick();
+  focusTimer = setInterval(tick, 1000);
+  editor.focus();
+}
+
+function toggleSidebar(force) {
+  const collapsed = force ?? !document.body.classList.contains("sidebar-collapsed");
+  document.body.classList.toggle("sidebar-collapsed", collapsed);
+}
+
+function moveFeedFocus(delta) {
+  const entries = [...document.querySelectorAll("#feed .entry:not(.is-static)")];
+  if (!entries.length) return;
+  const current = entries.findIndex((e) => e.classList.contains("is-kb-focus"));
+  const next = current < 0 ? (delta > 0 ? 0 : entries.length - 1) : (current + delta + entries.length) % entries.length;
+  entries.forEach((e, i) => e.classList.toggle("is-kb-focus", i === next));
+  entries[next].scrollIntoView({ block: "nearest" });
+}
+
+/* Command palette */
+
+async function openPalette() {
+  await flushSave();
+  closeFloating();
+  $("#palette-input").value = "";
+  $("#palette").showModal();
+  await updatePalette();
+}
+
+const ACTIONS = [
+  { label: "Nouvelle note", icon: "plus", kbd: "⌘ N", run: () => newNote() },
+  { label: "Note du jour", icon: "calendar", kbd: "⌘ D", run: () => openDaily() },
+  { label: "Nouveau board", icon: "folder", run: () => showBoardForm() },
+  { label: "Déplacer vers...", icon: "folder", when: () => state.view === "note", run: () => $("#note-board").click() },
+  { label: "Tâches", icon: "square-check", kbd: "⌘ 3", run: () => go("tasks") },
+  { label: "Basculer la barre latérale", icon: "panel-left", kbd: "⌘ \\", run: () => toggleSidebar() },
+  { label: "Basculer le thème", icon: "palette", run: () => cycleTheme() },
+  { label: "Mode focus", icon: "maximize", kbd: "⌘ ⇧ F", when: () => state.view === "note", run: () => toggleFocus(true) },
+  { label: "Panneau latéral", icon: "panel-right", kbd: "⌘ ⇧ I", when: () => state.view === "note", run: () => setInspector(!state.inspector) },
+  { label: "Réglages", icon: "settings", kbd: "⌘ ,", run: () => openSettings() },
+];
+
+function paletteScope() {
+  if (state.scopeAll) return null;
+  if (state.view === "board") return state.boardId;
+  if (state.view === "note") return state.note?.board_id ?? null;
+  return null;
+}
+
+async function updatePalette() {
+  const query = $("#palette-input").value.trim();
+  const scope = paletteScope();
+  const scopeName = boardName(scope ?? (state.view === "board" ? state.boardId : state.note?.board_id));
+  $("#palette-scope").hidden = !scopeName;
+  $("#palette-scope").textContent = scope ? `Dans « ${scopeName} »` : "Partout";
+  let items = query ? await call("search", { query }) : await call("list_items", { boardId: null });
+  if ($("#palette-input").value.trim() !== query) return;
+  if (scope) items = items.filter((i) => i.board_id === scope);
+  if (!query) items = items.slice(0, 8);
+  const wanted = normalize(query);
+  const actions = ACTIONS.filter((a) => (!a.when || a.when()) && (!wanted || normalize(a.label).includes(wanted)));
+  palette = { results: [...actions, ...items], actions: actions.length, index: 0 };
+  renderPalette(query);
+}
+
+function renderPalette(query) {
+  const list = $("#palette-list");
+  if (!palette.results.length) {
+    list.replaceChildren(el("li", { class: "palette-empty", text: `Aucune note ne correspond à « ${query} ».` }));
+    return;
+  }
+  const rows = palette.results.map((result, index) => {
+    const selected = index === palette.index;
+    const row = result.run
+      ? el(
+          "li",
+          { class: "palette-item", role: "option" },
+          icon(result.icon),
+          el("span", { class: "palette-item-title", text: result.label }),
+          result.kbd ? el("span", { class: "kbd", text: result.kbd }) : null,
+        )
+      : el(
+          "li",
+          { class: "palette-item", role: "option" },
+          icon("lines"),
+          el("span", { class: "palette-item-title", text: result.title || UNTITLED }),
+          boardName(result.board_id) ? el("span", { class: "chip", text: boardName(result.board_id) }) : null,
+        );
+    row.classList.toggle("is-selected", selected);
+    row.setAttribute("aria-selected", selected);
+    row.addEventListener("mousemove", () => {
+      if (palette.index !== index) {
+        palette.index = index;
+        renderPalette(query);
+      }
+    });
+    row.addEventListener("click", (event) => choosePalette(index, event.metaKey || event.ctrlKey));
+    return row;
+  });
+  const notes = rows.slice(palette.actions);
+  list.replaceChildren(
+    ...(palette.actions ? [el("li", { class: "palette-label", text: "Actions" }), ...rows.slice(0, palette.actions)] : []),
+    ...(notes.length ? [el("li", { class: "palette-label", text: query ? "Résultats" : "Récentes" }), ...notes] : []),
+  );
+  list.querySelector(".is-selected")?.scrollIntoView({ block: "nearest" });
+}
+
+function choosePalette(index, newTab = false) {
+  const result = palette.results[index];
+  if (!result) return;
+  $("#palette").close();
+  if (result.run) result.run();
+  else openNote(result.id, { newTab });
+}
+
+function onPaletteKey(event) {
+  const count = palette.results.length;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!count) return;
+    palette.index = (palette.index + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+    renderPalette($("#palette-input").value.trim());
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    choosePalette(palette.index, event.metaKey || event.ctrlKey);
+  }
+}
+
+/* Settings and indexing */
+
+async function openSettings() {
+  closeFloating();
+  state.settings = await call("get_settings");
+  $("#api-key").value = "";
+  $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée" : "sk-or-...";
+  $("#model").value = state.settings.model;
+  renderThemePicker();
+  if (typeof renderMcpServerInfo === "function") renderMcpServerInfo();
+  $("#settings").returnValue = "";
+  $("#settings").showModal();
+}
+
+async function onSettingsClose() {
+  if ($("#settings").returnValue !== "save") return;
+  const key = $("#api-key").value.trim();
+  await call("save_settings", { apiKey: key || null, model: $("#model").value });
+  state.settings = await call("get_settings");
+  toast("Réglages enregistrés");
+  await indexPending();
+}
+
+async function indexPending() {
+  try {
+    const count = await invoke("index_pending");
+    if (count) toast(`${count} note${count > 1 ? "s" : ""} indexée${count > 1 ? "s" : ""}`);
+    if (state.view === "note") await refreshAi();
+  } catch (error) {
+    toast(`Indexation impossible : ${error}`, { error: true });
+  }
+}
+
+/* Guided tour */
+
+const TOUR = [
+  {
+    target: "#dock-new",
+    title: "Capture une idée",
+    text: "Une note par idée. Elle s'enregistre toute seule pendant que tu écris.",
+  },
+  {
+    target: "#add-board",
+    title: "Range par boards",
+    text: "Crée un board par projet ou par thème, puis déplace tes notes dedans.",
+  },
+  {
+    target: "#nav-search",
+    title: "Retrouve tout",
+    text: "⌘K ouvre la recherche. Elle combine les mots-clés et le sens de tes notes.",
+  },
+  {
+    target: "#open-settings",
+    title: "Active l'IA",
+    text: "Ajoute ta clé OpenRouter : Brain repérera les notes proches et te proposera de les lier.",
+  },
+];
+
+async function startTour() {
+  if (state.view === "note") await back();
+  tourStep = 0;
+  showTourStep();
+}
+
+function showTourStep() {
+  document.querySelectorAll(".tour-target").forEach((n) => n.classList.remove("tour-target"));
+  const step = TOUR[tourStep];
+  const target = $(step.target);
+  target.classList.add("tour-target");
+
+  const card = $("#tour");
+  $("#tour-progress").replaceChildren(...TOUR.map((_, i) => el("span", { class: i <= tourStep ? "is-done" : "" })));
+  $("#tour-title").textContent = step.title;
+  $("#tour-text").textContent = step.text;
+  $("#tour-next").textContent = tourStep === TOUR.length - 1 ? "Terminer" : "Suivant";
+  card.hidden = false;
+
+  const rect = target.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = card;
+  card.classList.remove("arrow-left", "arrow-down");
+  if (target.closest(".sidebar")) {
+    const top = Math.max(12, Math.min(rect.top + rect.height / 2 - 28, window.innerHeight - height - 12));
+    card.style.left = `${rect.right + 16}px`;
+    card.style.top = `${top}px`;
+    card.style.setProperty("--arrow-y", `${rect.top + rect.height / 2 - top}px`);
+    card.classList.add("arrow-left");
+  } else {
+    const left = Math.max(12, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12));
+    card.style.left = `${left}px`;
+    card.style.top = `${rect.top - height - 16}px`;
+    card.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`);
+    card.classList.add("arrow-down");
+  }
+  $("#tour-next").focus();
+}
+
+function endTour() {
+  tourStep = -1;
+  $("#tour").hidden = true;
+  document.querySelectorAll(".tour-target").forEach((n) => n.classList.remove("tour-target"));
+  localStorage.setItem(TOUR_KEY, "1");
+}
+
+/* Wiring */
+
+$("#nav-today").addEventListener("click", () => openDaily());
+$("#day-prev").addEventListener("click", () => openDaily(addDays(parseKey(state.note.daily_date), -1)));
+$("#day-next").addEventListener("click", () => openDaily(addDays(parseKey(state.note.daily_date), 1)));
+$("#nav-home").addEventListener("click", () => go("home"));
+$("#nav-tasks").addEventListener("click", () => go("tasks"));
+$("#show-done").addEventListener("change", renderFeed);
+document.querySelectorAll("#layout-toggle button, #canvas-layout-toggle button").forEach((button) =>
+  button.addEventListener("click", () => setLayout(button.dataset.layout)),
+);
+$("#note-status").addEventListener("click", (event) => openStatusMenu(event.currentTarget, state.note.status, setNoteStatus));
+$("#pin-note").addEventListener("click", toggleNotePin);
+$("#focus-note").addEventListener("click", () => toggleFocus(true));
+$("#focus-exit").addEventListener("click", () => toggleFocus(false));
+$("#inspector-toggle").addEventListener("click", () => setInspector(!state.inspector));
+$("#ai-heads").addEventListener("click", () => {
+  $("#ai-heads").hidden = true;
+  toggleAi();
+});
+$("#explore-close").addEventListener("click", () => $("#explore").close());
+$("#palette-scope").addEventListener("click", () => {
+  state.scopeAll = !state.scopeAll;
+  updatePalette();
+  $("#palette-input").focus();
+});
+$("#bulk-clear").addEventListener("click", clearSelection);
+$("#bulk-move").addEventListener("click", (event) =>
+  openBoardMenu(event.currentTarget, undefined, (boardId) =>
+    bulkApply((id) => call("move_item", { id, boardId }), (n) => `${n} note${n > 1 ? "s" : ""} déplacée${n > 1 ? "s" : ""}`),
+  ),
+);
+$("#bulk-status").addEventListener("click", (event) =>
+  openStatusMenu(event.currentTarget, undefined, (status) =>
+    bulkApply((id) => call("set_status", { id, status }), (n) => `Statut changé pour ${n} note${n > 1 ? "s" : ""}`),
+  ),
+);
+$("#bulk-pin").addEventListener("click", () =>
+  bulkApply((id) => call("set_pinned", { id, pinned: true }), (n) => `${n} note${n > 1 ? "s" : ""} épinglée${n > 1 ? "s" : ""}`),
+);
+$("#bulk-trash").addEventListener("click", async () => {
+  const ids = [...state.selected];
+  await bulkApply((id) => call("trash_item", { id }), (n) => `${n} note${n > 1 ? "s" : ""} à la corbeille`);
+  toast("Mises à la corbeille", {
+    action: "Annuler",
+    onAction: async () => {
+      for (const id of ids) await call("restore_item", { id });
+      await Promise.all([loadFeed(), refreshBoards()]);
+    },
+  });
+});
+$("#nav-trash").addEventListener("click", () => go("trash"));
+$("#nav-search").addEventListener("click", openPalette);
+$("#dock-search").addEventListener("click", openPalette);
+$("#add-board").addEventListener("click", showBoardForm);
+$("#board-form").addEventListener("submit", submitBoardForm);
+$("#board-name").addEventListener("blur", () => ($("#board-form").hidden = true));
+$("#board-name").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") $("#board-form").hidden = true;
+});
+$("#open-settings").addEventListener("click", openSettings);
+$("#dock-settings").addEventListener("click", openSettings);
+$("#settings").addEventListener("close", onSettingsClose);
+$("#start-tour").addEventListener("click", startTour);
+$("#tour-skip").addEventListener("click", endTour);
+$("#tour-next").addEventListener("click", () => {
+  if (tourStep >= TOUR.length - 1) return endTour();
+  tourStep += 1;
+  showTourStep();
+});
+
+$("#feed-new").addEventListener("click", newNote);
+$("#dock-new").addEventListener("click", newNote);
+$("#empty-action").addEventListener("click", newNote);
+$("#sort").addEventListener("change", renderFeed);
+armable($("#empty-trash"), async () => {
+  const count = await call("empty_trash");
+  toast(`${count} note${count > 1 ? "s" : ""} supprimée${count > 1 ? "s" : ""} définitivement`);
+  await Promise.all([loadFeed(), refreshBoards()]);
+});
+
+$("#title").addEventListener("input", onEdit);
+$("#title").addEventListener("focus", () => (titleAtFocus = $("#title").value));
+$("#title").addEventListener("blur", onTitleCommit);
+$("#title").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    editor.focus(true);
+  }
+});
+$("#note-back").addEventListener("click", back);
+$("#note-board").addEventListener("click", (event) => {
+  openBoardMenu(event.currentTarget, state.note.board_id, async (boardId) => {
+    await call("move_item", { id: state.note.id, boardId });
+    state.note.board_id = boardId;
+    renderNoteChrome();
+    await Promise.all([refreshBoards(), loadOutline()]);
+  });
+});
+$("#copy-note").addEventListener("click", () => copyMarkdown({ title: $("#title").value, body: editor.getDoc() }));
+$("#trash-note").addEventListener("click", () => trashNote(state.note.id));
+$("#ai-toggle").addEventListener("click", toggleAi);
+$("#ai-dots").addEventListener("click", toggleAi);
+
+$("#palette-input").addEventListener("input", () => {
+  clearTimeout(paletteTimer);
+  paletteTimer = setTimeout(updatePalette, 180);
+});
+$("#palette-input").addEventListener("keydown", onPaletteKey);
+
+document.addEventListener("mousedown", (event) => {
+  if (event.target.closest("#ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node")) return;
+  closeFloating();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Meta" || event.key === "Control") document.body.classList.add("mod-down");
+  if (event.defaultPrevented) return;
+  const mod = event.metaKey || event.ctrlKey;
+  if (mod && event.shiftKey && event.key.toLowerCase() === "f") {
+    event.preventDefault();
+    toggleFocus();
+  } else if (mod && event.shiftKey && event.key.toLowerCase() === "i") {
+    event.preventDefault();
+    setInspector(!state.inspector);
+  } else if (mod && event.key.toLowerCase() === "w" && state.view === "note") {
+    event.preventDefault();
+    closeTab(state.tabIndex);
+  } else if (mod && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    openPalette();
+  } else if (mod && event.key.toLowerCase() === "d") {
+    event.preventDefault();
+    if ($("#palette").open) $("#palette").close();
+    openDaily();
+  } else if (mod && event.key.toLowerCase() === "n") {
+    event.preventDefault();
+    if ($("#palette").open) $("#palette").close();
+    newNote();
+  } else if (mod && event.key === ",") {
+    event.preventDefault();
+    if ($("#palette").open) $("#palette").close();
+    openSettings();
+  } else if (mod && event.key === "\\") {
+    event.preventDefault();
+    toggleSidebar();
+  } else if (mod && !event.shiftKey && ["1", "2", "3", "4"].includes(event.key)) {
+    event.preventDefault();
+    if ($("#palette").open) $("#palette").close();
+    if (event.key === "1") openDaily();
+    else if (event.key === "2") go("home");
+    else if (event.key === "3") go("tasks");
+    else if (event.key === "4") go("trash");
+  } else if (
+    !mod &&
+    !document.querySelector("dialog[open]") &&
+    !event.target.closest("input, textarea, select, [contenteditable], .cm-editor") &&
+    !$("#feed-view").hidden &&
+    !$("#feed").hidden
+  ) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveFeedFocus(1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveFeedFocus(-1);
+    } else if (event.key === "Enter") {
+      const focused = $("#feed .entry.is-kb-focus");
+      if (focused) {
+        event.preventDefault();
+        focused.click();
+      }
+    }
+  } else if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+    if (tourStep >= 0) endTour();
+    else if (!$("#ai-pop").hidden || !$("#board-menu").hidden) closeFloating();
+    else if (document.body.classList.contains("focus-mode")) toggleFocus(false);
+    else if (state.selected.size) clearSelection();
+    else if (state.view === "note") back();
+  }
+});
+
+document.addEventListener("keyup", (event) => {
+  if (event.key === "Meta" || event.key === "Control") document.body.classList.remove("mod-down");
+});
+window.addEventListener("blur", () => document.body.classList.remove("mod-down"));
+
+window.addEventListener("resize", () => {
+  closeFloating();
+  if (tourStep >= 0) showTourStep();
+});
+window.addEventListener("beforeunload", () => flushSave());
+
+window.__TAURI__.event?.listen("capture-saved", async ({ payload: [item, line] }) => {
+  if (state.note?.id === item.id) {
+    const doc = editor.getDoc();
+    editor.view.dispatch({ changes: { from: doc.length, insert: (doc && !doc.endsWith("\n") ? "\n" : "") + line } });
+  }
+  await refreshBoards();
+  if (state.view !== "note") await loadFeed();
+  toast("Ajouté à la note du jour", { action: "Ouvrir", onAction: () => openNote(item.id) });
+});
+
+window.addEventListener("DOMContentLoaded", async () => {
+  const [settings, theme, layout, inspector] = await Promise.all([
+    call("get_settings"),
+    call("get_pref", { key: "theme" }),
+    call("get_pref", { key: "layout" }),
+    call("get_pref", { key: "inspector" }),
+  ]);
+  state.settings = settings;
+  applyTheme(theme ?? "system");
+  state.layout = layout ?? "list";
+  state.inspector = inspector === "1";
+  $("#inspector-toggle").classList.toggle("is-active", state.inspector);
+  await refreshBoards();
+  await go("home");
+  if (!localStorage.getItem(TOUR_KEY)) startTour();
+  indexPending();
+});

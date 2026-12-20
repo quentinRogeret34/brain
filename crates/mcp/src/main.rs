@@ -1,0 +1,349 @@
+//! MCP server (stdio, JSON-RPC 2.0) exposing Brain notes to agents such as Claude Code.
+
+use anyhow::{Context, Result, anyhow, bail};
+use brain_core::{Item, OpenRouter, Store, rrf};
+use chrono::{Datelike, Local};
+use serde_json::{Value, json};
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+
+const PROTOCOL_VERSION: &str = "2025-06-18";
+const DEFAULT_MODEL: &str = "openai/text-embedding-3-small";
+const SEARCH_MIN_SCORE: f32 = 0.3;
+const INSTRUCTIONS: &str = "Brain est la base de notes personnelle de l'utilisateur. Les notes sont en Markdown ; \
+[[Titre]] crée un lien vers une autre note ; un bloc ```mermaid contient un diagramme Mermaid ; \
+un bloc ```drawing contient l'identifiant d'un dessin Excalidraw (son texte est inclus par read_note). \
+Les notes sont rangées dans des boards. Cherche avant de créer pour éviter les doublons.";
+
+fn database_path() -> Result<PathBuf> {
+    if let Ok(path) = std::env::var("BRAIN_DB") {
+        return Ok(PathBuf::from(path));
+    }
+    Ok(dirs::data_dir()
+        .context("dossier de données introuvable")?
+        .join("app.brain.notes")
+        .join("brain.db"))
+}
+
+fn tools() -> Value {
+    let string = |description: &str| json!({ "type": "string", "description": description });
+    let integer = |description: &str| json!({ "type": "integer", "description": description });
+    let tool = |name: &str, description: &str, properties: Value, required: &[&str]| {
+        json!({
+            "name": name,
+            "description": description,
+            "inputSchema": { "type": "object", "properties": properties, "required": required }
+        })
+    };
+    json!([
+        tool(
+            "search_notes",
+            "Cherche dans les notes (mots-clés et, si configuré, sens). Renvoie id, titre, board et extrait.",
+            json!({ "query": string("Texte recherché"), "limit": integer("Nombre maximum de résultats (10 par défaut)"), "board": string("Nom ou id d'un board pour filtrer") }),
+            &["query"]
+        ),
+        tool(
+            "list_notes",
+            "Liste les notes récentes, éventuellement d'un board.",
+            json!({ "board": string("Nom ou id du board"), "limit": integer("Nombre maximum (30 par défaut)") }),
+            &[]
+        ),
+        tool(
+            "read_note",
+            "Lit une note complète en Markdown (par id ou titre), avec board, statut, rétroliens et texte des dessins.",
+            json!({ "id": string("Identifiant de la note"), "title": string("Titre exact de la note") }),
+            &[]
+        ),
+        tool(
+            "create_note",
+            "Crée une note. Le corps est en Markdown (liens [[Titre]], blocs ```mermaid acceptés).",
+            json!({ "title": string("Titre"), "body": string("Contenu Markdown"), "board": string("Nom ou id d'un board existant") }),
+            &["title"]
+        ),
+        tool(
+            "update_note",
+            "Modifie une note : nouveau titre, corps remplacé, ou texte ajouté à la fin (append).",
+            json!({ "id": string("Identifiant"), "title": string("Nouveau titre"), "body": string("Nouveau corps complet"), "append": string("Texte à ajouter à la fin") }),
+            &["id"]
+        ),
+        tool(
+            "append_to_daily",
+            "Ajoute une ligne horodatée à la note du jour (créée si besoin).",
+            json!({ "text": string("Texte à ajouter") }),
+            &["text"]
+        ),
+        tool("list_boards", "Liste les boards avec leur nombre de notes.", json!({}), &[]),
+        tool("create_board", "Crée un board.", json!({ "name": string("Nom du board") }), &["name"]),
+        tool(
+            "link_notes",
+            "Crée un lien entre deux notes (visible dans le panneau Liées).",
+            json!({ "a": string("Id de la première note"), "b": string("Id de la seconde note") }),
+            &["a", "b"]
+        ),
+        tool("get_backlinks", "Notes qui contiennent un lien [[...]] vers cette note.", json!({ "id": string("Identifiant") }), &["id"]),
+        tool(
+            "related_notes",
+            "Notes proches par le sens (embeddings déjà calculés par l'app).",
+            json!({ "id": string("Identifiant"), "limit": integer("Nombre maximum (5 par défaut)") }),
+            &["id"]
+        ),
+        tool(
+            "list_tasks",
+            "Tâches Markdown (- [ ]) de toutes les notes.",
+            json!({ "include_done": { "type": "boolean", "description": "Inclure les tâches terminées" } }),
+            &[]
+        )
+    ])
+}
+
+struct Server {
+    store: Store,
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty())
+}
+
+fn summary(item: &Item, boards: &[brain_core::Board]) -> Value {
+    let board = item
+        .board_id
+        .as_ref()
+        .and_then(|id| boards.iter().find(|b| &b.id == id))
+        .map(|b| b.name.clone());
+    let snippet: String = item.body.chars().take(200).collect();
+    json!({ "id": item.id, "title": item.title, "board": board, "status": item.status, "snippet": snippet })
+}
+
+const DAYS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const MONTHS: [&str; 12] = [
+    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+];
+
+impl Server {
+    fn model(&self) -> String {
+        self.store
+            .setting("embedding_model")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| DEFAULT_MODEL.to_string())
+    }
+
+    fn resolve_board(&self, value: Option<&str>) -> Result<Option<String>> {
+        let Some(value) = value else { return Ok(None) };
+        let boards = self.store.list_boards()?;
+        boards
+            .iter()
+            .find(|b| b.id == value || b.name.eq_ignore_ascii_case(value.trim()))
+            .map(|b| Some(b.id.clone()))
+            .ok_or_else(|| anyhow!("board introuvable : {value}"))
+    }
+
+    fn note(&self, args: &Value) -> Result<Item> {
+        if let Some(id) = str_arg(args, "id") {
+            return self.store.get_item(id)?.ok_or_else(|| anyhow!("note introuvable : {id}"));
+        }
+        if let Some(title) = str_arg(args, "title") {
+            return self.store.resolve_title(title)?.ok_or_else(|| anyhow!("aucune note intitulée « {title} »"));
+        }
+        bail!("indique id ou title")
+    }
+
+    fn semantic(&self, query: &str, limit: usize) -> Vec<Item> {
+        let Ok(key) = keyring::Entry::new("brain", "openrouter").and_then(|e| e.get_password()) else {
+            return Vec::new();
+        };
+        let model = self.model();
+        let embedder = OpenRouter::new(key, model.clone());
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            return Vec::new();
+        };
+        let Ok(mut vectors) = runtime.block_on(embedder.embed(&[query.to_string()])) else {
+            return Vec::new();
+        };
+        self.store
+            .nearest(&model, &vectors.remove(0), limit, &[])
+            .map(|found| found.into_iter().filter(|s| s.score >= SEARCH_MIN_SCORE).map(|s| s.item).collect())
+            .unwrap_or_default()
+    }
+
+    fn call(&self, name: &str, args: &Value) -> Result<Value> {
+        let boards = self.store.list_boards()?;
+        let limit = |default: u64| args.get("limit").and_then(Value::as_u64).unwrap_or(default) as usize;
+        Ok(match name {
+            "search_notes" => {
+                let query = str_arg(args, "query").context("query manquant")?;
+                let board = self.resolve_board(str_arg(args, "board"))?;
+                let text = self.store.search_text(query, 20)?;
+                let mut found = rrf(vec![text, self.semantic(query, 20)]);
+                if let Some(board) = board {
+                    found.retain(|i| i.board_id.as_deref() == Some(board.as_str()));
+                }
+                found.truncate(limit(10));
+                json!(found.iter().map(|i| summary(i, &boards)).collect::<Vec<_>>())
+            }
+            "list_notes" => {
+                let board = self.resolve_board(str_arg(args, "board"))?;
+                let items = self.store.list_items(board.as_deref())?;
+                json!(items.iter().take(limit(30)).map(|i| summary(i, &boards)).collect::<Vec<_>>())
+            }
+            "read_note" => json!(self.render_note(&self.note(args)?, &boards)?),
+            "create_note" => {
+                let title = str_arg(args, "title").context("title manquant")?;
+                let board = self.resolve_board(str_arg(args, "board"))?;
+                let item = self.store.create_note(title, args["body"].as_str().unwrap_or(""), board.as_deref())?;
+                summary(&item, &boards)
+            }
+            "update_note" => {
+                let item = self.note(args)?;
+                let title = str_arg(args, "title").unwrap_or(&item.title).to_string();
+                let mut body = args["body"].as_str().map(String::from).unwrap_or_else(|| item.body.clone());
+                if let Some(extra) = str_arg(args, "append") {
+                    body = if body.trim().is_empty() { extra.to_string() } else { format!("{}\n\n{extra}", body.trim_end()) };
+                }
+                summary(&self.store.update_item(&item.id, &title, &body)?, &boards)
+            }
+            "append_to_daily" => {
+                let text = str_arg(args, "text").context("text manquant")?;
+                let now = Local::now();
+                let date = now.format("%Y-%m-%d").to_string();
+                let title = format!(
+                    "{} {} {} {}",
+                    DAYS[now.weekday().num_days_from_monday() as usize],
+                    now.day(),
+                    MONTHS[now.month0() as usize],
+                    now.year()
+                );
+                let line = format!("- {} {text}", now.format("%H:%M"));
+                summary(&self.store.append_to_daily(&date, &title, &line)?, &boards)
+            }
+            "list_boards" => json!(boards.iter().map(|b| json!({ "id": b.id, "name": b.name, "notes": b.item_count })).collect::<Vec<_>>()),
+            "create_board" => {
+                let board = self.store.create_board(str_arg(args, "name").context("name manquant")?)?;
+                json!({ "id": board.id, "name": board.name })
+            }
+            "link_notes" => {
+                let (a, b) = (str_arg(args, "a").context("a manquant")?, str_arg(args, "b").context("b manquant")?);
+                self.store.link(a, b, "manual")?;
+                json!({ "linked": [a, b] })
+            }
+            "get_backlinks" => {
+                let item = self.note(args)?;
+                json!(self.store.backlinks(&item.id)?.iter().map(|i| summary(i, &boards)).collect::<Vec<_>>())
+            }
+            "related_notes" => {
+                let item = self.note(args)?;
+                let model = self.model();
+                let Some(vector) = self.store.embedding(&item.id, &model)? else {
+                    return Ok(json!({ "message": "Cette note n'est pas encore indexée par l'app." }));
+                };
+                let found = self.store.nearest(&model, &vector, limit(5), &[item.id.as_str()])?;
+                json!(found.iter().map(|s| json!({ "note": summary(&s.item, &boards), "score": s.score })).collect::<Vec<_>>())
+            }
+            "list_tasks" => {
+                let include_done = args["include_done"].as_bool().unwrap_or(false);
+                let mut tasks = Vec::new();
+                for item in self.store.list_items(None)? {
+                    for line in item.body.lines() {
+                        let trimmed = line.trim_start();
+                        let done = trimmed.starts_with("- [x]") || trimmed.starts_with("- [X]");
+                        if (trimmed.starts_with("- [ ]") || (include_done && done)) && trimmed.len() > 6 {
+                            tasks.push(json!({ "note_id": item.id, "note": item.title, "task": &trimmed[6..], "done": done }));
+                        }
+                    }
+                }
+                json!(tasks)
+            }
+            _ => bail!("outil inconnu : {name}"),
+        })
+    }
+
+    fn render_note(&self, item: &Item, boards: &[brain_core::Board]) -> Result<String> {
+        let mut out = format!("# {}\n\n", if item.title.is_empty() { "Sans titre" } else { &item.title });
+        out.push_str(&format!("id: {}\n", item.id));
+        if let Some(board) = item.board_id.as_ref().and_then(|id| boards.iter().find(|b| &b.id == id)) {
+            out.push_str(&format!("board: {}\n", board.name));
+        }
+        if let Some(status) = &item.status {
+            out.push_str(&format!("statut: {status}\n"));
+        }
+        out.push('\n');
+        out.push_str(&item.body);
+        let mut lines = item.body.lines();
+        let mut drawings = Vec::new();
+        while let Some(line) = lines.next() {
+            if line.trim() == "```drawing"
+                && let Some(id) = lines.next()
+                && let Some(drawing) = self.store.get_drawing(id.trim())?
+            {
+                drawings.push(format!("- {} : {}", drawing.title, drawing.text().replace('\n', " / ")));
+            }
+        }
+        if !drawings.is_empty() {
+            out.push_str("\n\n## Texte des dessins\n");
+            out.push_str(&drawings.join("\n"));
+        }
+        let backlinks = self.store.backlinks(&item.id)?;
+        if !backlinks.is_empty() {
+            out.push_str("\n\n## Rétroliens\n");
+            for link in backlinks {
+                out.push_str(&format!("- {} ({})\n", link.title, link.id));
+            }
+        }
+        Ok(out)
+    }
+
+    fn handle(&self, request: &Value) -> Option<Value> {
+        let id = request.get("id")?.clone();
+        let method = request["method"].as_str().unwrap_or("");
+        let result = match method {
+            "initialize" => Ok(json!({
+                "protocolVersion": request["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "brain", "version": env!("CARGO_PKG_VERSION") },
+                "instructions": INSTRUCTIONS,
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({ "tools": tools() })),
+            "tools/call" => {
+                let params = &request["params"];
+                let name = params["name"].as_str().unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                Ok(match self.call(name, &args) {
+                    Ok(Value::String(text)) => json!({ "content": [{ "type": "text", "text": text }] }),
+                    Ok(value) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }] }),
+                    Err(error) => json!({ "content": [{ "type": "text", "text": error.to_string() }], "isError": true }),
+                })
+            }
+            _ => Err(json!({ "code": -32601, "message": format!("méthode inconnue : {method}") })),
+        };
+        Some(match result {
+            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+        })
+    }
+}
+
+fn main() -> Result<()> {
+    let path = database_path()?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let server = Server { store: Store::open(&path)? };
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let response = match serde_json::from_str::<Value>(&line) {
+            Ok(request) => server.handle(&request),
+            Err(error) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": error.to_string() } })),
+        };
+        if let Some(response) = response {
+            writeln!(stdout, "{response}")?;
+            stdout.flush()?;
+        }
+    }
+    Ok(())
+}

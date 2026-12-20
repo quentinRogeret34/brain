@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Capture</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="style.css" />
+    <style>
+      body {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        background: var(--surface);
+        user-select: none;
+      }
+      .capture-head {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        padding: var(--space-3) var(--space-4) 0;
+        font-size: var(--text-sm);
+        color: var(--text-secondary);
+      }
+      .capture-head .icon {
+        color: var(--accent);
+      }
+      textarea {
+        flex: 1;
+        margin: 0;
+        padding: var(--space-2) var(--space-4);
+        border: none;
+        outline: none;
+        resize: none;
+        background: transparent;
+        font-size: var(--text-note);
+        line-height: 1.6;
+        caret-color: var(--accent);
+      }
+      textarea:focus-visible {
+        outline: none;
+      }
+      textarea::placeholder {
+        color: var(--text-muted);
+      }
+      .capture-foot {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: var(--space-2) var(--space-4) var(--space-3);
+        border-top: 1px solid var(--border);
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="capture-head" data-tauri-drag-region>
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+      Ajouter à la note du jour
+    </div>
+    <textarea id="text" placeholder="Une idée, un lien, une tâche..." aria-label="Texte à capturer"></textarea>
+    <div class="capture-foot">
+      <span id="hint">⌘ Entrée pour ajouter, Échap pour fermer</span>
+      <span id="error"></span>
+    </div>
+    <script>
+      const { invoke } = window.__TAURI__.core;
+      const text = document.getElementById("text");
+      const pad = (n) => String(n).padStart(2, "0");
+
+      async function submit() {
+        const value = text.value.trim();
+        if (!value) return invoke("hide_capture");
+        const now = new Date();
+        const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        const title = new Intl.DateTimeFormat("fr", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
+        const lines = value.split("\n");
+        const line = [`- ${pad(now.getHours())}:${pad(now.getMinutes())} ${lines[0]}`, ...lines.slice(1).map((l) => `  ${l}`)].join("\n");
+        try {
+          await invoke("capture_to_daily", { date, title, line });
+          text.value = "";
+          document.getElementById("error").textContent = "";
+        } catch (error) {
+          document.getElementById("error").textContent = String(error);
+        }
+      }
+
+      text.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          submit();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          invoke("hide_capture");
+        }
+      });
+      window.addEventListener("focus", () => text.focus());
+      text.focus();
+    </script>
+  </body>
+</html>
