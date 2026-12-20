@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 - 2026-12-20
+
+Connecteurs 1-clic, mentions `@` en pastilles et CLIs IA locaux.
+
+- **CLIs IA locaux dans le Chat (sans clé API)** : détection et streaming natif pour Claude Code (`claude`), Antigravity (`agy`), Gemini CLI (`gemini`) et Codex CLI (`codex`), avec mode Auto priorisant les CLIs installés et sélecteur rapide avec logos de marque.
+- **Catalogue de connecteurs « 1-clic »** : 8 connecteurs natifs avec logos de marque (GitHub avec détection auto `gh`, GitLab, Git Local hors ligne, Google Drive, Notion, Linear, Jira, Fichiers & Médias locaux) + 6 presets MCP 1-clic (Figma, Slack, Sentry, PostgreSQL, Playwright, Brave Search), secrets stockés exclusivement dans le trousseau système.
+- **Explorateur & Mentions `@` unifiées** : autocomplétion `@` dans l'éditeur Markdown (`@commit:`, `@branch:`, `@repo:`, `@pr:`, `@issue:`, `@doc:`, `@image:`) et le Chat IA.
+- **Pastilles de mentions adaptées par connecteur** : rendu inline cliquable dans CodeMirror et le Chat avec logo de marque, badge monospace pour SHA / PR / clés ticket (`ENG-42`, `BRAIN-108`), aperçu miniature pour les images et édition du Markdown brut via `⌥Clic` ou au clavier.
+- **Correctifs UI** : ouverture automatique vers le haut des menus déroulants proches du bas de fenêtre (sélecteur de moteur Chat) et nettoyage de l'état vide du Chat.
+
 ## 0.1.0 - 2026-12-20
 
 Première version.
