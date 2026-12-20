@@ -202,6 +202,16 @@
   height: var(--icon-lg);
 }
 
+.icon.conn-brand-logo.is-filled {
+  fill: currentColor;
+  stroke: none;
+}
+
+.conn-badge.is-category .icon {
+  width: 12px;
+  height: 12px;
+}
+
 .conn-card-title-wrap {
   display: flex;
   flex-direction: column;
