@@ -16,6 +16,9 @@ import { autocompletion, closeBrackets, completionKeymap, startCompletion } from
 import { tags as t } from "@lezer/highlight";
 
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
+const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;
+const MENTION_CODE = /`@([a-z0-9_]+):([a-z]+)\s+([^`\n]+)`/g;
+const MENTION_IMAGE = /!\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 const TASK = /^(\s*(?:[-*+]|\d+[.)])\s)\[( |x|X)\]/;
 const HEADING_PREFIX = /^(#{1,6})\s+/;
 const QUOTE_PREFIX = /^>\s?/;
@@ -171,6 +174,58 @@ class TaskWidget extends WidgetType {
   }
 }
 
+class MentionChipWidget extends WidgetType {
+  constructor({ connector, kind, title, url, from, to }) {
+    super();
+    this.connector = connector;
+    this.kind = kind;
+    this.title = title;
+    this.url = url || null;
+    this.from = from;
+    this.to = to;
+  }
+  eq(other) {
+    return (
+      other.connector === this.connector &&
+      other.kind === this.kind &&
+      other.title === this.title &&
+      other.url === this.url
+    );
+  }
+  toDOM(view) {
+    let chip;
+    if (typeof window !== "undefined" && window.BrainConnectors?.createMentionChip) {
+      chip = window.BrainConnectors.createMentionChip({
+        connector: this.connector,
+        kind: this.kind,
+        title: this.title,
+        url: this.url,
+        editable: true,
+      });
+    } else {
+      chip = document.createElement("span");
+      chip.className = `mention-chip is-conn-${this.connector} is-kind-${this.kind}`;
+      chip.textContent = this.title;
+    }
+    chip.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const safeUrl = this.url && /^https?:\/\//i.test(this.url) ? this.url : null;
+      if (safeUrl && !event.altKey) {
+        window.open(safeUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      const pos = view.posAtDOM(chip);
+      view.dispatch({ selection: { anchor: Math.min(pos + 1, view.state.doc.length) } });
+      view.focus();
+    });
+    return chip;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 function cursorTouches(state, from, to) {
   for (const range of state.selection.ranges) {
     if (range.from <= to && range.to >= from) return true;
@@ -252,6 +307,67 @@ function buildDecorations(view, isResolved) {
             marks.push(hidden.range(start, start + prefixLen));
             marks.push(hidden.range(end - 2, end));
           }
+        }
+
+        for (const match of line.text.matchAll(MENTION_LINK)) {
+          const start = line.from + match.index;
+          const end = start + match[0].length;
+          if (cursorTouches(view.state, start, end)) continue;
+          if (!claim(start, end)) continue;
+          marks.push(
+            Decoration.replace({
+              widget: new MentionChipWidget({
+                connector: match[1],
+                kind: match[2],
+                title: match[3].trim(),
+                url: match[4],
+                from: start,
+                to: end,
+              }),
+            }).range(start, end),
+          );
+        }
+
+        for (const match of line.text.matchAll(MENTION_CODE)) {
+          const start = line.from + match.index;
+          const end = start + match[0].length;
+          if (cursorTouches(view.state, start, end)) continue;
+          if (!claim(start, end)) continue;
+          marks.push(
+            Decoration.replace({
+              widget: new MentionChipWidget({
+                connector: match[1],
+                kind: match[2],
+                title: match[3].trim(),
+                url: null,
+                from: start,
+                to: end,
+              }),
+            }).range(start, end),
+          );
+        }
+
+        for (const match of line.text.matchAll(MENTION_IMAGE)) {
+          const start = line.from + match.index;
+          const end = start + match[0].length;
+          if (cursorTouches(view.state, start, end)) continue;
+          if (!claim(start, end)) continue;
+          const imgUrl = match[2];
+          const connector = /drive\.google\.com|googleusercontent\.com/i.test(imgUrl)
+            ? "google_drive"
+            : "local_files";
+          marks.push(
+            Decoration.replace({
+              widget: new MentionChipWidget({
+                connector,
+                kind: "image",
+                title: match[1].trim(),
+                url: imgUrl,
+                from: start,
+                to: end,
+              }),
+            }).range(start, end),
+          );
         }
 
         for (const { regex, open, close } of INLINE_SYNTAX) {
@@ -486,6 +602,29 @@ const FORMAT_BUTTONS = [
 ];
 
 
+const MENTION_CONN_LABELS = {
+  github: "GitHub",
+  gitlab: "GitLab",
+  git_local: "Git Local",
+  google_drive: "Google Drive",
+  notion: "Notion",
+  linear: "Linear",
+  jira: "Jira",
+  local_files: "Fichiers locaux",
+};
+
+const MENTION_KIND_LABELS = {
+  repo: "dépôt",
+  project: "projet",
+  branch: "branche",
+  commit: "commit",
+  pr: "PR",
+  issue: "issue",
+  doc: "doc",
+  image: "image",
+  file: "fichier",
+};
+
 function mentionSource(searchResources) {
   return async (context) => {
     const match = context.matchBefore(/(?:^|\s)@[^\s@]*$/);
@@ -515,7 +654,7 @@ function mentionSource(searchResources) {
       filter: false,
       options: resources.slice(0, 12).map((res) => ({
         label: res.title,
-        detail: `${res.connector} · ${res.kind}`,
+        detail: `${MENTION_CONN_LABELS[res.connector] ?? res.connector} · ${MENTION_KIND_LABELS[res.kind] ?? res.kind}`,
         type: "variable",
         apply: (view, _completion, start, end) => {
           const insert = `${res.markdown} `;

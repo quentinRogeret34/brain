@@ -275,6 +275,33 @@
 
   /* Safe Markdown DOM renderer (pure DOM nodes) */
 
+  function parseMentionLabel(raw) {
+    const m = /^@([a-z0-9_]+):([a-z]+)\s+(.+)$/.exec(raw || "");
+    if (!m) return null;
+    return { connector: m[1], kind: m[2], title: m[3].trim() };
+  }
+
+  function renderUserMentions(text) {
+    const frag = document.createDocumentFragment();
+    const re = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)|`@([a-z0-9_]+):([a-z]+)\s+([^`\n]+)`/g;
+    let last = 0;
+    let m;
+    while ((m = re.exec(text || "")) !== null) {
+      if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)));
+      const data = m[1]
+        ? { connector: m[1], kind: m[2], title: m[3].trim(), url: m[4] }
+        : { connector: m[5], kind: m[6], title: m[7].trim(), url: null };
+      if (window.BrainConnectors?.createMentionChip) {
+        frag.append(window.BrainConnectors.createMentionChip(data));
+      } else {
+        frag.append(document.createTextNode(m[0]));
+      }
+      last = re.lastIndex;
+    }
+    if (last < (text || "").length) frag.append(document.createTextNode(text.slice(last)));
+    return frag;
+  }
+
   function renderInline(text) {
     const frag = document.createDocumentFragment();
     const tokenRe =
@@ -300,21 +327,31 @@
           }),
         );
       } else if (match[3] !== undefined) {
-        frag.append(el("code", { class: "chat-inline-code", text: match[3] }));
+        const mention = parseMentionLabel(match[3]);
+        if (mention && window.BrainConnectors?.createMentionChip) {
+          frag.append(window.BrainConnectors.createMentionChip(mention));
+        } else {
+          frag.append(el("code", { class: "chat-inline-code", text: match[3] }));
+        }
       } else if (match[4] !== undefined) {
         frag.append(el("strong", { class: "chat-strong", text: match[4] }));
       } else if (match[5] !== undefined) {
         frag.append(el("em", { text: match[5] }));
       } else if (match[6] !== undefined && match[7] !== undefined) {
-        frag.append(
-          el("a", {
-            class: "chat-ext-link",
-            href: match[7],
-            target: "_blank",
-            rel: "noopener noreferrer",
-            text: match[6],
-          }),
-        );
+        const mention = parseMentionLabel(match[6]);
+        if (mention && window.BrainConnectors?.createMentionChip) {
+          frag.append(window.BrainConnectors.createMentionChip({ ...mention, url: match[7] }));
+        } else {
+          frag.append(
+            el("a", {
+              class: "chat-ext-link",
+              href: match[7],
+              target: "_blank",
+              rel: "noopener noreferrer",
+              text: match[6],
+            }),
+          );
+        }
       }
       last = tokenRe.lastIndex;
     }
@@ -885,7 +922,7 @@
       return el(
         "article",
         { class: "chat-msg is-user" },
-        el("div", { class: "chat-msg-bubble", text: msg.content }),
+        el("div", { class: "chat-msg-bubble" }, renderUserMentions(msg.content)),
       );
     }
 
