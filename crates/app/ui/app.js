@@ -1627,8 +1627,20 @@ async function openSettings() {
   $("#api-key").value = "";
   $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée" : "sk-or-...";
   $("#model").value = state.settings.model;
+  if ($("#chat-backend")) $("#chat-backend").value = state.settings.chat_backend ?? "auto";
+  if ($("#chat-cli-model")) $("#chat-cli-model").value = state.settings.chat_cli_model ?? "";
   if ($("#chat-model")) $("#chat-model").value = state.settings.chat_model ?? "";
   if ($("#chat-base-url")) $("#chat-base-url").value = state.settings.chat_base_url ?? "";
+  if ($("#chat-backend-hint")) {
+    invoke("detect_chat_backends")
+      .then((info) => {
+        const found = (info?.clis ?? []).filter((c) => c.installed).map((c) => c.label.replace(" (local)", ""));
+        $("#chat-backend-hint").textContent = found.length
+          ? `Détectés sur cette machine : ${found.join(", ")} (aucune clé API requise).`
+          : "Aucun CLI local détecté : utilise OpenRouter ou Ollama en local.";
+      })
+      .catch(() => {});
+  }
   renderThemePicker();
   if (typeof renderMcpServerInfo === "function") renderMcpServerInfo();
   if ($("#sync-settings")) window.BrainSync?.renderSettings($("#sync-settings"));
@@ -1642,11 +1654,14 @@ async function onSettingsClose() {
   await call("save_settings", {
     apiKey: key || null,
     model: $("#model").value,
+    chatBackend: $("#chat-backend")?.value ?? null,
+    chatCliModel: $("#chat-cli-model")?.value ?? null,
     chatModel: $("#chat-model")?.value ?? null,
     chatBaseUrl: $("#chat-base-url")?.value ?? null,
   });
   await window.BrainSync?.saveSettings();
   state.settings = await call("get_settings");
+  window.BrainChat?.refreshBackend?.();
   toast("Réglages enregistrés");
   await indexPending();
 }

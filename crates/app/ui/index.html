@@ -437,7 +437,27 @@
           <span class="field-hint">Changer de modèle relance l'indexation de toutes les notes.</span>
         </label>
         <label class="field">
-          <span class="field-label">Modèle Chat & Agents</span>
+          <span class="field-label">Moteur Chat & Agents</span>
+          <span class="select">
+            <select id="chat-backend">
+              <option value="auto">Automatique (CLI local prioritaire)</option>
+              <option value="claude">Claude Code (local, sans clé)</option>
+              <option value="agy">Antigravity / agy (local, sans clé)</option>
+              <option value="gemini">Gemini CLI (local, sans clé)</option>
+              <option value="codex">Codex CLI (local, sans clé)</option>
+              <option value="api">API HTTP (OpenRouter / Ollama)</option>
+            </select>
+            <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+          </span>
+          <span class="field-hint" id="chat-backend-hint">Utilise ton abonnement Claude Code / CLI local sans clé API.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Modèle CLI (optionnel)</span>
+          <input id="chat-cli-model" class="input" type="text" autocomplete="off" placeholder="Défaut du CLI (ex. sonnet, haiku, opus)" />
+          <span class="field-hint">Laisse vide pour utiliser le modèle par défaut du CLI choisi.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Modèle API Chat (si moteur API)</span>
           <input id="chat-model" class="input" type="text" autocomplete="off" placeholder="anthropic/claude-sonnet-4" />
           <span class="field-hint">Modèle OpenRouter ou local (ex. anthropic/claude-sonnet-4, google/gemini-2.5-flash, llama3.2).</span>
         </label>

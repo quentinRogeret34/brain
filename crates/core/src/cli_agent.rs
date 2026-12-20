@@ -1,0 +1,534 @@
+use crate::agent::{
+    AgentEvent, AgentResult, ChatTurn, Proposal, ToolStep, agent_system_prompt, web_search,
+};
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CliBackendInfo {
+    pub id: String,
+    pub label: String,
+    pub binary: String,
+    pub installed: bool,
+    pub path: Option<String>,
+}
+
+const KNOWN_CLIS: &[(&str, &str, &str)] = &[
+    ("claude", "Claude Code (local)", "claude"),
+    ("agy", "Antigravity (agy)", "agy"),
+    ("gemini", "Gemini CLI (local)", "gemini"),
+    ("codex", "Codex CLI (local)", "codex"),
+];
+
+/// GUI apps on macOS start with a minimal PATH; search standard Homebrew/user bin dirs too.
+pub fn resolve_binary(name: &str) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(path_env) = std::env::var("PATH") {
+        dirs.extend(std::env::split_paths(&path_env));
+    }
+    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
+        let p = PathBuf::from(extra);
+        if !dirs.contains(&p) {
+            dirs.push(p);
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        for rel in [".local/bin", ".npm-global/bin", ".cargo/bin", ".volta/bin"] {
+            let p = Path::new(&home).join(rel);
+            if !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+    }
+    for dir in dirs {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+pub fn detect_cli_backends() -> Vec<CliBackendInfo> {
+    KNOWN_CLIS
+        .iter()
+        .map(|(id, label, bin)| {
+            let found = resolve_binary(bin);
+            CliBackendInfo {
+                id: (*id).to_string(),
+                label: (*label).to_string(),
+                binary: (*bin).to_string(),
+                installed: found.is_some(),
+                path: found.map(|p| p.display().to_string()),
+            }
+        })
+        .collect()
+}
+
+pub fn pick_auto_backend(has_api_key: bool, is_local_api: bool) -> String {
+    for (id, _, bin) in KNOWN_CLIS {
+        if resolve_binary(bin).is_some() {
+            return (*id).to_string();
+        }
+    }
+    if has_api_key || is_local_api {
+        "api".to_string()
+    } else {
+        "claude".to_string()
+    }
+}
+
+fn proposal_instructions(agent_id: &str) -> &'static str {
+    match agent_id {
+        "redacteur" => "\nSi tu proposes une modification de la note, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"edit_note\",\"title\":\"Modification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"new_title\":\"...\",\"new_body\":\"...\"}}\n```",
+        "mermaid" => "\nSi tu proposes un diagramme à insérer dans la note active, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Diagramme Mermaid\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"```mermaid\\n...\\n```\"}}\n```",
+        "classifieur" => "\nAjoute à la fin un bloc exact avec tes recommandations :\n```brain-proposal\n{\"kind\":\"classify_note\",\"title\":\"Classification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"board_name\":\"...\",\"status\":\"active\",\"pin\":false,\"links\":[\"Titre\"]}}\n```",
+        "recherche" => "\nSi l'utilisateur veut sauvegarder la synthèse, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"create_note\",\"title\":\"Créer une note sourcée\",\"summary\":\"...\",\"payload\":{\"title\":\"...\",\"body\":\"...\",\"board_id\":null}}\n```",
+        _ => "",
+    }
+}
+
+fn build_cli_prompt(
+    system: &str,
+    history: &[ChatTurn],
+    context_block: &str,
+    user_prompt: &str,
+    include_system_inline: bool,
+) -> String {
+    let mut out = String::new();
+    if include_system_inline {
+        out.push_str(system);
+        out.push_str("\n\n");
+    }
+    if !context_block.trim().is_empty() {
+        out.push_str("## Contexte de tes notes Brain\n");
+        out.push_str(context_block);
+        out.push_str("\n\n");
+    }
+    if !history.is_empty() {
+        out.push_str("## Historique récent de la conversation\n");
+        for turn in history.iter().rev().take(8).rev() {
+            let who = if turn.role == "user" { "Utilisateur" } else { "Assistant" };
+            out.push_str(who);
+            out.push_str(" : ");
+            out.push_str(&turn.content);
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    out.push_str("## Demande actuelle\n");
+    out.push_str(user_prompt);
+    out
+}
+
+/// Extracts `brain-proposal` fenced JSON blocks from CLI output and returns `(clean_text, proposals)`.
+pub fn parse_cli_proposals(text: &str) -> (String, Vec<Proposal>) {
+    let mut proposals = Vec::new();
+    let mut cleaned = String::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some(start) = rest.find("```brain-proposal") {
+        cleaned.push_str(&rest[..start]);
+        let after_tag = &rest[start + "```brain-proposal".len()..];
+        let body_start = after_tag.find('\n').map(|i| i + 1).unwrap_or(0);
+        let after_nl = &after_tag[body_start..];
+        if let Some(end) = after_nl.find("```") {
+            let json_str = after_nl[..end].trim();
+            if let Ok(val) = serde_json::from_str::<Value>(json_str)
+                && let Some(kind) = val.get("kind").and_then(Value::as_str)
+            {
+                proposals.push(Proposal {
+                    id: Uuid::new_v4().to_string(),
+                    kind: kind.to_string(),
+                    title: val
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Proposition IA")
+                        .to_string(),
+                    summary: val
+                        .get("summary")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                    payload: val.get("payload").cloned().unwrap_or(Value::Null),
+                    status: "pending".to_string(),
+                });
+            }
+            rest = &after_nl[end + 3..];
+        } else {
+            cleaned.push_str(&rest[start..]);
+            rest = "";
+        }
+    }
+    cleaned.push_str(rest);
+    (cleaned.trim().to_string(), proposals)
+}
+
+/// Parses a single JSON line from a local CLI stream into an optional text delta or final text.
+pub fn parse_cli_json_line(backend: &str, line: &str) -> (Option<String>, Option<String>) {
+    let Ok(val) = serde_json::from_str::<Value>(line) else {
+        return (None, None);
+    };
+    match backend {
+        "claude" => {
+            if val.get("type").and_then(Value::as_str) == Some("stream_event") {
+                let delta = val
+                    .pointer("/event/delta/text")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                return (delta, None);
+            }
+            if val.get("type").and_then(Value::as_str) == Some("result") {
+                let final_text = val
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                return (None, final_text);
+            }
+            (None, None)
+        }
+        "agy" => {
+            if val.get("event").and_then(Value::as_str) == Some("step_update") {
+                let delta = val
+                    .pointer("/step_update/text_delta")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                return (delta, None);
+            }
+            if val.get("event").and_then(Value::as_str) == Some("result") {
+                let final_text = val
+                    .pointer("/result/response")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                return (None, final_text);
+            }
+            (None, None)
+        }
+        "gemini" => {
+            let kind = val.get("type").and_then(Value::as_str);
+            if kind == Some("message") && val.get("role").and_then(Value::as_str) == Some("assistant") {
+                let text = val.get("content").and_then(Value::as_str).map(str::to_string);
+                if val.get("delta").and_then(Value::as_bool).unwrap_or(false) {
+                    return (text, None);
+                }
+                return (None, text);
+            }
+            if kind == Some("result") {
+                let text = val
+                    .get("response")
+                    .or_else(|| val.get("result"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                return (None, text);
+            }
+            (None, None)
+        }
+        "codex" => {
+            if let Some(delta) = val.get("delta").and_then(Value::as_str) {
+                return (Some(delta.to_string()), None);
+            }
+            if val.get("type").and_then(Value::as_str) == Some("item.completed")
+                && val.pointer("/item/type").and_then(Value::as_str) == Some("agent_message")
+            {
+                let text = val.pointer("/item/text").and_then(Value::as_str).map(str::to_string);
+                return (None, text);
+            }
+            (None, None)
+        }
+        _ => (None, None),
+    }
+}
+
+fn build_cli_command(
+    backend: &str,
+    bin_path: &Path,
+    model: Option<&str>,
+    system: &str,
+    prompt: &str,
+) -> Result<Command> {
+    let mut cmd = Command::new(bin_path);
+    // Give child processes a rich PATH so node/homebrew shims work when launched from Brain.app.
+    let mut path_parts: Vec<String> = vec![
+        "/opt/homebrew/bin".into(),
+        "/usr/local/bin".into(),
+        "/usr/bin".into(),
+        "/bin".into(),
+    ];
+    if let Ok(home) = std::env::var("HOME") {
+        path_parts.insert(0, format!("{home}/.local/bin"));
+    }
+    if let Ok(existing) = std::env::var("PATH") {
+        path_parts.push(existing);
+    }
+    cmd.env("PATH", path_parts.join(":"));
+
+    let model = model.map(str::trim).filter(|m| !m.is_empty());
+
+    match backend {
+        "claude" => {
+            cmd.args([
+                "-p",
+                prompt,
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--include-partial-messages",
+                "--tools",
+                "",
+                "--no-session-persistence",
+                "--setting-sources",
+                "",
+                "--strict-mcp-config",
+                "--system-prompt",
+                system,
+            ]);
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+        }
+        "agy" => {
+            cmd.args(["-p", prompt, "--output-format", "stream-json"]);
+            if let Some(m) = model {
+                cmd.args(["--model", m]);
+            }
+        }
+        "gemini" => {
+            cmd.args(["-p", prompt, "-o", "stream-json"]);
+            if let Some(m) = model {
+                cmd.args(["-m", m]);
+            }
+        }
+        "codex" => {
+            cmd.args(["exec", "--json", prompt]);
+            if let Some(m) = model {
+                cmd.args(["-m", m]);
+            }
+        }
+        other => bail!("Moteur CLI local inconnu : {other}"),
+    }
+
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    Ok(cmd)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn run_cli_agent<F>(
+    backend: &str,
+    model: Option<&str>,
+    agent_id: &str,
+    history: &[ChatTurn],
+    context_block: &str,
+    user_prompt: &str,
+    on_event: F,
+) -> Result<AgentResult>
+where
+    F: Fn(AgentEvent) + Send + Sync + 'static,
+{
+    let bin_name = KNOWN_CLIS
+        .iter()
+        .find(|(id, _, _)| *id == backend)
+        .map(|(_, _, b)| *b)
+        .ok_or_else(|| anyhow::anyhow!("Moteur CLI inconnu : {backend}"))?;
+    let bin_path = resolve_binary(bin_name).ok_or_else(|| {
+        anyhow::anyhow!("CLI « {bin_name} » introuvable sur cette machine. Installe-le ou choisis un autre moteur dans Réglages.")
+    })?;
+
+    let mut steps: Vec<ToolStep> = Vec::new();
+    let mut full_context = context_block.to_string();
+
+    if agent_id == "recherche" {
+        let step_id = Uuid::new_v4().to_string();
+        let running = ToolStep {
+            id: step_id.clone(),
+            tool: "web_search".to_string(),
+            label: "Recherche web".to_string(),
+            status: "running".to_string(),
+            summary: user_prompt.chars().take(60).collect(),
+        };
+        on_event(AgentEvent::Step { step: running });
+        let http = reqwest::Client::new();
+        match web_search(&http, user_prompt).await {
+            Ok(val) => {
+                let count = val
+                    .get("results")
+                    .and_then(Value::as_array)
+                    .map(|a| a.len())
+                    .unwrap_or(0);
+                let done = ToolStep {
+                    id: step_id,
+                    tool: "web_search".to_string(),
+                    label: "Recherche web".to_string(),
+                    status: "done".to_string(),
+                    summary: format!("{count} résultat{}", if count > 1 { "s" } else { "" }),
+                };
+                steps.push(done.clone());
+                on_event(AgentEvent::Step { step: done });
+                if count > 0 {
+                    full_context.push_str("\n\n### Résultats web\n");
+                    full_context.push_str(&val.to_string());
+                }
+            }
+            Err(e) => {
+                let err_step = ToolStep {
+                    id: step_id,
+                    tool: "web_search".to_string(),
+                    label: "Recherche web".to_string(),
+                    status: "error".to_string(),
+                    summary: e.to_string(),
+                };
+                steps.push(err_step.clone());
+                on_event(AgentEvent::Step { step: err_step });
+            }
+        }
+    }
+
+    let system = format!("{}{}", agent_system_prompt(agent_id), proposal_instructions(agent_id));
+    let include_system_inline = backend != "claude";
+    let prompt = build_cli_prompt(&system, history, &full_context, user_prompt, include_system_inline);
+
+    let cli_step_id = Uuid::new_v4().to_string();
+    let cli_label = KNOWN_CLIS
+        .iter()
+        .find(|(id, _, _)| *id == backend)
+        .map(|(_, label, _)| (*label).to_string())
+        .unwrap_or_else(|| backend.to_string());
+    on_event(AgentEvent::Step {
+        step: ToolStep {
+            id: cli_step_id.clone(),
+            tool: backend.to_string(),
+            label: cli_label.clone(),
+            status: "running".to_string(),
+            summary: "Génération locale...".to_string(),
+        },
+    });
+
+    let mut cmd = build_cli_command(backend, &bin_path, model, &system, &prompt)?;
+    let backend_owned = backend.to_string();
+
+    let (raw_text, exit_err) = std::thread::spawn(move || -> Result<(String, Option<String>)> {
+        let mut child = cmd
+            .spawn()
+            .with_context(|| format!("Impossible de lancer {}", bin_path.display()))?;
+        let stdout = child.stdout.take().context("stdout indisponible")?;
+        let stderr = child.stderr.take();
+        let stderr_handle = std::thread::spawn(move || {
+            let mut buf = String::new();
+            if let Some(mut s) = stderr {
+                let _ = std::io::Read::read_to_string(&mut s, &mut buf);
+            }
+            buf
+        });
+
+        let mut streamed = String::new();
+        let mut final_fallback: Option<String> = None;
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let (delta, final_text) = parse_cli_json_line(&backend_owned, trimmed);
+            if let Some(chunk) = delta {
+                streamed.push_str(&chunk);
+                on_event(AgentEvent::Delta { text: chunk });
+            }
+            if let Some(full) = final_text {
+                final_fallback = Some(full);
+            }
+        }
+
+        let status = child.wait()?;
+        let err_out = stderr_handle.join().unwrap_or_default();
+        let text = if !streamed.is_empty() {
+            streamed
+        } else {
+            final_fallback.unwrap_or_default()
+        };
+
+        if !status.success() && text.is_empty() {
+            let msg = err_out
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("le CLI s'est arrêté avec une erreur")
+                .to_string();
+            return Ok((String::new(), Some(msg)));
+        }
+
+        let done_step = ToolStep {
+            id: cli_step_id,
+            tool: backend_owned,
+            label: cli_label,
+            status: "done".to_string(),
+            summary: "Réponse terminée".to_string(),
+        };
+        on_event(AgentEvent::Step { step: done_step });
+        Ok((text, None))
+    })
+    .join()
+    .map_err(|_| anyhow::anyhow!("Le thread CLI s'est interrompu"))??;
+
+    if let Some(err_msg) = exit_err {
+        bail!("{err_msg}");
+    }
+
+    let (clean_content, proposals) = parse_cli_proposals(&raw_text);
+    let final_step = ToolStep {
+        id: Uuid::new_v4().to_string(),
+        tool: backend.to_string(),
+        label: KNOWN_CLIS
+            .iter()
+            .find(|(id, _, _)| *id == backend)
+            .map(|(_, label, _)| (*label).to_string())
+            .unwrap_or_else(|| backend.to_string()),
+        status: "done".to_string(),
+        summary: "Réponse locale".to_string(),
+    };
+    steps.push(final_step);
+
+    Ok(AgentResult {
+        content: clean_content,
+        steps,
+        proposals,
+        citations: Vec::new(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_claude_and_agy_stream_json_lines() {
+        let claude_delta = r#"{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Bonjour"}}}"#;
+        assert_eq!(parse_cli_json_line("claude", claude_delta), (Some("Bonjour".into()), None));
+
+        let claude_result = r#"{"type":"result","result":"Bonjour complet"}"#;
+        assert_eq!(parse_cli_json_line("claude", claude_result), (None, Some("Bonjour complet".into())));
+
+        let agy_delta = r#"{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"Salut"}}"#;
+        assert_eq!(parse_cli_json_line("agy", agy_delta), (Some("Salut".into()), None));
+
+        let agy_res = r#"{"event":"result","result":{"status":"SUCCESS","response":"Salut final"}}"#;
+        assert_eq!(parse_cli_json_line("agy", agy_res), (None, Some("Salut final".into())));
+
+        let gemini_delta = r#"{"type":"message","role":"assistant","content":"Hello","delta":true}"#;
+        assert_eq!(parse_cli_json_line("gemini", gemini_delta), (Some("Hello".into()), None));
+    }
+
+    #[test]
+    fn extracts_brain_proposal_blocks_cleanly() {
+        let raw = "Voici ma suggestion.\n\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Diagramme\",\"summary\":\"Flux simple\",\"payload\":{\"item_id\":\"n1\",\"snippet\":\"graph TD\\nA-->B\"}}\n```\n";
+        let (clean, proposals) = parse_cli_proposals(raw);
+        assert_eq!(clean, "Voici ma suggestion.");
+        assert_eq!(proposals.len(), 1);
+        assert_eq!(proposals[0].kind, "insert_snippet");
+        assert_eq!(proposals[0].payload["item_id"], "n1");
+    }
+}

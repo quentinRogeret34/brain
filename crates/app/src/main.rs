@@ -4,9 +4,9 @@ mod mcp_client;
 
 use brain_core::{
     AgentEvent, AgentSpec, AgentToolbox, Board, BoardNode, ChatClient, ChatMessage, ChatThread,
-    ChatTurn, DEFAULT_BASE_URL, Drawing, Item, NoteRevision, OpenRouter, Proposal, Scored, Store,
-    Suggestion, SyncClient, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, builtin_agents,
-    extract_citations, rrf,
+    ChatTurn, CliBackendInfo, DEFAULT_BASE_URL, Drawing, Item, NoteRevision, OpenRouter, Proposal,
+    Scored, Store, Suggestion, SyncClient, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus,
+    builtin_agents, detect_cli_backends, extract_citations, pick_auto_backend, rrf, run_cli_agent,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -16,8 +16,11 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 
 const DEFAULT_MODEL: &str = "openai/text-embedding-3-small";
 const DEFAULT_CHAT_MODEL: &str = "anthropic/claude-sonnet-4";
+const DEFAULT_CHAT_BACKEND: &str = "auto";
 const MODEL_SETTING: &str = "embedding_model";
+const CHAT_BACKEND_SETTING: &str = "chat_backend";
 const CHAT_MODEL_SETTING: &str = "chat_model";
+const CHAT_CLI_MODEL_SETTING: &str = "chat_cli_model";
 const CHAT_BASE_URL_SETTING: &str = "chat_base_url";
 const SYNC_CONFIG_SETTING: &str = "sync_config";
 const SYNC_LAST_SETTING: &str = "sync_last";
@@ -43,7 +46,9 @@ struct AppState {
 struct Settings {
     has_key: bool,
     model: String,
+    chat_backend: String,
     chat_model: String,
+    chat_cli_model: String,
     chat_base_url: String,
 }
 
@@ -100,6 +105,17 @@ impl AppState {
             .unwrap_or_else(|| DEFAULT_MODEL.to_string())
     }
 
+    fn chat_backend(&self) -> String {
+        self.store
+            .lock()
+            .unwrap()
+            .setting(CHAT_BACKEND_SETTING)
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_CHAT_BACKEND.to_string())
+    }
+
     fn chat_model(&self) -> String {
         self.store
             .lock()
@@ -109,6 +125,16 @@ impl AppState {
             .flatten()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_CHAT_MODEL.to_string())
+    }
+
+    fn chat_cli_model(&self) -> String {
+        self.store
+            .lock()
+            .unwrap()
+            .setting(CHAT_CLI_MODEL_SETTING)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
 
     fn chat_base_url(&self) -> String {
@@ -694,7 +720,9 @@ fn get_settings(state: State<AppState>) -> Settings {
     Settings {
         has_key: state.api_key.lock().unwrap().is_some(),
         model: state.model(),
+        chat_backend: state.chat_backend(),
         chat_model: state.chat_model(),
+        chat_cli_model: state.chat_cli_model(),
         chat_base_url: state.chat_base_url(),
     }
 }
@@ -704,7 +732,9 @@ fn save_settings(
     state: State<AppState>,
     api_key: Option<String>,
     model: String,
+    chat_backend: Option<String>,
     chat_model: Option<String>,
+    chat_cli_model: Option<String>,
     chat_base_url: Option<String>,
 ) -> CmdResult<()> {
     if let Some(key) = api_key.map(|k| k.trim().to_string()) {
@@ -721,10 +751,18 @@ fn save_settings(
     let model = model.trim();
     let model = if model.is_empty() { DEFAULT_MODEL } else { model };
     store.set_setting(MODEL_SETTING, model).map_err(err)?;
+    if let Some(cb) = chat_backend {
+        let cb = cb.trim();
+        let cb = if cb.is_empty() { DEFAULT_CHAT_BACKEND } else { cb };
+        store.set_setting(CHAT_BACKEND_SETTING, cb).map_err(err)?;
+    }
     if let Some(cm) = chat_model {
         let cm = cm.trim();
         let cm = if cm.is_empty() { DEFAULT_CHAT_MODEL } else { cm };
         store.set_setting(CHAT_MODEL_SETTING, cm).map_err(err)?;
+    }
+    if let Some(ccm) = chat_cli_model {
+        store.set_setting(CHAT_CLI_MODEL_SETTING, ccm.trim()).map_err(err)?;
     }
     if let Some(url) = chat_base_url {
         let url = url.trim();
@@ -732,6 +770,31 @@ fn save_settings(
         store.set_setting(CHAT_BASE_URL_SETTING, url).map_err(err)?;
     }
     Ok(())
+}
+
+#[derive(Serialize)]
+struct ChatBackendsView {
+    configured: String,
+    effective: String,
+    clis: Vec<CliBackendInfo>,
+}
+
+#[tauri::command]
+fn detect_chat_backends(state: State<AppState>) -> ChatBackendsView {
+    let configured = state.chat_backend();
+    let has_key = state.api_key.lock().unwrap().is_some();
+    let base_url = state.chat_base_url();
+    let is_local_api = base_url.contains("localhost") || base_url.contains("127.0.0.1");
+    let effective = if configured == "auto" {
+        pick_auto_backend(has_key, is_local_api)
+    } else {
+        configured.clone()
+    };
+    ChatBackendsView {
+        configured,
+        effective,
+        clis: detect_cli_backends(),
+    }
 }
 
 /* Privacy, spaced repetition & revisions */
@@ -1031,13 +1094,21 @@ async fn send_chat_message(
 ) -> CmdResult<ChatMessage> {
     let base_url = state.chat_base_url();
     let api_key = state.api_key.lock().unwrap().clone().unwrap_or_default();
-    let is_local = base_url.contains("localhost") || base_url.contains("127.0.0.1");
-    if api_key.is_empty() && !is_local {
-        return Err("Ajoute une clé OpenRouter dans Réglages (ou un serveur local Ollama) pour utiliser le chat IA.".into());
+    let is_local_api = base_url.contains("localhost") || base_url.contains("127.0.0.1");
+    let configured_backend = state.chat_backend();
+    let backend = if configured_backend == "auto" {
+        pick_auto_backend(!api_key.is_empty(), is_local_api)
+    } else {
+        configured_backend
+    };
+
+    if backend == "api" && api_key.is_empty() && !is_local_api {
+        return Err("Ajoute une clé OpenRouter dans Réglages, ou choisis un CLI local (Claude Code, agy, Gemini).".into());
     }
     let model = state.chat_model();
+    let cli_model = state.chat_cli_model();
 
-    let (history, context_block, known_notes) = {
+    let (history, mut context_block, known_notes) = {
         let store = state.store.lock().unwrap();
         let prior = store.list_chat_messages(&thread_id).map_err(err)?;
         let history: Vec<ChatTurn> = prior
@@ -1062,42 +1133,62 @@ async fn send_chat_message(
         (history, ctx, known)
     };
 
-    let client = ChatClient::new(api_key, model, Some(base_url));
-    let toolbox = StoreToolbox { store: state.store.clone() };
-    let (tx, mut rx) = tauri::async_runtime::channel::<CmdResult<brain_core::AgentResult>>(1);
+    // For local CLIs without tool callbacks, include boards list when classifying.
+    if backend != "api"
+        && agent == "classifieur"
+        && let Ok(boards) = state.store.lock().unwrap().list_boards()
+    {
+        let names: Vec<String> = boards.into_iter().map(|b| format!("- {} (id: {})", b.name, b.id)).collect();
+        if !names.is_empty() {
+            context_block.push_str("\n\n### Boards disponibles\n");
+            context_block.push_str(&names.join("\n"));
+        }
+    }
 
+    let (tx, mut rx) = tauri::async_runtime::channel::<CmdResult<brain_core::AgentResult>>(1);
     let app_clone = app.clone();
     let tid_clone = thread_id.clone();
     let agent_clone = agent.clone();
     let prompt_clone = prompt.clone();
+    let store_clone = state.store.clone();
 
     let handle = tauri::async_runtime::spawn(async move {
-        let res = client
-            .run_agent(
+        let emit_event = move |event: AgentEvent| match event {
+            AgentEvent::Delta { text } => {
+                let _ = app_clone.emit_to("main", "chat-delta", serde_json::json!({ "thread_id": tid_clone, "text": text }));
+            }
+            AgentEvent::Step { step } => {
+                let _ = app_clone.emit_to("main", "chat-step", serde_json::json!({ "thread_id": tid_clone, "step": step }));
+            }
+            AgentEvent::Proposal { proposal } => {
+                let _ = app_clone.emit_to("main", "chat-proposal", serde_json::json!({ "thread_id": tid_clone, "proposal": proposal }));
+            }
+            AgentEvent::Citation { citation } => {
+                let _ = app_clone.emit_to("main", "chat-citation", serde_json::json!({ "thread_id": tid_clone, "citation": citation }));
+            }
+        };
+
+        let res = if backend == "api" {
+            let client = ChatClient::new(api_key, model, Some(base_url));
+            let toolbox = StoreToolbox { store: store_clone };
+            client
+                .run_agent(&agent_clone, &history, &context_block, &prompt_clone, &toolbox, emit_event)
+                .await
+                .map_err(err)
+        } else {
+            let cli_model_opt = if cli_model.trim().is_empty() { None } else { Some(cli_model.as_str()) };
+            run_cli_agent(
+                &backend,
+                cli_model_opt,
                 &agent_clone,
                 &history,
                 &context_block,
                 &prompt_clone,
-                &toolbox,
-                |event| {
-                    match event {
-                        AgentEvent::Delta { text } => {
-                            let _ = app_clone.emit_to("main", "chat-delta", serde_json::json!({ "thread_id": tid_clone, "text": text }));
-                        }
-                        AgentEvent::Step { step } => {
-                            let _ = app_clone.emit_to("main", "chat-step", serde_json::json!({ "thread_id": tid_clone, "step": step }));
-                        }
-                        AgentEvent::Proposal { proposal } => {
-                            let _ = app_clone.emit_to("main", "chat-proposal", serde_json::json!({ "thread_id": tid_clone, "proposal": proposal }));
-                        }
-                        AgentEvent::Citation { citation } => {
-                            let _ = app_clone.emit_to("main", "chat-citation", serde_json::json!({ "thread_id": tid_clone, "citation": citation }));
-                        }
-                    }
-                },
+                emit_event,
             )
             .await
-            .map_err(err);
+            .map_err(err)
+        };
         let _ = tx.send(res).await;
     });
 
@@ -1502,6 +1593,7 @@ fn main() {
             mcp_call_tool,
             get_settings,
             save_settings,
+            detect_chat_backends,
             set_private,
             due_for_review,
             mark_reviewed,

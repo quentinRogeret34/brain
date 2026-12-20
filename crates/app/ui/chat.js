@@ -1618,6 +1618,30 @@
 
   /* Build panel DOM */
 
+  function backendShortLabel(id) {
+    const map = {
+      claude: "Claude Code",
+      agy: "Antigravity",
+      gemini: "Gemini CLI",
+      codex: "Codex CLI",
+      api: "API",
+      auto: "Auto",
+    };
+    return map[id] ?? id;
+  }
+
+  async function refreshBackend() {
+    if (!chat.refs.backendBtn) return;
+    try {
+      const info = await invoke("detect_chat_backends");
+      const eff = info?.effective ?? "claude";
+      chat.refs.backendBtn.textContent = backendShortLabel(eff);
+      chat.refs.backendBtn.title = `Moteur actif : ${backendShortLabel(eff)} (${info?.configured === "auto" ? "auto" : "manuel"}). Cliquer pour changer.`;
+    } catch {
+      chat.refs.backendBtn.textContent = "Local";
+    }
+  }
+
   function init(container) {
     const host = container || document.getElementById("chat-panel");
     if (!host) return;
@@ -1780,6 +1804,41 @@
 
     const agentBadge = el("span", { class: "chat-composer-agent", text: "Chat" });
 
+    const backendBtn = el("button", {
+      type: "button",
+      class: "chat-context-pill chat-backend-btn",
+      title: "Choisir le moteur IA (CLI local ou API)",
+      text: "Auto",
+      onclick: async (event) => {
+        event.stopPropagation();
+        const info = await invoke("detect_chat_backends").catch(() => null);
+        const clis = info?.clis ?? [];
+        const options = [
+          { value: "auto", label: "Auto (CLI local)" },
+          ...clis.map((c) => ({
+            value: c.id,
+            label: c.installed ? c.label : `${c.label} (non installé)`,
+          })),
+          { value: "api", label: "API (OpenRouter / Ollama)" },
+        ];
+        if (typeof openMenu === "function") {
+          openMenu(backendBtn, options, info?.configured ?? "auto", async (choice) => {
+            await call("save_settings", {
+              apiKey: null,
+              model: state.settings.model || "",
+              chatBackend: choice,
+              chatCliModel: null,
+              chatModel: null,
+              chatBaseUrl: null,
+            });
+            state.settings = await call("get_settings");
+            await refreshBackend();
+            toast(`Moteur chat : ${backendShortLabel(choice)}`);
+          });
+        }
+      },
+    });
+
     const sendBtn = el(
       "button",
       {
@@ -1809,6 +1868,7 @@
           { class: "chat-composer-foot" },
           attachBtn,
           agentBadge,
+          backendBtn,
           sendBtn,
         ),
       ),
@@ -1824,6 +1884,7 @@
       mentionPop,
       input: textarea,
       agentBadge,
+      backendBtn,
       sendBtn,
     };
 
@@ -1844,6 +1905,7 @@
     renderContextBar();
     renderMessages();
     updateComposerState();
+    refreshBackend();
   }
 
   /* Public API */
@@ -1905,5 +1967,6 @@
     toggle,
     isOpen,
     onContextChange,
+    refreshBackend,
   };
 })();
