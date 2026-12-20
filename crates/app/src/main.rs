@@ -2,16 +2,29 @@
 
 mod mcp_client;
 
-use brain_core::{Board, BoardNode, Drawing, Item, OpenRouter, Scored, Store, Suggestion, rrf};
+use brain_core::{
+    AgentEvent, AgentSpec, AgentToolbox, Board, BoardNode, ChatClient, ChatMessage, ChatThread,
+    ChatTurn, DEFAULT_BASE_URL, Drawing, Item, NoteRevision, OpenRouter, Proposal, Scored, Store,
+    Suggestion, SyncClient, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, builtin_agents,
+    extract_citations, rrf,
+};
 use serde::Serialize;
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use mcp_client::{Clients, Secrets, ServerConfig};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 const DEFAULT_MODEL: &str = "openai/text-embedding-3-small";
+const DEFAULT_CHAT_MODEL: &str = "anthropic/claude-sonnet-4";
 const MODEL_SETTING: &str = "embedding_model";
+const CHAT_MODEL_SETTING: &str = "chat_model";
+const CHAT_BASE_URL_SETTING: &str = "chat_base_url";
+const SYNC_CONFIG_SETTING: &str = "sync_config";
+const SYNC_LAST_SETTING: &str = "sync_last";
+const DEVICE_ID_SETTING: &str = "device_id";
 const KEYRING_SERVICE: &str = "brain";
 const KEYRING_USER: &str = "openrouter";
+const KEYRING_SYNC_USER: &str = "sync-secrets";
 const SEARCH_LIMIT: usize = 20;
 const SEARCH_MIN_SCORE: f32 = 0.3;
 const RELATED_LIMIT: usize = 5;
@@ -19,15 +32,19 @@ const EMBED_BATCH: usize = 32;
 const BOARD_SUGGESTION_MIN_SCORE: f32 = 0.55;
 
 struct AppState {
-    store: Mutex<Store>,
+    store: Arc<Mutex<Store>>,
     api_key: Mutex<Option<String>>,
-    mcp: std::sync::Arc<Clients>,
+    mcp: Arc<Clients>,
+    sync: SyncClient,
+    chat_tasks: Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>,
 }
 
 #[derive(Serialize)]
 struct Settings {
     has_key: bool,
     model: String,
+    chat_model: String,
+    chat_base_url: String,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -40,6 +57,38 @@ fn keyring_entry() -> keyring::Result<keyring::Entry> {
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
 }
 
+fn sync_keyring_entry() -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_SYNC_USER)
+}
+
+fn load_sync_secrets() -> SyncSecrets {
+    sync_keyring_entry()
+        .ok()
+        .and_then(|e| e.get_password().ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_sync_secrets(secrets: &SyncSecrets) -> CmdResult<()> {
+    let entry = sync_keyring_entry().map_err(err)?;
+    let raw = serde_json::to_string(secrets).map_err(err)?;
+    entry.set_password(&raw).map_err(err)
+}
+
+fn merge_secrets(mut stored: SyncSecrets, incoming: SyncSecrets) -> SyncSecrets {
+    let pick = |new: Option<String>, old: Option<String>| {
+        new.map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).or(old)
+    };
+    stored.s3_access_key = pick(incoming.s3_access_key, stored.s3_access_key);
+    stored.s3_secret_key = pick(incoming.s3_secret_key, stored.s3_secret_key);
+    stored.webdav_password = pick(incoming.webdav_password, stored.webdav_password);
+    stored.gdrive_access_token = pick(incoming.gdrive_access_token, stored.gdrive_access_token);
+    stored.gdrive_refresh_token = pick(incoming.gdrive_refresh_token, stored.gdrive_refresh_token);
+    stored.gdrive_client_id = pick(incoming.gdrive_client_id, stored.gdrive_client_id);
+    stored.gdrive_client_secret = pick(incoming.gdrive_client_secret, stored.gdrive_client_secret);
+    stored
+}
+
 impl AppState {
     fn model(&self) -> String {
         self.store
@@ -49,6 +98,40 @@ impl AppState {
             .ok()
             .flatten()
             .unwrap_or_else(|| DEFAULT_MODEL.to_string())
+    }
+
+    fn chat_model(&self) -> String {
+        self.store
+            .lock()
+            .unwrap()
+            .setting(CHAT_MODEL_SETTING)
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_CHAT_MODEL.to_string())
+    }
+
+    fn chat_base_url(&self) -> String {
+        self.store
+            .lock()
+            .unwrap()
+            .setting(CHAT_BASE_URL_SETTING)
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_BASE_URL.to_string())
+    }
+
+    fn device_id(&self) -> CmdResult<String> {
+        let store = self.store.lock().unwrap();
+        if let Some(id) = store.setting(DEVICE_ID_SETTING).map_err(err)?
+            && !id.trim().is_empty()
+        {
+            return Ok(id);
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        store.set_setting(DEVICE_ID_SETTING, &id).map_err(err)?;
+        Ok(id)
     }
 
     fn embedder(&self) -> Option<OpenRouter> {
@@ -611,11 +694,19 @@ fn get_settings(state: State<AppState>) -> Settings {
     Settings {
         has_key: state.api_key.lock().unwrap().is_some(),
         model: state.model(),
+        chat_model: state.chat_model(),
+        chat_base_url: state.chat_base_url(),
     }
 }
 
 #[tauri::command]
-fn save_settings(state: State<AppState>, api_key: Option<String>, model: String) -> CmdResult<()> {
+fn save_settings(
+    state: State<AppState>,
+    api_key: Option<String>,
+    model: String,
+    chat_model: Option<String>,
+    chat_base_url: Option<String>,
+) -> CmdResult<()> {
     if let Some(key) = api_key.map(|k| k.trim().to_string()) {
         let entry = keyring_entry().map_err(err)?;
         if key.is_empty() {
@@ -626,14 +717,678 @@ fn save_settings(state: State<AppState>, api_key: Option<String>, model: String)
             *state.api_key.lock().unwrap() = Some(key);
         }
     }
+    let store = state.store.lock().unwrap();
     let model = model.trim();
     let model = if model.is_empty() { DEFAULT_MODEL } else { model };
+    store.set_setting(MODEL_SETTING, model).map_err(err)?;
+    if let Some(cm) = chat_model {
+        let cm = cm.trim();
+        let cm = if cm.is_empty() { DEFAULT_CHAT_MODEL } else { cm };
+        store.set_setting(CHAT_MODEL_SETTING, cm).map_err(err)?;
+    }
+    if let Some(url) = chat_base_url {
+        let url = url.trim();
+        let url = if url.is_empty() { DEFAULT_BASE_URL } else { url };
+        store.set_setting(CHAT_BASE_URL_SETTING, url).map_err(err)?;
+    }
+    Ok(())
+}
+
+/* Privacy, spaced repetition & revisions */
+
+#[tauri::command]
+fn set_private(state: State<AppState>, id: String, private: bool) -> CmdResult<()> {
+    state.store.lock().unwrap().set_private(&id, private).map_err(err)
+}
+
+#[tauri::command]
+fn due_for_review(state: State<AppState>, limit: Option<usize>) -> CmdResult<Vec<Item>> {
     state
         .store
         .lock()
         .unwrap()
-        .set_setting(MODEL_SETTING, model)
+        .due_for_review(limit.unwrap_or(4))
         .map_err(err)
+}
+
+#[tauri::command]
+fn mark_reviewed(state: State<AppState>, id: String, rating: String) -> CmdResult<Item> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .mark_reviewed(&id, &rating)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn list_revisions(state: State<AppState>, item_id: String) -> CmdResult<Vec<NoteRevision>> {
+    state.store.lock().unwrap().list_revisions(&item_id).map_err(err)
+}
+
+#[tauri::command]
+fn restore_revision(state: State<AppState>, revision_id: String) -> CmdResult<Item> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .restore_revision(&revision_id)
+        .map_err(err)
+}
+
+/* Chat & Orca-style Agents */
+
+struct StoreToolbox {
+    store: Arc<Mutex<Store>>,
+}
+
+impl AgentToolbox for StoreToolbox {
+    fn search_notes(&self, query: &str, board_id: Option<&str>, limit: usize) -> anyhow::Result<serde_json::Value> {
+        let store = self.store.lock().unwrap();
+        let mut items = store.search_text(query, limit.saturating_mul(2).max(10))?;
+        items.retain(|i| !i.private);
+        if let Some(bid) = board_id {
+            items.retain(|i| i.board_id.as_deref() == Some(bid));
+        }
+        items.truncate(limit.min(12));
+        let results: Vec<serde_json::Value> = items
+            .into_iter()
+            .map(|i| {
+                let excerpt: String = i.body.chars().take(280).collect();
+                serde_json::json!({
+                    "id": i.id,
+                    "title": i.title,
+                    "board_id": i.board_id,
+                    "status": i.status,
+                    "excerpt": excerpt,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({ "notes": results }))
+    }
+
+    fn read_note(&self, id: &str) -> anyhow::Result<serde_json::Value> {
+        let store = self.store.lock().unwrap();
+        let Some(item) = store.get_item(id)? else {
+            anyhow::bail!("note introuvable : {id}");
+        };
+        if item.private {
+            anyhow::bail!("note privée : accès interdit aux agents cloud");
+        }
+        Ok(serde_json::json!({
+            "id": item.id,
+            "title": item.title,
+            "body": item.body,
+            "board_id": item.board_id,
+            "status": item.status,
+            "pinned": item.pinned_at.is_some(),
+        }))
+    }
+
+    fn list_boards(&self) -> anyhow::Result<serde_json::Value> {
+        let store = self.store.lock().unwrap();
+        let boards = store.list_boards()?;
+        Ok(serde_json::json!({ "boards": boards }))
+    }
+
+    fn get_backlinks(&self, id: &str) -> anyhow::Result<serde_json::Value> {
+        let store = self.store.lock().unwrap();
+        let links: Vec<serde_json::Value> = store
+            .backlinks(id)?
+            .into_iter()
+            .filter(|i| !i.private)
+            .map(|i| serde_json::json!({ "id": i.id, "title": i.title }))
+            .collect();
+        Ok(serde_json::json!({ "backlinks": links }))
+    }
+
+    fn list_due_reviews(&self, limit: usize) -> anyhow::Result<serde_json::Value> {
+        let store = self.store.lock().unwrap();
+        let due: Vec<serde_json::Value> = store
+            .due_for_review(limit)?
+            .into_iter()
+            .filter(|i| !i.private)
+            .map(|i| {
+                let excerpt: String = i.body.chars().take(200).collect();
+                serde_json::json!({ "id": i.id, "title": i.title, "excerpt": excerpt })
+            })
+            .collect();
+        Ok(serde_json::json!({ "due": due }))
+    }
+}
+
+#[tauri::command]
+fn list_agents() -> Vec<AgentSpec> {
+    builtin_agents()
+}
+
+#[tauri::command]
+fn list_chat_threads(state: State<AppState>) -> CmdResult<Vec<ChatThread>> {
+    state.store.lock().unwrap().list_chat_threads().map_err(err)
+}
+
+#[tauri::command]
+fn create_chat_thread(
+    state: State<AppState>,
+    title: String,
+    agent: String,
+    scope_kind: String,
+    scope_id: Option<String>,
+) -> CmdResult<ChatThread> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .create_chat_thread(&title, &agent, &scope_kind, scope_id.as_deref())
+        .map_err(err)
+}
+
+#[tauri::command]
+fn update_chat_thread(
+    state: State<AppState>,
+    id: String,
+    title: Option<String>,
+    agent: Option<String>,
+    scope_kind: Option<String>,
+    scope_id: Option<Option<String>>,
+) -> CmdResult<()> {
+    let scope_id_ref = scope_id.as_ref().map(|inner| inner.as_deref());
+    state
+        .store
+        .lock()
+        .unwrap()
+        .update_chat_thread(
+            &id,
+            title.as_deref(),
+            agent.as_deref(),
+            scope_kind.as_deref(),
+            scope_id_ref,
+        )
+        .map_err(err)
+}
+
+#[tauri::command]
+fn delete_chat_thread(state: State<AppState>, id: String) -> CmdResult<()> {
+    if let Some(handle) = state.chat_tasks.lock().unwrap().remove(&id) {
+        handle.abort();
+    }
+    state.store.lock().unwrap().delete_chat_thread(&id).map_err(err)
+}
+
+#[tauri::command]
+fn list_chat_messages(state: State<AppState>, thread_id: String) -> CmdResult<Vec<ChatMessage>> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .list_chat_messages(&thread_id)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn stop_chat_stream(state: State<AppState>, thread_id: String) -> CmdResult<()> {
+    if let Some(handle) = state.chat_tasks.lock().unwrap().remove(&thread_id) {
+        handle.abort();
+    }
+    Ok(())
+}
+
+fn build_chat_context(
+    store: &Store,
+    scope_kind: &str,
+    scope_id: Option<&str>,
+    attached_ids: &[String],
+    prompt: &str,
+) -> (String, Vec<(String, String)>) {
+    let mut sections = Vec::new();
+    let mut included_ids = std::collections::HashSet::new();
+
+    if scope_kind == "note"
+        && let Some(id) = scope_id
+        && let Ok(Some(item)) = store.get_item(id)
+    {
+        if item.private {
+            sections.push("Note active : [PRIVÉE - contenu exclu du cloud par sécurité]".to_string());
+        } else {
+            included_ids.insert(item.id.clone());
+            let body: String = item.body.chars().take(6000).collect();
+            sections.push(format!(
+                "### Note active (id: {}, titre: « {} »)\n{}",
+                item.id, item.title, body
+            ));
+        }
+    } else if scope_kind == "board"
+        && let Some(bid) = scope_id
+        && let Ok(items) = store.list_items(Some(bid))
+    {
+        let list: Vec<String> = items
+            .into_iter()
+            .filter(|i| !i.private)
+            .take(20)
+            .map(|i| {
+                let snippet: String = i.body.chars().take(160).collect();
+                format!("- [[{}]] (id: {}) : {}", i.title, i.id, snippet.replace('\n', " "))
+            })
+            .collect();
+        if !list.is_empty() {
+            sections.push(format!("### Notes du board courant\n{}", list.join("\n")));
+        }
+    }
+
+    for aid in attached_ids {
+        if included_ids.contains(aid) {
+            continue;
+        }
+        if let Ok(Some(item)) = store.get_item(aid)
+            && !item.private
+        {
+            included_ids.insert(item.id.clone());
+            let body: String = item.body.chars().take(3500).collect();
+            sections.push(format!(
+                "### Note jointe (id: {}, titre: « {} »)\n{}",
+                item.id, item.title, body
+            ));
+        }
+    }
+
+    if let Ok(hits) = store.search_text(prompt, 6) {
+        let extra: Vec<String> = hits
+            .into_iter()
+            .filter(|i| !i.private && !included_ids.contains(&i.id))
+            .take(4)
+            .map(|i| {
+                let snippet: String = i.body.chars().take(240).collect();
+                format!("- [[{}]] (id: {}) : {}", i.title, i.id, snippet.replace('\n', " "))
+            })
+            .collect();
+        if !extra.is_empty() {
+            sections.push(format!("### Extraits pertinents trouvés localement\n{}", extra.join("\n")));
+        }
+    }
+
+    let known: Vec<(String, String)> = store
+        .list_items(None)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.private && !i.title.trim().is_empty())
+        .map(|i| (i.id, i.title))
+        .collect();
+
+    (sections.join("\n\n"), known)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn send_chat_message(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: String,
+    agent: String,
+    prompt: String,
+    scope_kind: String,
+    scope_id: Option<String>,
+    attached_ids: Option<Vec<String>>,
+) -> CmdResult<ChatMessage> {
+    let base_url = state.chat_base_url();
+    let api_key = state.api_key.lock().unwrap().clone().unwrap_or_default();
+    let is_local = base_url.contains("localhost") || base_url.contains("127.0.0.1");
+    if api_key.is_empty() && !is_local {
+        return Err("Ajoute une clé OpenRouter dans Réglages (ou un serveur local Ollama) pour utiliser le chat IA.".into());
+    }
+    let model = state.chat_model();
+
+    let (history, context_block, known_notes) = {
+        let store = state.store.lock().unwrap();
+        let prior = store.list_chat_messages(&thread_id).map_err(err)?;
+        let history: Vec<ChatTurn> = prior
+            .into_iter()
+            .rev()
+            .take(12)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|m| ChatTurn { role: m.role, content: m.content })
+            .collect();
+        store
+            .append_chat_message(&thread_id, "user", &prompt, "[]", "[]", "[]")
+            .map_err(err)?;
+        let (ctx, known) = build_chat_context(
+            &store,
+            &scope_kind,
+            scope_id.as_deref(),
+            attached_ids.as_deref().unwrap_or(&[]),
+            &prompt,
+        );
+        (history, ctx, known)
+    };
+
+    let client = ChatClient::new(api_key, model, Some(base_url));
+    let toolbox = StoreToolbox { store: state.store.clone() };
+    let (tx, mut rx) = tauri::async_runtime::channel::<CmdResult<brain_core::AgentResult>>(1);
+
+    let app_clone = app.clone();
+    let tid_clone = thread_id.clone();
+    let agent_clone = agent.clone();
+    let prompt_clone = prompt.clone();
+
+    let handle = tauri::async_runtime::spawn(async move {
+        let res = client
+            .run_agent(
+                &agent_clone,
+                &history,
+                &context_block,
+                &prompt_clone,
+                &toolbox,
+                |event| {
+                    match event {
+                        AgentEvent::Delta { text } => {
+                            let _ = app_clone.emit_to("main", "chat-delta", serde_json::json!({ "thread_id": tid_clone, "text": text }));
+                        }
+                        AgentEvent::Step { step } => {
+                            let _ = app_clone.emit_to("main", "chat-step", serde_json::json!({ "thread_id": tid_clone, "step": step }));
+                        }
+                        AgentEvent::Proposal { proposal } => {
+                            let _ = app_clone.emit_to("main", "chat-proposal", serde_json::json!({ "thread_id": tid_clone, "proposal": proposal }));
+                        }
+                        AgentEvent::Citation { citation } => {
+                            let _ = app_clone.emit_to("main", "chat-citation", serde_json::json!({ "thread_id": tid_clone, "citation": citation }));
+                        }
+                    }
+                },
+            )
+            .await
+            .map_err(err);
+        let _ = tx.send(res).await;
+    });
+
+    if let Some(prev) = state.chat_tasks.lock().unwrap().insert(thread_id.clone(), handle) {
+        prev.abort();
+    }
+
+    let result = match rx.recv().await {
+        Some(Ok(res)) => res,
+        Some(Err(e)) => {
+            state.chat_tasks.lock().unwrap().remove(&thread_id);
+            let _ = app.emit_to("main", "chat-error", serde_json::json!({ "thread_id": thread_id, "error": e }));
+            return Err(e);
+        }
+        None => {
+            state.chat_tasks.lock().unwrap().remove(&thread_id);
+            return Err("Génération interrompue.".into());
+        }
+    };
+    state.chat_tasks.lock().unwrap().remove(&thread_id);
+
+    let mut citations = result.citations;
+    for extra in extract_citations(&result.content, &known_notes) {
+        if !citations.iter().any(|c| c.id == extra.id) {
+            citations.push(extra);
+        }
+    }
+
+    let steps_json = serde_json::to_string(&result.steps).map_err(err)?;
+    let proposals_json = serde_json::to_string(&result.proposals).map_err(err)?;
+    let citations_json = serde_json::to_string(&citations).map_err(err)?;
+
+    let saved = state
+        .store
+        .lock()
+        .unwrap()
+        .append_chat_message(
+            &thread_id,
+            "assistant",
+            &result.content,
+            &steps_json,
+            &proposals_json,
+            &citations_json,
+        )
+        .map_err(err)?;
+
+    let _ = app.emit_to("main", "chat-done", serde_json::json!({ "thread_id": thread_id, "message": saved }));
+    Ok(saved)
+}
+
+#[derive(Serialize)]
+struct ApplyProposalResult {
+    item_id: String,
+    revision_id: Option<String>,
+    message: String,
+}
+
+#[tauri::command]
+fn apply_agent_proposal(state: State<AppState>, proposal: Proposal) -> CmdResult<ApplyProposalResult> {
+    let store = state.store.lock().unwrap();
+    match proposal.kind.as_str() {
+        "edit_note" => {
+            let item_id = proposal.payload["item_id"]
+                .as_str()
+                .ok_or("item_id manquant dans la proposition")?;
+            let current = store
+                .get_item(item_id)
+                .map_err(err)?
+                .ok_or("Note introuvable")?;
+            let rev = store.save_revision(item_id, "Avant édition IA").map_err(err)?;
+            let new_title = proposal.payload["new_title"]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&current.title);
+            let new_body = proposal.payload["new_body"]
+                .as_str()
+                .unwrap_or(&current.body);
+            store.update_item(item_id, new_title, new_body).map_err(err)?;
+            Ok(ApplyProposalResult {
+                item_id: item_id.to_string(),
+                revision_id: Some(rev.id),
+                message: "Modifications appliquées à la note".into(),
+            })
+        }
+        "insert_snippet" => {
+            let item_id = proposal.payload["item_id"]
+                .as_str()
+                .ok_or("item_id manquant dans la proposition")?;
+            let snippet = proposal.payload["snippet"]
+                .as_str()
+                .ok_or("snippet manquant dans la proposition")?;
+            let current = store
+                .get_item(item_id)
+                .map_err(err)?
+                .ok_or("Note introuvable")?;
+            let rev = store.save_revision(item_id, "Avant insertion IA").map_err(err)?;
+            let sep = if current.body.trim().is_empty() { "" } else { "\n\n" };
+            let next_body = format!("{}{sep}{snippet}", current.body.trim_end());
+            store
+                .update_item(item_id, &current.title, &next_body)
+                .map_err(err)?;
+            Ok(ApplyProposalResult {
+                item_id: item_id.to_string(),
+                revision_id: Some(rev.id),
+                message: "Bloc inséré dans la note".into(),
+            })
+        }
+        "create_note" => {
+            let title = proposal.payload["title"].as_str().unwrap_or("Sans titre");
+            let body = proposal.payload["body"].as_str().unwrap_or("");
+            let board_id = proposal.payload["board_id"].as_str();
+            let item = store.create_note(title, body, board_id).map_err(err)?;
+            Ok(ApplyProposalResult {
+                item_id: item.id,
+                revision_id: None,
+                message: format!("Note « {} » créée", item.title),
+            })
+        }
+        "classify_note" => {
+            let item_id = proposal.payload["item_id"]
+                .as_str()
+                .ok_or("item_id manquant dans la proposition")?;
+            let current = store
+                .get_item(item_id)
+                .map_err(err)?
+                .ok_or("Note introuvable")?;
+            let mut revision_id = None;
+            if let Some(bid) = proposal.payload["board_id"].as_str().filter(|s| !s.is_empty()) {
+                store.move_item(item_id, Some(bid)).map_err(err)?;
+            } else if let Some(bname) = proposal.payload["board_name"].as_str().filter(|s| !s.is_empty()) {
+                let boards = store.list_boards().map_err(err)?;
+                if let Some(found) = boards.iter().find(|b| b.name.eq_ignore_ascii_case(bname)) {
+                    store.move_item(item_id, Some(&found.id)).map_err(err)?;
+                }
+            }
+            if let Some(status) = proposal.payload["status"].as_str() {
+                let s = if status.is_empty() { None } else { Some(status) };
+                store.set_status(item_id, s).map_err(err)?;
+            }
+            if let Some(pin) = proposal.payload["pin"].as_bool() {
+                store.set_pinned(item_id, pin).map_err(err)?;
+            }
+            if let Some(links) = proposal.payload["links"].as_array() {
+                let missing: Vec<String> = links
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::trim))
+                    .filter(|t| !t.is_empty() && !current.body.contains(&format!("[[{t}]]")))
+                    .map(|t| format!("[[{t}]]"))
+                    .collect();
+                if !missing.is_empty() {
+                    let rev = store.save_revision(item_id, "Avant liens IA").map_err(err)?;
+                    revision_id = Some(rev.id);
+                    let sep = if current.body.trim().is_empty() { "" } else { "\n\n" };
+                    let next_body = format!("{}{sep}Voir aussi : {}", current.body.trim_end(), missing.join(" · "));
+                    store
+                        .update_item(item_id, &current.title, &next_body)
+                        .map_err(err)?;
+                }
+            }
+            Ok(ApplyProposalResult {
+                item_id: item_id.to_string(),
+                revision_id,
+                message: "Classification appliquée".into(),
+            })
+        }
+        other => Err(format!("Type de proposition inconnu : {other}")),
+    }
+}
+
+/* Multi-device serverless Sync */
+
+#[derive(Serialize)]
+struct SyncSecretsPresence {
+    s3_access_key: bool,
+    s3_secret_key: bool,
+    webdav_password: bool,
+    gdrive_access_token: bool,
+    gdrive_refresh_token: bool,
+    gdrive_client_id: bool,
+    gdrive_client_secret: bool,
+}
+
+#[derive(Serialize)]
+struct SyncConfigView {
+    config: SyncConfig,
+    has_secrets: SyncSecretsPresence,
+    last_sync: Option<SyncStatus>,
+}
+
+fn load_sync_config(store: &Store) -> SyncConfig {
+    store
+        .setting(SYNC_CONFIG_SETTING)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or(SyncConfig::None)
+}
+
+#[tauri::command]
+fn get_sync_config(state: State<AppState>) -> CmdResult<SyncConfigView> {
+    let store = state.store.lock().unwrap();
+    let config = load_sync_config(&store);
+    let last_sync = store
+        .setting(SYNC_LAST_SETTING)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok());
+    let secrets = load_sync_secrets();
+    Ok(SyncConfigView {
+        config,
+        has_secrets: SyncSecretsPresence {
+            s3_access_key: secrets.s3_access_key.is_some(),
+            s3_secret_key: secrets.s3_secret_key.is_some(),
+            webdav_password: secrets.webdav_password.is_some(),
+            gdrive_access_token: secrets.gdrive_access_token.is_some(),
+            gdrive_refresh_token: secrets.gdrive_refresh_token.is_some(),
+            gdrive_client_id: secrets.gdrive_client_id.is_some(),
+            gdrive_client_secret: secrets.gdrive_client_secret.is_some(),
+        },
+        last_sync,
+    })
+}
+
+#[tauri::command]
+fn save_sync_config(state: State<AppState>, config: SyncConfig, secrets: SyncSecrets) -> CmdResult<()> {
+    let merged = merge_secrets(load_sync_secrets(), secrets);
+    save_sync_secrets(&merged)?;
+    let raw = serde_json::to_string(&config).map_err(err)?;
+    state
+        .store
+        .lock()
+        .unwrap()
+        .set_setting(SYNC_CONFIG_SETTING, &raw)
+        .map_err(err)
+}
+
+#[tauri::command]
+async fn sync_test(
+    state: State<'_, AppState>,
+    config: SyncConfig,
+    secrets: SyncSecrets,
+) -> CmdResult<String> {
+    let effective = merge_secrets(load_sync_secrets(), secrets);
+    state.sync.test_connection(&config, &effective).await.map_err(err)
+}
+
+#[tauri::command]
+async fn sync_now(state: State<'_, AppState>) -> CmdResult<SyncStatus> {
+    let config = load_sync_config(&state.store.lock().unwrap());
+    if matches!(config, SyncConfig::None) {
+        return Err("Configure d'abord un fournisseur de synchronisation dans Réglages.".into());
+    }
+    let secrets = load_sync_secrets();
+    let device_id = state.device_id()?;
+    let remote_bytes = state.sync.pull_raw(&config, &secrets).await.map_err(err)?;
+    let mut pulled = false;
+    let mut items_merged = 0;
+
+    if let Some(bytes) = remote_bytes {
+        let remote: SyncSnapshot = serde_json::from_slice(&bytes).map_err(err)?;
+        let report = state.store.lock().unwrap().merge_snapshot(&remote).map_err(err)?;
+        pulled = true;
+        items_merged = report.items_merged + report.boards_merged + report.drawings_merged;
+    }
+
+    let snapshot = state.store.lock().unwrap().export_snapshot(&device_id).map_err(err)?;
+    let payload = serde_json::to_vec(&snapshot).map_err(err)?;
+    state.sync.push_raw(&config, &secrets, &payload).await.map_err(err)?;
+
+    let synced_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let status = SyncStatus {
+        ok: true,
+        provider: config.provider_name().to_string(),
+        message: if items_merged > 0 {
+            format!("Synchronisé : {items_merged} élément{} fusionné{}", if items_merged > 1 { "s" } else { "" }, if items_merged > 1 { "s" } else { "" })
+        } else {
+            "Synchronisé et à jour".into()
+        },
+        pushed: true,
+        pulled,
+        items_merged,
+        synced_at,
+    };
+    let _ = state.store.lock().unwrap().set_setting(
+        SYNC_LAST_SETTING,
+        &serde_json::to_string(&status).unwrap_or_default(),
+    );
+    Ok(status)
 }
 
 fn main() {
@@ -644,9 +1399,11 @@ fn main() {
             let store = Store::open(dir.join("brain.db"))?;
             let api_key = keyring_entry().and_then(|e| e.get_password()).ok();
             app.manage(AppState {
-                store: Mutex::new(store),
+                store: Arc::new(Mutex::new(store)),
                 api_key: Mutex::new(api_key),
-                mcp: std::sync::Arc::new(Clients::default()),
+                mcp: Arc::new(Clients::default()),
+                sync: SyncClient::new(),
+                chat_tasks: Mutex::new(HashMap::new()),
             });
 
             // The default macOS menu binds Cmd+W to "Close Window"; the app uses it to close a note tab.
@@ -744,7 +1501,25 @@ fn main() {
             mcp_list_tools,
             mcp_call_tool,
             get_settings,
-            save_settings
+            save_settings,
+            set_private,
+            due_for_review,
+            mark_reviewed,
+            list_revisions,
+            restore_revision,
+            list_agents,
+            list_chat_threads,
+            create_chat_thread,
+            update_chat_thread,
+            delete_chat_thread,
+            list_chat_messages,
+            stop_chat_stream,
+            send_chat_message,
+            apply_agent_proposal,
+            get_sync_config,
+            save_sync_config,
+            sync_test,
+            sync_now
         ])
         .run(tauri::generate_context!())
         .expect("impossible de lancer Brain");

@@ -1,5 +1,6 @@
 /target
 /crates/app/gen
+/crates/app/binaries
 node_modules/
 .DS_Store
 *.db

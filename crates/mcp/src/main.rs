@@ -13,7 +13,8 @@ const SEARCH_MIN_SCORE: f32 = 0.3;
 const INSTRUCTIONS: &str = "Brain est la base de notes personnelle de l'utilisateur. Les notes sont en Markdown ; \
 [[Titre]] crée un lien vers une autre note ; un bloc ```mermaid contient un diagramme Mermaid ; \
 un bloc ```drawing contient l'identifiant d'un dessin Excalidraw (son texte est inclus par read_note). \
-Les notes sont rangées dans des boards. Cherche avant de créer pour éviter les doublons.";
+Les notes sont rangées dans des boards. Cherche avant de créer pour éviter les doublons. \
+Les notes marquées privées ne sont jamais exposées.";
 
 fn database_path() -> Result<PathBuf> {
     if let Ok(path) = std::env::var("BRAIN_DB") {
@@ -139,13 +140,18 @@ impl Server {
     }
 
     fn note(&self, args: &Value) -> Result<Item> {
-        if let Some(id) = str_arg(args, "id") {
-            return self.store.get_item(id)?.ok_or_else(|| anyhow!("note introuvable : {id}"));
+        let item = if let Some(id) = str_arg(args, "id") {
+            self.store.get_item(id)?.ok_or_else(|| anyhow!("note introuvable : {id}"))?
+        } else if let Some(title) = str_arg(args, "title") {
+            self.store.resolve_title(title)?.ok_or_else(|| anyhow!("aucune note intitulée « {title} »"))?
+        } else {
+            bail!("indique id ou title")
+        };
+        // Private notes never leave the app, whatever the agent asks.
+        if item.private {
+            bail!("cette note est privée et n'est pas accessible aux agents");
         }
-        if let Some(title) = str_arg(args, "title") {
-            return self.store.resolve_title(title)?.ok_or_else(|| anyhow!("aucune note intitulée « {title} »"));
-        }
-        bail!("indique id ou title")
+        Ok(item)
     }
 
     fn semantic(&self, query: &str, limit: usize) -> Vec<Item> {
@@ -175,6 +181,7 @@ impl Server {
                 let board = self.resolve_board(str_arg(args, "board"))?;
                 let text = self.store.search_text(query, 20)?;
                 let mut found = rrf(vec![text, self.semantic(query, 20)]);
+                found.retain(|i| !i.private);
                 if let Some(board) = board {
                     found.retain(|i| i.board_id.as_deref() == Some(board.as_str()));
                 }
@@ -183,7 +190,7 @@ impl Server {
             }
             "list_notes" => {
                 let board = self.resolve_board(str_arg(args, "board"))?;
-                let items = self.store.list_items(board.as_deref())?;
+                let items: Vec<Item> = self.store.list_items(board.as_deref())?.into_iter().filter(|i| !i.private).collect();
                 json!(items.iter().take(limit(30)).map(|i| summary(i, &boards)).collect::<Vec<_>>())
             }
             "read_note" => json!(self.render_note(&self.note(args)?, &boards)?),
@@ -228,7 +235,7 @@ impl Server {
             }
             "get_backlinks" => {
                 let item = self.note(args)?;
-                json!(self.store.backlinks(&item.id)?.iter().map(|i| summary(i, &boards)).collect::<Vec<_>>())
+                json!(self.store.backlinks(&item.id)?.iter().filter(|i| !i.private).map(|i| summary(i, &boards)).collect::<Vec<_>>())
             }
             "related_notes" => {
                 let item = self.note(args)?;
@@ -237,12 +244,12 @@ impl Server {
                     return Ok(json!({ "message": "Cette note n'est pas encore indexée par l'app." }));
                 };
                 let found = self.store.nearest(&model, &vector, limit(5), &[item.id.as_str()])?;
-                json!(found.iter().map(|s| json!({ "note": summary(&s.item, &boards), "score": s.score })).collect::<Vec<_>>())
+                json!(found.iter().filter(|s| !s.item.private).map(|s| json!({ "note": summary(&s.item, &boards), "score": s.score })).collect::<Vec<_>>())
             }
             "list_tasks" => {
                 let include_done = args["include_done"].as_bool().unwrap_or(false);
                 let mut tasks = Vec::new();
-                for item in self.store.list_items(None)? {
+                for item in self.store.list_items(None)?.into_iter().filter(|i| !i.private) {
                     for line in item.body.lines() {
                         let trimmed = line.trim_start();
                         let done = trimmed.starts_with("- [x]") || trimmed.starts_with("- [X]");
@@ -282,7 +289,7 @@ impl Server {
             out.push_str("\n\n## Texte des dessins\n");
             out.push_str(&drawings.join("\n"));
         }
-        let backlinks = self.store.backlinks(&item.id)?;
+        let backlinks: Vec<Item> = self.store.backlinks(&item.id)?.into_iter().filter(|i| !i.private).collect();
         if !backlinks.is_empty() {
             out.push_str("\n\n## Rétroliens\n");
             for link in backlinks {

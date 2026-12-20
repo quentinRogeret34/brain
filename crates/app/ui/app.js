@@ -345,6 +345,7 @@ async function go(view, boardId = null) {
   state.note = null;
   state.origin = { view, boardId };
   renderSidebar();
+  window.BrainChat?.onContextChange();
   if (view === "board" && state.layout === "canvas") {
     showView("canvas");
     await openCanvas(boardId);
@@ -417,6 +418,11 @@ function renderFeed() {
   $("#feed").hidden = tasks || kanban;
   $("#kanban").hidden = !kanban;
   $("#tasks").hidden = !tasks;
+  const reviewStrip = $("#review-strip");
+  if (reviewStrip) {
+    if (state.view === "home") window.BrainSync?.renderReviews(reviewStrip);
+    else reviewStrip.hidden = true;
+  }
 
   let count;
   if (tasks) {
@@ -839,6 +845,12 @@ function renderNoteChrome() {
   $("#note-status-name").textContent = statusLabel(note.status);
   $("#pin-note").classList.toggle("is-active", Boolean(note.pinned_at));
   $("#pin-note").title = note.pinned_at ? "Désépingler" : "Épingler";
+  const privBtn = $("#private-note");
+  if (privBtn) {
+    privBtn.classList.toggle("is-active", Boolean(note.private));
+    privBtn.title = note.private ? "Note privée (exclue de l'IA cloud)" : "Marquer comme privée";
+  }
+  window.BrainChat?.onContextChange();
 }
 
 function openStatusMenu(anchor, current, onPick) {
@@ -862,6 +874,16 @@ async function toggleNotePin() {
   const pinned = !state.note.pinned_at;
   await call("set_pinned", { id: state.note.id, pinned });
   state.note.pinned_at = pinned ? Date.now() : null;
+  renderNoteChrome();
+  renderInspector();
+  await refreshBoards();
+}
+
+async function toggleNotePrivate() {
+  const next = !state.note.private;
+  await call("set_private", { id: state.note.id, private: next });
+  state.note.private = next;
+  toast(next ? "Note marquée privée : exclue de l'IA cloud" : "Note accessible aux agents IA");
   renderNoteChrome();
   renderInspector();
   await refreshBoards();
@@ -1300,6 +1322,29 @@ function renderInspector() {
         )
       : [el("p", { class: "sidebar-hint", text: "Rien de proche pour l'instant. Écris un peu plus ou ajoute d'autres notes." })];
 
+  const revisionsHost = el("section", { class: "inspector-revisions", hidden: true });
+  call("list_revisions", { itemId: note.id })
+    .then((revs) => {
+      if (!revs?.length || state.note?.id !== note.id) return;
+      revisionsHost.hidden = false;
+      revisionsHost.replaceChildren(
+        el("h2", { class: "inspector-title" }, icon("restore"), "Révisions"),
+        ...revs.slice(0, 5).map((rev) =>
+          el(
+            "div",
+            { class: "prop-row" },
+            el("span", { class: "prop-label", text: `${rev.reason} · ${ago(rev.created_at)}` }),
+            btn("Restaurer", async () => {
+              const restored = await call("restore_revision", { revisionId: rev.id });
+              toast("Révision restaurée");
+              await openNote(restored.id);
+            }),
+          ),
+        ),
+      );
+    })
+    .catch(() => {});
+
   panel.replaceChildren(
     el(
       "section",
@@ -1308,6 +1353,7 @@ function renderInspector() {
       prop("Board", boardButton),
       prop("Statut", statusButton),
       prop("Épinglée", el("button", { class: "prop-value", text: note.pinned_at ? "Oui" : "Non", onclick: toggleNotePin })),
+      prop("Privée (hors IA)", el("button", { class: "prop-value", text: note.private ? "Oui" : "Non", onclick: toggleNotePrivate })),
       prop("Créée", el("span", { class: "prop-value", text: day.format(new Date(note.created_at)) })),
       prop("Modifiée", el("span", { class: "prop-value", text: ago(note.updated_at) })),
     ),
@@ -1327,6 +1373,7 @@ function renderInspector() {
           )
         : [el("p", { class: "sidebar-hint", text: "Aucun lien pour l'instant." })]),
     ),
+    revisionsHost,
     el("button", { class: "btn btn-secondary", onclick: () => openExplore(note.id) }, icon("compass"), "Explorer à partir de cette note"),
   );
 }
@@ -1471,11 +1518,14 @@ async function openPalette() {
 }
 
 const ACTIONS = [
+  { label: "Chat & Agents IA", icon: "message-square", kbd: "⌘ J", run: () => window.BrainChat?.toggle() },
   { label: "Nouvelle note", icon: "plus", kbd: "⌘ N", run: () => newNote() },
   { label: "Note du jour", icon: "calendar", kbd: "⌘ D", run: () => openDaily() },
   { label: "Nouveau board", icon: "folder", run: () => showBoardForm() },
   { label: "Déplacer vers...", icon: "folder", when: () => state.view === "note", run: () => $("#note-board").click() },
+  { label: "Basculer note privée", icon: "lock", when: () => state.view === "note", run: () => toggleNotePrivate() },
   { label: "Tâches", icon: "square-check", kbd: "⌘ 3", run: () => go("tasks") },
+  { label: "Synchroniser maintenant", icon: "cloud", run: () => window.BrainSync?.syncNow() },
   { label: "Basculer la barre latérale", icon: "panel-left", kbd: "⌘ \\", run: () => toggleSidebar() },
   { label: "Basculer le thème", icon: "palette", run: () => cycleTheme() },
   { label: "Mode focus", icon: "maximize", kbd: "⌘ ⇧ F", when: () => state.view === "note", run: () => toggleFocus(true) },
@@ -1577,8 +1627,11 @@ async function openSettings() {
   $("#api-key").value = "";
   $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée" : "sk-or-...";
   $("#model").value = state.settings.model;
+  if ($("#chat-model")) $("#chat-model").value = state.settings.chat_model ?? "";
+  if ($("#chat-base-url")) $("#chat-base-url").value = state.settings.chat_base_url ?? "";
   renderThemePicker();
   if (typeof renderMcpServerInfo === "function") renderMcpServerInfo();
+  if ($("#sync-settings")) window.BrainSync?.renderSettings($("#sync-settings"));
   $("#settings").returnValue = "";
   $("#settings").showModal();
 }
@@ -1586,7 +1639,13 @@ async function openSettings() {
 async function onSettingsClose() {
   if ($("#settings").returnValue !== "save") return;
   const key = $("#api-key").value.trim();
-  await call("save_settings", { apiKey: key || null, model: $("#model").value });
+  await call("save_settings", {
+    apiKey: key || null,
+    model: $("#model").value,
+    chatModel: $("#chat-model")?.value ?? null,
+    chatBaseUrl: $("#chat-base-url")?.value ?? null,
+  });
+  await window.BrainSync?.saveSettings();
   state.settings = await call("get_settings");
   toast("Réglages enregistrés");
   await indexPending();
@@ -1685,6 +1744,9 @@ document.querySelectorAll("#layout-toggle button, #canvas-layout-toggle button")
 );
 $("#note-status").addEventListener("click", (event) => openStatusMenu(event.currentTarget, state.note.status, setNoteStatus));
 $("#pin-note").addEventListener("click", toggleNotePin);
+$("#private-note")?.addEventListener("click", toggleNotePrivate);
+$("#chat-note")?.addEventListener("click", () => window.BrainChat?.toggle());
+$("#nav-chat")?.addEventListener("click", () => window.BrainChat?.toggle());
 $("#focus-note").addEventListener("click", () => toggleFocus(true));
 $("#focus-exit").addEventListener("click", () => toggleFocus(false));
 $("#inspector-toggle").addEventListener("click", () => setInspector(!state.inspector));
@@ -1803,6 +1865,10 @@ document.addEventListener("keydown", (event) => {
   } else if (mod && event.key.toLowerCase() === "k") {
     event.preventDefault();
     openPalette();
+  } else if (mod && event.key.toLowerCase() === "j") {
+    event.preventDefault();
+    if ($("#palette").open) $("#palette").close();
+    window.BrainChat?.toggle();
   } else if (mod && event.key.toLowerCase() === "d") {
     event.preventDefault();
     if ($("#palette").open) $("#palette").close();
@@ -1848,6 +1914,7 @@ document.addEventListener("keydown", (event) => {
   } else if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
     if (tourStep >= 0) endTour();
     else if (!$("#ai-pop").hidden || !$("#board-menu").hidden) closeFloating();
+    else if (window.BrainChat?.isOpen()) window.BrainChat.close();
     else if (document.body.classList.contains("focus-mode")) toggleFocus(false);
     else if (state.selected.size) clearSelection();
     else if (state.view === "note") back();
@@ -1889,6 +1956,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("#inspector-toggle").classList.toggle("is-active", state.inspector);
   await refreshBoards();
   await go("home");
+  window.BrainChat?.init($("#chat-panel"));
+  window.BrainSync?.refreshStatus();
   if (!localStorage.getItem(TOUR_KEY)) startTour();
   indexPending();
 });

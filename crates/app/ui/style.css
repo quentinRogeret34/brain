@@ -2808,8 +2808,16 @@ button.prop-value:hover {
   flex-direction: column;
   padding: var(--space-3);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 0 0 1px var(--border);
+  border: 1px solid var(--border);
   cursor: move;
+  transition:
+    box-shadow var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.canvas-node.is-drawing:hover {
+  border-color: transparent;
+  box-shadow: var(--shadow-float);
 }
 
 .canvas-node-visual {

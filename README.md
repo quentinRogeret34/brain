@@ -1,0 +1,201 @@
+<div align="center">
+
+# Brain
+
+**Une app de notes et de brainstorming locale, où l'IA relie tes idées entre elles.**
+
+Éditeur Markdown, liens `[[ ]]`, boards en liste, Kanban ou canvas, diagrammes Mermaid, dessins Excalidraw, agents IA et serveur MCP. Tes notes restent dans une base SQLite sur ta machine.
+
+[![CI](https://github.com/quentinRogeret34/brain/actions/workflows/ci.yml/badge.svg)](https://github.com/quentinRogeret34/brain/actions/workflows/ci.yml)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB)
+![Rust](https://img.shields.io/badge/Rust-2024-B7410E)
+![macOS](https://img.shields.io/badge/macOS-11%2B-111111)
+
+<img src="docs/screenshots/note-diagrammes.png" alt="Une note avec un diagramme Mermaid et un dessin Excalidraw" width="860">
+
+</div>
+
+## Sommaire
+
+- [Fonctionnalités](#fonctionnalités)
+- [Captures](#captures)
+- [Installation](#installation)
+- [Brain et les agents (MCP)](#brain-et-les-agents-mcp)
+- [Développement](#développement)
+- [Architecture](#architecture)
+- [Données et confidentialité](#données-et-confidentialité)
+- [Raccourcis](#raccourcis)
+
+## Fonctionnalités
+
+**Écrire**
+- Éditeur Markdown (CodeMirror 6) : titres stylés, commandes `/`, barre de format à la sélection, cases à cocher cliquables.
+- Liens `[[Titre]]` avec autocomplétion, création de la note au ⌘ clic, aperçu au survol, rétroliens et mentions non liées.
+- Note du jour (⌘D) et capture rapide depuis n'importe où (⌘⇧Espace).
+- Historique des versions, notes privées, mode focus avec minuteur.
+
+**Illustrer**
+- Diagrammes Mermaid rendus dans la note, aux couleurs du thème : organigramme, séquence, carte mentale, Gantt, classes, états, entités-relations, chronologie, camembert, quadrant, parcours utilisateur.
+- Éditeur de diagramme avec aperçu en direct et export SVG / PNG.
+- Dessins à main levée Excalidraw, hors ligne, intégrés dans les notes et le canvas.
+
+**Organiser**
+- Boards affichés en liste, Kanban par statut ou canvas libre (sections, sous-boards, guides d'alignement, minimap, export PNG et JSON Canvas).
+- Épingles, statuts, vue Tâches qui rassemble les `- [ ]` de toutes les notes, sélection multiple, corbeille avec annulation.
+- Recherche ⌘K qui mélange mots-clés et sens, avec actions et filtre par board.
+
+**Relier avec l'IA**
+- Embeddings via OpenRouter : notes proches avec les mots en commun, suggestions à lier ou ignorer, exploration de proche en proche, liens proposés en pointillés sur le canvas.
+- Chat & Agents (⌘J) : chat sur tes notes avec citations, rédacteur, recherche web, Mermaid, classifieur, coach cognitif. Les modifications proposées s'appliquent après validation.
+- Révision espacée des notes depuis l'accueil.
+
+**Connecter**
+- Serveur MCP `brain-mcp` : Claude Code, Claude Desktop ou tout agent MCP peut chercher, lire, créer et relier tes notes.
+- Client MCP : branche des serveurs externes (GitHub, fichiers, outils maison) et range leurs résultats dans tes notes.
+- Synchronisation entre machines : dossier local, S3, WebDAV ou Google Drive.
+
+**Personnaliser**
+- Thèmes Système, Papier, Graphite et Nuit, panneau latéral, onglets, visite guidée.
+
+## Captures
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/accueil.png" alt="Accueil avec notes épinglées et statuts"></td>
+    <td><img src="docs/screenshots/canvas.png" alt="Canvas d'un board avec sections, diagramme et dessin"></td>
+  </tr>
+  <tr>
+    <td align="center">Accueil : épingles, boards, statuts</td>
+    <td align="center">Canvas : sections, sous-board, diagramme, dessin</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/panneau-lateral.png" alt="Note avec le panneau latéral des notes proches"></td>
+    <td><img src="docs/screenshots/kanban.png" alt="Vue Kanban d'un board"></td>
+  </tr>
+  <tr>
+    <td align="center">Panneau latéral : propriétés et notes proches</td>
+    <td align="center">Kanban par statut</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/dessin.png" alt="Éditeur Excalidraw plein écran"></td>
+    <td><img src="docs/screenshots/theme-nuit.png" alt="Thème Nuit"></td>
+  </tr>
+  <tr>
+    <td align="center">Dessin Excalidraw</td>
+    <td align="center">Thème Nuit</td>
+  </tr>
+</table>
+
+## Installation
+
+Télécharge le `.dmg` de la dernière [release](https://github.com/quentinRogeret34/brain/releases) (Mac Apple Silicon), puis glisse Brain dans Applications.
+
+L'app n'est pas encore signée par Apple. Au premier lancement, macOS la bloque : ouvre-la avec clic droit > Ouvrir, ou lance une fois :
+
+```sh
+xattr -cr /Applications/Brain.app
+```
+
+Pour les liens IA et les agents, ajoute ta clé [OpenRouter](https://openrouter.ai/keys) dans Réglages (⌘,). Elle est stockée dans le trousseau macOS.
+
+## Brain et les agents (MCP)
+
+### Brain comme serveur MCP
+
+Le binaire `brain-mcp` est livré dans l'app (`Brain.app/Contents/MacOS/brain-mcp`). Réglages affiche la commande exacte à copier. Pour Claude Code :
+
+```sh
+claude mcp add brain -- /Applications/Brain.app/Contents/MacOS/brain-mcp
+```
+
+Pour Claude Desktop, dans `claude_desktop_config.json` :
+
+```json
+{
+  "mcpServers": {
+    "brain": { "command": "/Applications/Brain.app/Contents/MacOS/brain-mcp" }
+  }
+}
+```
+
+Outils exposés : `search_notes`, `list_notes`, `read_note`, `create_note`, `update_note`, `append_to_daily`, `list_boards`, `create_board`, `link_notes`, `get_backlinks`, `related_notes`, `list_tasks`.
+
+Le serveur lit la même base que l'app (variable `BRAIN_DB` pour en utiliser une autre). L'app se met à jour toute seule quand un agent écrit, sans écraser la note en cours d'édition. Les notes privées ne sont jamais exposées.
+
+### Brain comme client MCP
+
+Barre latérale > Connecteurs : ajoute un serveur en commande locale (`npx`, `uvx`, `docker`...) ou en HTTP (Streamable HTTP). Les jetons et variables d'environnement vont dans le trousseau. Choisis un outil, remplis le formulaire généré depuis son schéma, puis crée une note avec le résultat ou insère-le dans la note ouverte.
+
+## Développement
+
+Prérequis : Rust stable (édition 2024) et, seulement pour reconstruire les bundles JavaScript, Node 20+.
+
+```sh
+cargo run -p brain-app          # lance l'app
+cargo build -p brain-mcp        # compile le serveur MCP (à côté de l'app en dev)
+cargo test --workspace          # tests du core, du serveur et du client MCP
+cargo clippy --workspace --all-targets
+```
+
+Le front est en JavaScript sans framework, servi tel quel par Tauri. L'éditeur, Mermaid et Excalidraw sont empaquetés dans `crates/app/ui/vendor/` et versionnés, donc `cargo run` n'a pas besoin de Node. Après une modification de `crates/app/web/` :
+
+```sh
+cd crates/app/web
+npm install
+npm run build                   # editor.js, mermaid.js, excalidraw/
+```
+
+Bundle macOS local (le serveur MCP est injecté comme binaire annexe) :
+
+```sh
+cargo build --release -p brain-mcp
+mkdir -p crates/app/binaries
+cp target/release/brain-mcp crates/app/binaries/brain-mcp-aarch64-apple-darwin
+cd crates/app && npx @tauri-apps/cli@2 build --bundles app,dmg \
+  --config '{"bundle":{"externalBin":["binaries/brain-mcp"]}}'
+```
+
+Une release se publie en poussant un tag : `git tag v0.1.0 && git push origin v0.1.0`. Le workflow `release.yml` construit le `.dmg` et l'archive de `brain-mcp`, puis crée la release GitHub.
+
+## Architecture
+
+```
+crates/
+  core/   bibliothèque partagée : SQLite (FTS5, migrations), embeddings OpenRouter,
+          liens wiki, boards, canvas, dessins, agents, synchronisation
+  app/    app Tauri 2
+    src/  commandes Tauri, client MCP
+    ui/   front (HTML, CSS, JS) : app.js, canvas.js, diagrams.js, chat.js, sync.js,
+          connectors.js ; tokens.css + style.css forment le design system
+    web/  sources des bundles (CodeMirror, Mermaid, Excalidraw) et build esbuild
+  mcp/    binaire brain-mcp : serveur MCP stdio (JSON-RPC, sans SDK)
+docs/     captures du README
+DESIGN.md design system : tokens, composants, thèmes
+```
+
+Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentielle qui a guidé les choix d'interface est dans [reports/](reports/).
+
+## Données et confidentialité
+
+- Base : `~/Library/Application Support/app.brain.notes/brain.db` (SQLite en mode WAL). Les migrations s'appliquent au lancement.
+- Clé OpenRouter, jetons MCP et identifiants de synchronisation : trousseau macOS, jamais dans la base ni dans le dépôt.
+- Une note marquée privée n'est envoyée ni aux modèles (embeddings, chat, agents) ni aux agents MCP.
+- Sans clé OpenRouter, tout fonctionne sauf les suggestions IA, la recherche par le sens et les agents.
+
+## Raccourcis
+
+| Raccourci | Action |
+| --- | --- |
+| ⌘K | Rechercher, lancer une action |
+| ⌘J | Chat & Agents |
+| ⌘N | Nouvelle note |
+| ⌘D | Note du jour |
+| ⌘⇧Espace | Capture rapide (partout dans macOS) |
+| ⌘⇧I | Panneau latéral |
+| ⌘⇧F | Mode focus |
+| ⌘W | Fermer l'onglet |
+| ⌘, | Réglages |
+| `/` | Insérer un bloc, un diagramme ou un dessin |
+| `[[` | Lier une note |
+
+Projet personnel, tous droits réservés.
