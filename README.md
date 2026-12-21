@@ -90,11 +90,13 @@
 
 Télécharge le `.dmg` de la dernière [release](https://github.com/quentinRogeret34/brain/releases) (Mac Apple Silicon), puis glisse Brain dans Applications.
 
-L'app n'est pas encore signée par Apple. Au premier lancement, macOS la bloque : ouvre-la avec clic droit > Ouvrir, ou lance une fois :
+L'app est signée ad-hoc mais pas notarisée par Apple. Au premier lancement, macOS la bloque : Réglages Système > Confidentialité et sécurité > Ouvrir quand même, ou lance une fois :
 
 ```sh
 xattr -cr /Applications/Brain.app
 ```
+
+Les versions suivantes s'installent depuis l'app : Brain propose la mise à jour au lancement (ou Réglages > Mises à jour), sans repasser par le `.dmg`.
 
 Pour les liens IA et les agents, ajoute ta clé [OpenRouter](https://openrouter.ai/keys) dans Réglages (⌘,). Elle est stockée dans le trousseau macOS.
 

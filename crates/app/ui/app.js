@@ -128,7 +128,7 @@ async function call(command, args) {
   }
 }
 
-function toast(message, { error = false, action, onAction } = {}) {
+function toast(message, { error = false, action, onAction, sticky = false } = {}) {
   const node = el("div", { class: error ? "toast toast-error" : "toast", role: "status" }, el("span", { text: message }));
   if (action) {
     node.append(
@@ -143,7 +143,7 @@ function toast(message, { error = false, action, onAction } = {}) {
     );
   }
   $("#toasts").append(node);
-  setTimeout(() => node.remove(), action ? 6000 : 4000);
+  if (!sticky) setTimeout(() => node.remove(), action ? 6000 : 4000);
 }
 
 const relative = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
@@ -1681,6 +1681,35 @@ async function indexPending() {
   }
 }
 
+async function installUpdate(version) {
+  toast(`Téléchargement de Brain ${version}...`, { sticky: true });
+  try {
+    await invoke("install_update");
+  } catch (error) {
+    toast(`Mise à jour impossible : ${error}`, { error: true });
+  }
+}
+
+async function checkUpdate({ manual = false } = {}) {
+  const hint = $("#update-hint");
+  try {
+    const update = await invoke("check_update");
+    if (update) {
+      if (hint) hint.textContent = `Brain ${update.version} disponible (installée : ${update.current}).`;
+      toast(`Brain ${update.version} est disponible`, {
+        action: "Mettre à jour",
+        onAction: () => installUpdate(update.version),
+        sticky: true,
+      });
+    } else if (manual) {
+      if (hint) hint.textContent = "Brain est à jour.";
+      toast("Brain est à jour");
+    }
+  } catch (error) {
+    if (manual) toast(`Vérification impossible : ${error}`, { error: true });
+  }
+}
+
 /* Guided tour */
 
 const TOUR = [
@@ -1817,6 +1846,7 @@ $("#board-name").addEventListener("keydown", (e) => {
 $("#open-settings").addEventListener("click", openSettings);
 $("#dock-settings").addEventListener("click", openSettings);
 $("#settings").addEventListener("close", onSettingsClose);
+$("#check-update").addEventListener("click", () => checkUpdate({ manual: true }));
 $("#start-tour").addEventListener("click", startTour);
 $("#tour-skip").addEventListener("click", endTour);
 $("#tour-next").addEventListener("click", () => {
@@ -1980,4 +2010,5 @@ window.addEventListener("DOMContentLoaded", async () => {
   window.BrainSync?.refreshStatus();
   if (!localStorage.getItem(TOUR_KEY)) startTour();
   indexPending();
+  setTimeout(checkUpdate, 3000);
 });

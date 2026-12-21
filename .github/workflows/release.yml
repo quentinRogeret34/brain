@@ -31,6 +31,9 @@ jobs:
       # brain-mcp ships next to the app executable as a Tauri sidecar.
       - name: Build Brain.app and .dmg
         working-directory: crates/app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: npx -y @tauri-apps/cli@2 build --bundles app,dmg --config '{"bundle":{"externalBin":["binaries/brain-mcp"]}}'
 
       - name: Collect artifacts
@@ -38,6 +41,14 @@ jobs:
           mkdir dist
           cp target/release/bundle/dmg/*.dmg dist/
           tar -czf dist/brain-mcp-macos-arm64.tar.gz -C target/release brain-mcp
+          cp target/release/bundle/macos/Brain.app.tar.gz dist/Brain-macos-arm64.app.tar.gz
+          jq -n \
+            --arg version "${GITHUB_REF_NAME#v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sig "$(cat target/release/bundle/macos/Brain.app.tar.gz.sig)" \
+            --arg url "https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}/Brain-macos-arm64.app.tar.gz" \
+            '{version: $version, pub_date: $date, notes: "Voir CHANGELOG.md", platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' \
+            > dist/latest.json
 
       - uses: actions/upload-artifact@v4
         with:
@@ -52,7 +63,7 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
-            Mac Apple Silicon (macOS 11+). L'app n'est pas signée : au premier lancement, clic droit > Ouvrir, ou `xattr -cr /Applications/Brain.app`.
+            Mac Apple Silicon (macOS 11+). App signée ad-hoc, non notarisée : au premier lancement, Réglages Système > Confidentialité et sécurité > Ouvrir quand même, ou `xattr -cr /Applications/Brain.app`. Les versions suivantes s'installent depuis l'app (Réglages > Mises à jour).
 
             `brain-mcp` est inclus dans l'app (`Brain.app/Contents/MacOS/brain-mcp`) ; l'archive séparée sert aux agents sur une autre machine.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1 - 2026-12-21
+
+- **Mises à jour in-app** : Brain vérifie les nouvelles versions au lancement et propose de les installer puis redémarre, sans repasser par le `.dmg` (Réglages > Mises à jour pour vérifier à la main). Paquets signés par l'updater Tauri.
+- **Correctif « Brain est endommagé »** : l'app est désormais signée ad-hoc ; macOS propose « Ouvrir quand même » au premier lancement au lieu de refuser l'app.
+
 ## 0.2.0 - 2026-12-20
 
 Connecteurs 1-clic, mentions `@` en pastilles et CLIs IA locaux.
