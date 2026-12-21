@@ -887,6 +887,22 @@
 }
 
 @media (max-width: 720px) {
+  .conn-tabs {
+    padding: var(--space-3);
+  }
+
+  .conn-tabs .segmented {
+    display: flex;
+    width: 100%;
+  }
+
+  .conn-tabs .segmented button {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: var(--space-1) var(--space-2);
+    line-height: 1.25;
+  }
+
   .conn-grid,
   .conn-config-fields {
     grid-template-columns: minmax(0, 1fr);

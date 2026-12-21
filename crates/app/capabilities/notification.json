@@ -1,0 +1,12 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "notification",
+  "platforms": ["linux", "macOS", "windows", "android"],
+  "windows": [
+    "main",
+    "capture"
+  ],
+  "permissions": [
+    "notification:default"
+  ]
+}

@@ -816,6 +816,7 @@ export function create(parent, options = {}) {
     history(),
     drawSelection(),
     EditorView.lineWrapping,
+    EditorView.contentAttributes.of({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
     closeBrackets(),
     markdown({ base: markdownLanguage }),
     syntaxHighlighting(highlight),

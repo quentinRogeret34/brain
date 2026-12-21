@@ -3,6 +3,7 @@ const $ = (selector) => document.querySelector(selector);
 const SVG_NS = "http://www.w3.org/2000/svg";
 const UNTITLED = "Sans titre";
 const TOUR_KEY = "brain.tour.done";
+const DRAFT_KEY = "brain.draft";
 
 const state = {
   view: "home",
@@ -78,8 +79,12 @@ function findByTitle(title) {
 
 function plainText(markdown) {
   return markdown
+    .replace(/@(?:rappel|remind|reminder)\([^)\n]+\)/gi, "")
     .replace(/```mermaid[\s\S]*?```/g, "[Diagramme]")
     .replace(/```drawing[\s\S]*?```/g, "[Dessin]")
+    .replace(/^\s*```.*$\n?/gm, "")
+    .replace(/^\s*\|[\s:|-]+\|\s*$\n?/gm, "")
+    .replace(/^\s*\|(.+)\|\s*$/gm, (_, cells) => cells.split("|").map((cell) => cell.trim()).join(" · "))
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
@@ -148,6 +153,11 @@ function toast(message, { error = false, action, onAction, sticky = false } = {}
           onAction();
         },
       }),
+    );
+  }
+  if (sticky) {
+    node.append(
+      el("button", { class: "toast-action toast-close", "aria-label": "Fermer", title: "Fermer", onclick: () => node.remove() }, icon("x")),
     );
   }
   $("#toasts").append(node);
@@ -254,7 +264,19 @@ function renderSidebar() {
   );
 
   const activeBoard = state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null;
+  const loose = state.allItems.filter((item) => !item.board_id).length;
+  const looseActive = state.view === "loose" || (state.view === "note" && !state.note?.board_id);
   $("#board-list").replaceChildren(
+    el(
+      "li",
+      { hidden: state.boards.length === 0 && state.view !== "loose" },
+      el(
+        "button",
+        { class: looseActive ? "nav-item is-active" : "nav-item", onclick: () => go("loose") },
+        el("span", { class: "nav-label", text: "Sans board" }),
+        el("span", { class: "nav-count", text: loose || "" }),
+      ),
+    ),
     ...state.boards.map((board) =>
       el(
         "li",
@@ -354,6 +376,7 @@ async function go(view, boardId = null) {
   state.boardId = boardId;
   state.note = null;
   state.origin = { view, boardId };
+  await discardDraft();
   renderSidebar();
   window.BrainChat?.onContextChange();
   if (view === "board" && state.layout === "canvas") {
@@ -386,6 +409,7 @@ async function loadFeed() {
       state.view === "trash"
         ? await call("list_trash")
         : await call("list_items", { boardId: state.view === "board" ? state.boardId : null });
+    if (state.view === "loose") state.items = state.items.filter((item) => !item.board_id);
   }
   renderFeed();
 }
@@ -402,6 +426,7 @@ function sortedItems() {
 const EMPTY = {
   home: ["Rien ici pour l'instant", "Capture ta première idée : une phrase suffit pour commencer.", true],
   board: ["Ce board est vide", "Crée une note ici, ou déplace-en une depuis l'accueil.", true],
+  loose: ["Aucune note sans board", "Toutes tes notes sont rangées dans un board.", true],
   trash: ["La corbeille est vide", "Les notes supprimées restent ici jusqu'à ce que tu vides la corbeille.", false],
   tasks: ["Aucune tâche ouverte", "Écris « - [ ] » au début d'une ligne dans n'importe quelle note pour créer une tâche.", false],
 };
@@ -417,7 +442,9 @@ function renderFeed() {
       ? "Tâches"
       : board
         ? boardName(state.boardId)
-        : "Accueil";
+        : state.view === "loose"
+          ? "Sans board"
+          : "Accueil";
   $("#sort").parentElement.hidden = trash || tasks || kanban;
   $("#feed-new").hidden = trash || tasks;
   $("#empty-trash").hidden = !trash || state.items.length === 0;
@@ -737,6 +764,19 @@ function entryNode(item) {
         },
         icon("trash"),
       ),
+      el(
+        "button",
+        {
+          class: "icon-btn entry-more",
+          title: "Actions",
+          "aria-label": "Actions",
+          onclick: (event) => {
+            event.stopPropagation();
+            openEntryMenu(event.currentTarget, item);
+          },
+        },
+        icon("more"),
+      ),
     );
   }
 
@@ -753,6 +793,33 @@ function entryNode(item) {
     });
   }
   return entry;
+}
+
+function openEntryMenu(anchor, item) {
+  const actions = {
+    pin: async () => {
+      await call("set_pinned", { id: item.id, pinned: !item.pinned_at });
+      await Promise.all([loadFeed(), refreshBoards()]);
+    },
+    copy: () => copyMarkdown(item),
+    move: () =>
+      openBoardMenu(anchor, item.board_id, async (boardId) => {
+        await call("move_item", { id: item.id, boardId });
+        await Promise.all([loadFeed(), refreshBoards()]);
+      }),
+    trash: () => trashNote(item.id),
+  };
+  openMenu(
+    anchor,
+    [
+      { value: "pin", label: item.pinned_at ? "Désépingler" : "Épingler", icon: "pin" },
+      { value: "copy", label: "Copier en Markdown", icon: "copy" },
+      { value: "move", label: "Déplacer vers un board", icon: "folder" },
+      { value: "trash", label: "Mettre à la corbeille", icon: "trash" },
+    ],
+    null,
+    (action) => actions[action](),
+  );
 }
 
 async function copyMarkdown(item) {
@@ -798,6 +865,27 @@ async function newNote() {
 
 /* Note */
 
+let draftId = null;
+
+function setDraft(id) {
+  draftId = id;
+  if (id) localStorage.setItem(DRAFT_KEY, id);
+  else localStorage.removeItem(DRAFT_KEY);
+}
+
+async function discardDraft() {
+  if (!draftId || draftId === state.note?.id) return;
+  const id = draftId;
+  setDraft(null);
+  if (!(await call("discard_blank_note", { id }))) return;
+  const tab = state.tabs.indexOf(id);
+  if (tab >= 0) {
+    state.tabs.splice(tab, 1);
+    if (tab < state.tabIndex || state.tabIndex >= state.tabs.length) state.tabIndex = Math.max(0, state.tabIndex - 1);
+  }
+  await refreshBoards();
+}
+
 async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   await flushSave();
   closeFloating();
@@ -828,6 +916,8 @@ async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   $("#ai-dots").hidden = true;
   $("#ai-toggle").classList.remove("has-signal");
 
+  await discardDraft();
+  if (!note.body.trim() && note.created_at === note.updated_at && (note.daily_date || !note.title.trim())) setDraft(id);
   renderTabs();
   $("#inspector").hidden = !state.inspector;
   renderInspector();
@@ -1547,7 +1637,7 @@ function renderThemePicker() {
         {
           type: "button",
           role: "radio",
-          "aria-checked": theme.id === state.theme,
+          "aria-checked": String(theme.id === state.theme),
           class: theme.id === state.theme ? "theme-option is-active" : "theme-option",
           onclick: () => chooseTheme(theme.id),
         },
@@ -1712,7 +1802,7 @@ const SETTINGS_SECTIONS = {
   },
   reminders: {
     title: "Rappels",
-    sub: "Notifications macOS, tags @rappel(...) et rituel « Préparer demain ».",
+    sub: "Notifications, tags @rappel(...) et rituel « Préparer demain ».",
   },
   ai: {
     title: "IA & Modèles",
@@ -1744,6 +1834,7 @@ function setSettingsTab(tab) {
     const active = btn.dataset.settingsTab === next;
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-selected", String(active));
+    if (active) btn.scrollIntoView({ inline: "center", block: "nearest" });
   });
   document.querySelectorAll(".settings-panel").forEach((panel) => {
     panel.hidden = panel.dataset.settingsPanel !== next;
@@ -2083,7 +2174,7 @@ $("#palette").addEventListener("click", (event) => {
 document.addEventListener("pointerdown", (event) => {
   if (event.target.closest("#link-preview")) return;
   if ($("#link-preview")?.classList.contains("is-mobile-pill")) hidePreview();
-  if (event.target.closest("#ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node, .kanban-status-btn")) return;
+  if (event.target.closest("#reminder-popover, #ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node, .kanban-status-btn")) return;
   closeFloating();
 });
 
@@ -2169,6 +2260,10 @@ window.addEventListener("resize", () => {
   if (tourStep >= 0) showTourStep();
 });
 window.addEventListener("beforeunload", () => flushSave());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flushSave();
+  else window.BrainReminders?.refresh?.();
+});
 
 window.__TAURI__.event?.listen("capture-saved", async ({ payload: [item, line] }) => {
   if (state.note?.id === item.id) {
@@ -2178,7 +2273,9 @@ window.__TAURI__.event?.listen("capture-saved", async ({ payload: [item, line] }
   await refreshBoards();
   await window.BrainReminders?.refresh?.();
   if (state.view !== "note") await loadFeed();
-  toast("Ajouté à la note du jour", { action: "Ouvrir", onAction: () => openNote(item.id) });
+  const tag = window.BrainReminders?.extractFirstTag(line);
+  const due = tag && window.BrainReminders.describeTag(tag.inner)?.label;
+  toast(due ? `Rappel programmé · ${due}` : "Ajouté à la note du jour", { action: "Ouvrir", onAction: () => openNote(item.id) });
 });
 
 function setMobileDrawer(open) {
@@ -2197,16 +2294,20 @@ function syncMobileViewClasses() {
 function applyMobilePlatformCopy(mobile) {
   if (!mobile) return;
   if ($("#ritual-platform-hint")) {
-    $("#ritual-platform-hint").textContent = "Rappel visuel et notification locale pour préparer la note et le todo du lendemain.";
+    $("#ritual-platform-hint").textContent = "Reçois une notification pour préparer la note et le todo du lendemain, même app fermée.";
   }
   if ($("#keychain-hint")) $("#keychain-hint").textContent = "Stockée dans le trousseau iOS.";
   if ($("#about-keychain")) $("#about-keychain").textContent = "Trousseau iOS";
-  if ($("#about-reminders")) $("#about-reminders").textContent = "Actifs lorsque l'app est ouverte";
+  if ($("#about-reminders")) $("#about-reminders").textContent = "Programmés, même app fermée";
 }
 
 function runMobileEditorAction(action) {
   if (action === "dismiss-kbd") {
     document.activeElement?.blur?.();
+    return;
+  }
+  if (action === "voice") {
+    window.BrainVoice?.start();
     return;
   }
   const view = editor.view;
@@ -2346,12 +2447,25 @@ $("#mnav-chat")?.addEventListener("click", () => {
 });
 window.addEventListener("brain:chat-toggle", syncMobileViewClasses);
 
+function revealFocusedField() {
+  if (editor?.view?.hasFocus) editor.view.dispatch({ scrollIntoView: true });
+  else document.activeElement?.scrollIntoView?.({ block: "nearest" });
+}
+
 if (window.visualViewport) {
   const onViewportResize = () => {
-    const offset = Math.max(0, Math.round(window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop));
+    const mobile = Boolean(state.platform?.mobile);
+    const panned = mobile ? 0 : window.visualViewport.offsetTop;
+    // innerHeight briefly reports the reduced height while the iOS keyboard slides in.
+    const offset = Math.max(0, Math.round(document.documentElement.clientHeight - window.visualViewport.height - panned));
     const keyboardLikely = offset > 120;
+    const opening = keyboardLikely && !document.body.classList.contains("mobile-keyboard-open");
     document.documentElement.style.setProperty("--keyboard-offset", keyboardLikely ? `${offset}px` : "0px");
     document.body.classList.toggle("mobile-keyboard-open", keyboardLikely);
+    if (!mobile) return;
+    // iOS slides the whole page up to reveal the focused field, which pushes the header off screen.
+    if (window.visualViewport.offsetTop > 0 || window.scrollY > 0) window.scrollTo(0, 0);
+    if (opening) requestAnimationFrame(revealFocusedField);
   };
   window.visualViewport.addEventListener("resize", onViewportResize);
   window.visualViewport.addEventListener("scroll", onViewportResize);
@@ -2370,16 +2484,24 @@ window.addEventListener("DOMContentLoaded", async () => {
   applyMobilePlatformCopy(Boolean(platform?.mobile));
   state.settings = settings;
   applyTheme(theme ?? "system");
+  // The app can be killed while an empty note is open, which happens often on iOS.
+  const staleDraft = localStorage.getItem(DRAFT_KEY);
+  if (staleDraft) {
+    setDraft(null);
+    await invoke("discard_blank_note", { id: staleDraft }).catch(() => {});
+  }
   state.layout = layout ?? "list";
   state.inspector = Boolean(!platform?.mobile && inspector === "1");
   $("#inspector-toggle").classList.toggle("is-active", state.inspector);
   await refreshBoards();
   window.BrainReminders?.bindEvents();
+  window.BrainVoice?.bind();
   await window.BrainReminders?.refresh();
   await go("home");
   syncMobileViewClasses();
   window.BrainChat?.init($("#chat-panel"));
   window.BrainSync?.refreshStatus();
+  await window.BrainReminders?.openAlert();
   if (!platform?.mobile && !localStorage.getItem(TOUR_KEY)) startTour();
   indexPending();
   if (!platform?.mobile) setTimeout(checkUpdate, 3000);

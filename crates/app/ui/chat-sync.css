@@ -1080,11 +1080,6 @@ body.is-resizing-chat .chat-resizer::after {
 
 /* Multi-device Sync settings */
 
-#settings {
-  max-height: 88vh;
-  overflow-y: auto;
-}
-
 .sync-section {
   margin-top: var(--space-5);
   padding-top: var(--space-4);
@@ -1671,8 +1666,8 @@ body.is-resizing-chat .chat-resizer::after {
 }
 
 .reminder-preset-btn {
-  height: 28px;
-  padding: 0 var(--space-2);
+  min-height: 28px;
+  padding: 2px var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
@@ -1705,7 +1700,7 @@ body.is-resizing-chat .chat-resizer::after {
 
 .reminder-pop-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
@@ -1713,6 +1708,18 @@ body.is-resizing-chat .chat-resizer::after {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
+}
+
+/* iOS gives native date and time fields a width that ignores their container. */
+.field-inline .input {
+  width: 100%;
+  min-width: 0;
+  appearance: none;
+}
+
+.field-inline .select select {
+  width: 100%;
 }
 
 .reminder-pop-foot {
@@ -1911,8 +1918,14 @@ body.is-resizing-chat .chat-resizer::after {
 }
 
 .settings-card .input,
-.settings-card .select select {
+.settings-card .select select,
+.settings-card .btn-secondary,
+.tasks-scheduled-head .btn-secondary {
   background: var(--surface);
+}
+
+.settings-card .field .select select {
+  width: 100%;
 }
 
 .settings-card-head {
@@ -2474,13 +2487,136 @@ body.is-resizing-chat .chat-resizer::after {
     padding-bottom: calc(env(safe-area-inset-bottom) + var(--keyboard-offset, 0px));
   }
 
+  body.mobile-keyboard-open .chat-panel {
+    padding-bottom: var(--keyboard-offset, 0px);
+  }
+
+  body.mobile-keyboard-open .settings-foot {
+    padding-bottom: var(--space-3);
+  }
+
+  .chat-send-btn {
+    width: 44px;
+  }
+
   .chat-resizer {
     display: none;
   }
 
+  .reminder-row {
+    flex-wrap: wrap;
+  }
+
+  .reminder-main {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+
+  .reminder-main .chip {
+    display: block;
+    flex: 0 1 auto;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .reminder-actions {
+    margin-left: auto;
+    gap: 0;
+  }
+
+  .reminder-popover {
+    left: 0;
+    right: 0;
+    bottom: var(--keyboard-offset, 0px);
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - var(--keyboard-offset, 0px) - env(safe-area-inset-top));
+    padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .reminder-preset-btn {
+    min-height: 44px;
+  }
+
+  .reminder-pop-foot {
+    position: sticky;
+    bottom: calc(-1 * (var(--space-4) + env(safe-area-inset-bottom)));
+    margin: 0 calc(-1 * var(--space-4)) calc(-1 * (var(--space-4) + env(safe-area-inset-bottom)));
+    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+    background: var(--surface);
+  }
+
+  .reminder-pop-foot .btn {
+    min-height: 44px;
+    padding: 0 var(--space-4);
+  }
+
+  body.mobile-keyboard-open .reminder-popover {
+    padding-bottom: 0;
+  }
+
+  body.mobile-keyboard-open .reminder-pop-foot {
+    bottom: 0;
+    margin-bottom: 0;
+    padding-bottom: var(--space-3);
+  }
+
+  body.mobile-keyboard-open .reminder-presets {
+    display: none;
+  }
+
+  .ritual-card,
+  .daily-carry-banner {
+    position: relative;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ritual-card-info {
+    align-items: flex-start;
+    padding-right: var(--space-8);
+  }
+
+  .ritual-card-actions .btn {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  .ritual-card-actions .icon-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .daily-carry-actions {
+    flex-wrap: wrap;
+  }
+
+  .review-row {
+    flex-wrap: wrap;
+    gap: 0 var(--space-2);
+  }
+
+  .review-note-btn {
+    flex: 1 1 100%;
+    min-height: 40px;
+  }
+
+  .review-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .review-rate-btn {
+    min-height: 40px;
+    padding: 0 var(--space-3);
+  }
+
   .dialog.settings-dialog {
     width: 100vw;
-    height: 100dvh;
+    height: calc(100dvh - var(--keyboard-offset, 0px));
     max-width: none;
     max-height: none;
     margin: 0;
@@ -2529,6 +2665,11 @@ body.is-resizing-chat .chat-resizer::after {
 
   .settings-foot {
     padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+
+  .settings-foot .dialog-actions,
+  .settings-foot .btn {
+    flex: 1;
   }
 
   .settings-row {

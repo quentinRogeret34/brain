@@ -68,6 +68,37 @@ pub struct DailyRitualConfig {
     pub last_fired_date: Option<String>,
 }
 
+/// A notification to hand to the system ahead of time, for platforms that suspend the app.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScheduledAlert {
+    pub at: i64,
+    pub kind: AlertKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AlertKind {
+    Reminder(Box<Reminder>),
+    Ritual,
+}
+
+impl Reminder {
+    /// Title and body of the notification shown for this reminder.
+    pub fn notification_text(&self) -> (String, String) {
+        let item_title = self.item_title.trim();
+        let title = if item_title.is_empty() {
+            "Brain · Rappel".to_string()
+        } else {
+            format!("Rappel · {item_title}")
+        };
+        let body = if self.source == "note" {
+            format!("Revoir la note « {item_title} »")
+        } else {
+            self.line_text.clone()
+        };
+        (title, body)
+    }
+}
+
 impl Default for DailyRitualConfig {
     fn default() -> Self {
         Self {
@@ -117,7 +148,7 @@ pub fn normalize_recurrence(raw: &str) -> Option<String> {
     }
 }
 
-fn local_dt_to_ms(dt: NaiveDateTime) -> Option<i64> {
+pub(crate) fn local_dt_to_ms(dt: NaiveDateTime) -> Option<i64> {
     let resolved = Local
         .from_local_datetime(&dt)
         .earliest()
@@ -435,7 +466,7 @@ fn parse_relative_minutes(rest: &str) -> Option<i64> {
     None
 }
 
-fn next_weekday_date(from: NaiveDate, target: Weekday) -> NaiveDate {
+pub(crate) fn next_weekday_date(from: NaiveDate, target: Weekday) -> NaiveDate {
     let cur = from.weekday().num_days_from_monday() as i64;
     let tgt = target.num_days_from_monday() as i64;
     let mut delta = (tgt - cur).rem_euclid(7);
@@ -530,6 +561,24 @@ pub fn is_ritual_due(cfg: &DailyRitualConfig, now: DateTime<Local>) -> bool {
     };
     now.time().hour() > target.hour()
         || (now.time().hour() == target.hour() && now.time().minute() >= target.minute())
+}
+
+/// Next local times at which the evening ritual should ring, starting after `now`.
+pub fn upcoming_rituals(cfg: &DailyRitualConfig, now: DateTime<Local>, count: usize) -> Vec<i64> {
+    let Some(time) = parse_time_token(&cfg.time).filter(|_| cfg.enabled) else {
+        return Vec::new();
+    };
+    let today = now.date_naive();
+    let fired_today = cfg.last_fired_date.as_deref() == Some(today.format("%Y-%m-%d").to_string().as_str());
+    today
+        .iter_days()
+        .skip(usize::from(fired_today))
+        .take(14)
+        .filter(|d| !cfg.weekdays_only || !matches!(d.weekday(), Weekday::Sat | Weekday::Sun))
+        .filter_map(|d| local_dt_to_ms(d.and_time(time)))
+        .filter(|at| *at > now.timestamp_millis())
+        .take(count)
+        .collect()
 }
 
 /// Extracts all `@rappel(...)` / `@remind(...)` / `@reminder(...)` tags from a Markdown body.

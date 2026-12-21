@@ -1,9 +1,10 @@
 use crate::reminders::{
-    DailyRitualConfig, Reminder, SyncReminder, check_task_line_in_body, extract_open_tasks,
-    format_canonical_tag, next_occurrence, normalize_recurrence, parse_inline_reminders,
-    replace_tag_in_body,
+    AlertKind, DailyRitualConfig, Reminder, ScheduledAlert, SyncReminder, check_task_line_in_body,
+    extract_open_tasks, format_canonical_tag, next_occurrence, normalize_recurrence,
+    parse_inline_reminders, replace_tag_in_body, upcoming_rituals,
 };
 use anyhow::{Result, bail};
+use chrono::{DateTime, Local};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -14,9 +15,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const LOCAL_WORKSPACE: &str = "local";
 const LOCAL_AUTHOR: &str = "me";
 
+/// How many occurrences of a recurring alert are scheduled ahead.
+const ALERT_OCCURRENCES: usize = 7;
+
 const ITEM_COLUMNS: &str = "items.id, items.kind, items.title, items.body, items.created_at, \
      items.updated_at, items.board_id, items.deleted_at, items.daily_date, items.pinned_at, \
      items.status, items.private, items.review_count, items.next_review_at";
+/// A live note without content, and that nothing else refers to.
+const BLANK: &str = "items.deleted_at IS NULL
+     AND trim(items.body, char(9, 10, 13, 32)) = ''
+     AND (items.kind = 'daily' OR trim(items.title) = '')
+     AND items.pinned_at IS NULL AND items.status IS NULL
+     AND NOT EXISTS (SELECT 1 FROM reminders WHERE item_id = items.id)
+     AND NOT EXISTS (SELECT 1 FROM edges WHERE items.id IN (source, target))
+     AND NOT EXISTS (SELECT 1 FROM board_nodes WHERE ref_id = items.id)";
 
 const DAY_MS: i64 = 86_400_000;
 const REVIEW_INTERVALS_DAYS: &[i64] = &[1, 3, 7, 21, 60];
@@ -783,7 +795,46 @@ impl Store {
             "UPDATE items SET board_id = ?2 WHERE id = ?1",
             params![id, board_id],
         )?;
+        self.touch_item(id)
+    }
+
+    /// Marks a metadata change so that sync propagates it. The text is unchanged, so an
+    /// up-to-date embedding stays valid and is not requested again.
+    fn touch_item(&self, id: &str) -> Result<()> {
+        let Some(item) = self.get_item(id)? else {
+            return Ok(());
+        };
+        let updated_at = now_ms().max(item.updated_at + 1);
+        self.conn.execute(
+            "UPDATE items SET updated_at = ?2 WHERE id = ?1",
+            params![id, updated_at],
+        )?;
+        self.conn.execute(
+            "UPDATE embeddings SET source_updated_at = ?2 WHERE item_id = ?1 AND source_updated_at = ?3",
+            params![id, updated_at, item.updated_at],
+        )?;
         Ok(())
+    }
+
+    /// Drops a note left empty. One that was never edited is deleted, since sync never
+    /// exported it; one emptied after an edit goes to the trash. Returns whether it was dropped.
+    pub fn discard_blank_note(&self, id: &str) -> Result<bool> {
+        let deleted = self.conn.execute(
+            &format!("DELETE FROM items WHERE id = ?1 AND {BLANK} AND items.updated_at = items.created_at"),
+            [id],
+        )?;
+        if deleted > 0 {
+            return Ok(true);
+        }
+        let blank: bool = self.conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM items WHERE id = ?1 AND kind = 'note' AND {BLANK})"),
+            [id],
+            |row| row.get(0),
+        )?;
+        if blank {
+            self.trash_item(id)?;
+        }
+        Ok(blank)
     }
 
     pub fn trash_item(&self, id: &str) -> Result<()> {
@@ -922,9 +973,10 @@ impl Store {
         Ok(blob.map(|b| from_blob(&b)))
     }
 
+    /// Private notes are left out: embeddings are computed by a cloud provider.
     pub fn items_missing_embedding(&self, model: &str) -> Result<Vec<Item>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {ITEM_COLUMNS} FROM items WHERE deleted_at IS NULL AND NOT EXISTS (
+            "SELECT {ITEM_COLUMNS} FROM items WHERE deleted_at IS NULL AND private = 0 AND NOT EXISTS (
                 SELECT 1 FROM embeddings e
                 WHERE e.item_id = items.id AND e.model = ?1 AND e.source_updated_at = items.updated_at
             )"
@@ -968,7 +1020,7 @@ impl Store {
             "UPDATE items SET pinned_at = ?2 WHERE id = ?1",
             params![id, pinned.then(now_ms)],
         )?;
-        Ok(())
+        self.touch_item(id)
     }
 
     pub fn set_status(&self, id: &str, status: Option<&str>) -> Result<()> {
@@ -979,7 +1031,7 @@ impl Store {
         }
         self.conn
             .execute("UPDATE items SET status = ?2 WHERE id = ?1", params![id, status])?;
-        Ok(())
+        self.touch_item(id)
     }
 
     pub fn dismiss_suggestion(&self, a: &str, b: &str) -> Result<()> {
@@ -1258,8 +1310,8 @@ impl Store {
             "UPDATE items SET review_count = ?2, next_review_at = ?3 WHERE id = ?1",
             params![id, new_count, next_review_at],
         )?;
-        item.review_count = new_count;
-        item.next_review_at = Some(next_review_at);
+        self.touch_item(id)?;
+        item = self.get_item(id)?.unwrap_or(item);
         Ok(item)
     }
 
@@ -1542,7 +1594,10 @@ impl Store {
     /// Exports a full snapshot of boards, items (including trashed), edges, board_nodes, and drawings.
     pub fn export_snapshot(&self, device_id: &str) -> Result<SyncSnapshot> {
         let boards = self.list_boards()?;
-        let items = self.all_items()?;
+        let mut item_stmt = self
+            .conn
+            .prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE NOT ({BLANK} AND items.updated_at = items.created_at)"))?;
+        let items = item_stmt.query_map([], row_to_item)?.collect::<Result<_, _>>()?;
 
         let mut edge_stmt = self
             .conn
@@ -2140,6 +2195,37 @@ impl Store {
             .query_map([now], Self::row_to_reminder)?
             .collect::<Result<_, _>>()?;
         Ok(rows)
+    }
+
+    /// Alerts to schedule with the system, soonest first. A recurring reminder rings again at each
+    /// occurrence until it is completed, since nothing can advance it while the app is suspended.
+    pub fn upcoming_alerts(&self, now: DateTime<Local>, limit: usize) -> Result<Vec<ScheduledAlert>> {
+        let now_ms = now.timestamp_millis();
+        let mut alerts: Vec<ScheduledAlert> = upcoming_rituals(&self.daily_ritual_config()?, now, ALERT_OCCURRENCES)
+            .into_iter()
+            .map(|at| ScheduledAlert { at, kind: AlertKind::Ritual })
+            .collect();
+        for reminder in self.list_reminders(false)? {
+            let recurrence = reminder.recurrence.as_deref();
+            let first = if reminder.remind_at > now_ms {
+                Some(reminder.remind_at)
+            } else {
+                recurrence.and_then(|r| next_occurrence(reminder.remind_at, r, now_ms))
+            };
+            let times = std::iter::successors(first, |at| recurrence.and_then(|r| next_occurrence(*at, r, *at)));
+            alerts.extend(times.take(ALERT_OCCURRENCES).map(|at| ScheduledAlert {
+                at,
+                kind: AlertKind::Reminder(Box::new(reminder.clone())),
+            }));
+        }
+        alerts.sort_by_key(|alert| alert.at);
+        alerts.truncate(limit);
+        Ok(alerts)
+    }
+
+    /// Rows changed through this connection since it was opened.
+    pub fn total_changes(&self) -> u64 {
+        self.conn.total_changes()
     }
 
     pub fn mark_reminder_fired(&self, id: &str) -> Result<()> {
@@ -2755,6 +2841,85 @@ mod tests {
     }
 
     #[test]
+    fn private_notes_are_not_queued_for_embedding() {
+        let store = Store::open_in_memory().unwrap();
+        let secret = store.create_note("Journal intime", "secret", None).unwrap();
+        let public = store.create_note("Projet", "public", None).unwrap();
+        store.set_private(&secret.id, true).unwrap();
+        let queued = store.items_missing_embedding("m").unwrap();
+        assert_eq!(queued.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), [public.id.as_str()]);
+    }
+
+    #[test]
+    fn metadata_changes_sync_and_keep_the_embedding() {
+        let a = Store::open_in_memory().unwrap();
+        let b = Store::open_in_memory().unwrap();
+        let board = a.create_board("Perso").unwrap();
+        let note = a.create_note("n", "texte", None).unwrap();
+        let reviewed = a.create_note("r", "texte", None).unwrap();
+        a.set_embedding(&note.id, note.updated_at, "m", &[1.0]).unwrap();
+        a.set_embedding(&reviewed.id, reviewed.updated_at, "m", &[1.0]).unwrap();
+        b.merge_snapshot(&a.export_snapshot("a").unwrap()).unwrap();
+
+        a.move_item(&note.id, Some(&board.id)).unwrap();
+        a.set_pinned(&note.id, true).unwrap();
+        a.set_status(&note.id, Some(STATUSES[0])).unwrap();
+        a.mark_reviewed(&reviewed.id, "good").unwrap();
+        assert!(a.items_missing_embedding("m").unwrap().is_empty());
+
+        b.merge_snapshot(&a.export_snapshot("a").unwrap()).unwrap();
+        let received = b.get_item(&note.id).unwrap().unwrap();
+        assert_eq!(received.board_id.as_deref(), Some(board.id.as_str()));
+        assert!(received.pinned_at.is_some());
+        assert_eq!(received.status.as_deref(), Some(STATUSES[0]));
+        assert_eq!(b.get_item(&reviewed.id).unwrap().unwrap().review_count, 1);
+    }
+
+    #[test]
+    fn metadata_change_does_not_refresh_a_stale_embedding() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store.create_note("n", "avant", None).unwrap();
+        store.set_embedding(&note.id, note.updated_at, "m", &[1.0]).unwrap();
+        store.update_item(&note.id, "n", "après").unwrap();
+        store.set_pinned(&note.id, true).unwrap();
+        assert_eq!(store.items_missing_embedding("m").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn blank_notes_are_discarded_and_never_exported() {
+        let store = Store::open_in_memory().unwrap();
+        let untouched = store.create_note("", "", None).unwrap();
+        let daily = store.open_daily("2026-12-21", "lundi 21 décembre").unwrap();
+        assert!(store.export_snapshot("a").unwrap().items.is_empty());
+        assert!(store.discard_blank_note(&untouched.id).unwrap());
+        assert!(store.discard_blank_note(&daily.id).unwrap());
+        assert!(store.list_items(None).unwrap().is_empty());
+        assert!(store.list_trash().unwrap().is_empty());
+
+        let emptied = store.create_note("", "", None).unwrap();
+        store.update_item(&emptied.id, "", "brouillon").unwrap();
+        store.update_item(&emptied.id, "", " \n").unwrap();
+        assert!(store.discard_blank_note(&emptied.id).unwrap());
+        assert_eq!(store.list_trash().unwrap()[0].id, emptied.id);
+        assert!(!store.discard_blank_note(&emptied.id).unwrap());
+    }
+
+    #[test]
+    fn notes_with_content_or_references_are_not_discarded() {
+        let store = Store::open_in_memory().unwrap();
+        let titled = store.create_note("Titre", "", None).unwrap();
+        let written = store.create_note("", "texte", None).unwrap();
+        let pinned = store.create_note("", "", None).unwrap();
+        store.set_pinned(&pinned.id, true).unwrap();
+        let linked = store.create_note("", "", None).unwrap();
+        store.link(&linked.id, &titled.id, "manual").unwrap();
+        for item in [&titled, &written, &pinned, &linked] {
+            assert!(!store.discard_blank_note(&item.id).unwrap());
+        }
+        assert_eq!(store.export_snapshot("a").unwrap().items.len(), 4);
+    }
+
+    #[test]
     fn private_flag_toggles_and_bumps_updated_at() {
         let store = Store::open_in_memory().unwrap();
         let note = store.create_note("Journal intime", "secret", None).unwrap();
@@ -3181,6 +3346,50 @@ mod tests {
         assert!(snoozed.snoozed_until.is_some());
         let body_after_snooze = store.get_item(&note.id).unwrap().unwrap().body;
         assert!(body_after_snooze.contains("| daily)"));
+    }
+
+    #[test]
+    fn upcoming_alerts_cover_reminders_recurrences_and_ritual() {
+        use chrono::TimeZone;
+        let store = Store::open_in_memory().unwrap();
+        // Monday 21 December 2026, 19:00: the ritual of the day (18:30) is already over.
+        let now = Local.with_ymd_and_hms(2026, 12, 21, 19, 0, 0).unwrap();
+        let day = 24 * 3600 * 1000;
+        let at = |hours: i64| now.timestamp_millis() + hours * 3600 * 1000;
+        let reminders = |store: &Store| -> Vec<(String, i64)> {
+            store
+                .upcoming_alerts(now, 60)
+                .unwrap()
+                .into_iter()
+                .filter_map(|a| match a.kind {
+                    AlertKind::Reminder(r) => Some((r.item_title, a.at)),
+                    AlertKind::Ritual => None,
+                })
+                .collect()
+        };
+
+        let once = store.create_note("Une fois", "", None).unwrap();
+        let past = store.create_note("Passé", "", None).unwrap();
+        let daily = store.create_note("Quotidien", "", None).unwrap();
+        store.set_note_reminder(&once.id, at(2), None).unwrap();
+        store.set_note_reminder(&past.id, at(-2), None).unwrap();
+        store.set_note_reminder(&daily.id, at(-1), Some("daily")).unwrap();
+
+        let planned = reminders(&store);
+        assert_eq!(planned[0], ("Une fois".to_string(), at(2)));
+        assert!(!planned.iter().any(|(title, _)| title == "Passé"));
+        let repeats: Vec<i64> = planned.iter().filter(|(t, _)| t == "Quotidien").map(|(_, at)| *at).collect();
+        assert_eq!(repeats, (1..=7).map(|n| at(-1) + n * day).collect::<Vec<_>>());
+
+        let ritual = store.upcoming_alerts(now, 60).unwrap().into_iter().filter(|a| a.kind == AlertKind::Ritual);
+        assert_eq!(ritual.map(|a| a.at).next(), Some(now.timestamp_millis() + day - 30 * 60 * 1000));
+        assert_eq!(store.upcoming_alerts(now, 3).unwrap().len(), 3);
+
+        store.trash_item(&once.id).unwrap();
+        store.clear_note_reminder(&daily.id).unwrap();
+        assert!(reminders(&store).is_empty());
+        store.set_daily_ritual_config(&DailyRitualConfig { enabled: false, ..Default::default() }).unwrap();
+        assert!(store.upcoming_alerts(now, 60).unwrap().is_empty());
     }
 
     #[test]

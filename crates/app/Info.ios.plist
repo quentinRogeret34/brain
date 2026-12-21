@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Brain écoute quand tu dictes une note ou un rappel.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Brain transforme ta voix en texte pour créer tes notes et tes rappels.</string>
+</dict>
+</plist>

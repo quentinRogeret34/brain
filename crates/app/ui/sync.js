@@ -67,7 +67,7 @@
     statusBound: false,
     autoTimer: null,
     periodicTimer: null,
-    reviewsCollapsed: false,
+    reviewsCollapsed: null,
     dueItems: [],
     reviewHost: null,
   };
@@ -1224,6 +1224,8 @@
   function renderReviewsDom() {
     const host = syncState.reviewHost;
     if (!host) return;
+    // On a phone the open list would push the notes below the fold.
+    syncState.reviewsCollapsed ??= Boolean(state.platform?.mobile);
     const items = syncState.dueItems;
     if (!items.length) {
       host.hidden = true;
@@ -1308,7 +1310,7 @@
           }),
         );
 
-    host.replaceChildren(header, rows);
+    host.replaceChildren(...[header, rows].filter(Boolean));
   }
 
   function ratingButton(item, rating, label) {

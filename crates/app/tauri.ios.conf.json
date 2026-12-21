@@ -4,7 +4,8 @@
   "bundle": {
     "iOS": {
       "minimumSystemVersion": "15.0",
-      "developmentTeam": "F3U4RGF55Z"
+      "developmentTeam": "F3U4RGF55Z",
+      "frameworks": ["AVFAudio", "Speech", "UserNotifications"]
     }
   }
 }

@@ -1,3 +1,7 @@
+#[cfg(target_os = "ios")]
+mod ios_alerts;
+#[cfg(target_os = "ios")]
+mod ios_voice;
 mod mcp_client;
 
 use brain_core::{
@@ -5,9 +9,9 @@ use brain_core::{
     ChatTurn, CliBackendInfo, ConnectorConfig, ConnectorSecrets, ConnectorSpec, ConnectorStatus,
     DEFAULT_BASE_URL, DailyRitualConfig, DetectedSyncTarget, Drawing, ExternalResource, Item,
     NoteRevision, OpenRouter, Proposal, Reminder, Scored, Store, Suggestion, SyncClient,
-    SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, builtin_agents,
+    SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, VoiceIntent, builtin_agents,
     connectors as native_connectors, detect_sync_targets, expand_sync_path, extract_citations,
-    format_canonical_tag, french_daily_title, is_ritual_due, parse_reminder_spec, rrf,
+    format_canonical_tag, french_daily_title, interpret_voice, is_ritual_due, parse_reminder_spec, rrf,
 };
 #[cfg(desktop)]
 use brain_core::{
@@ -25,6 +29,7 @@ use mcp_client::{Clients, Secrets, ServerConfig};
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(desktop)]
 use tauri::{WebviewUrl, WebviewWindowBuilder};
+#[cfg(not(target_os = "ios"))]
 use tauri_plugin_notification::NotificationExt;
 
 const DEFAULT_MODEL: &str = "openai/text-embedding-3-small";
@@ -185,7 +190,7 @@ impl AppState {
     async fn embed_items(&self, embedder: &OpenRouter, items: Vec<Item>) -> CmdResult<usize> {
         let items: Vec<Item> = items
             .into_iter()
-            .filter(|i| !i.embedding_text().is_empty())
+            .filter(|i| !i.private && !i.embedding_text().is_empty())
             .collect();
         for chunk in items.chunks(EMBED_BATCH) {
             let texts: Vec<String> = chunk.iter().map(Item::embedding_text).collect();
@@ -264,6 +269,11 @@ fn restore_item(state: State<AppState>, id: String) -> CmdResult<()> {
 #[tauri::command]
 fn delete_item(state: State<AppState>, id: String) -> CmdResult<()> {
     state.store.lock().unwrap().delete_item(&id).map_err(err)
+}
+
+#[tauri::command]
+fn discard_blank_note(state: State<AppState>, id: String) -> CmdResult<bool> {
+    state.store.lock().unwrap().discard_blank_note(&id).map_err(err)
 }
 
 #[tauri::command]
@@ -2297,6 +2307,11 @@ fn parse_reminder_text(text: String) -> Option<ParsedReminderDto> {
 }
 
 #[tauri::command]
+fn interpret_dictation(text: String) -> VoiceIntent {
+    interpret_voice(&text, Local::now())
+}
+
+#[tauri::command]
 fn get_daily_ritual(state: State<AppState>) -> CmdResult<DailyRitualConfig> {
     state
         .store
@@ -2352,6 +2367,19 @@ fn prepare_tomorrow(
     }
 }
 
+#[cfg(target_os = "ios")]
+#[tauri::command(async)]
+fn send_test_notification() -> CmdResult<()> {
+    ios_alerts::send_test()
+}
+
+#[cfg(target_os = "ios")]
+#[tauri::command]
+fn take_opened_alert() -> Option<ios_alerts::OpenedAlert> {
+    ios_alerts::take_opened()
+}
+
+#[cfg(not(target_os = "ios"))]
 #[tauri::command]
 fn send_test_notification(app: AppHandle) -> CmdResult<()> {
     app.notification()
@@ -2394,22 +2422,16 @@ fn spawn_reminder_loop(app: AppHandle, store: Arc<Mutex<Store>>) {
                 if !marked {
                     continue;
                 }
-                let title = if rem.item_title.trim().is_empty() {
-                    "Brain · Rappel".to_string()
-                } else {
-                    format!("Rappel · {}", rem.item_title.trim())
-                };
-                let body = if rem.source == "note" {
-                    format!("Revoir la note « {} »", rem.item_title.trim())
-                } else {
-                    rem.line_text.clone()
-                };
-                let _ = app
-                    .notification()
-                    .builder()
-                    .title(&title)
-                    .body(&body)
-                    .show();
+                #[cfg(not(target_os = "ios"))]
+                {
+                    let (title, body) = rem.notification_text();
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title(&title)
+                        .body(&body)
+                        .show();
+                }
                 let _ = app.emit("reminder-fired", &rem);
             }
 
@@ -2442,6 +2464,7 @@ fn spawn_reminder_loop(app: AppHandle, store: Arc<Mutex<Store>>) {
             };
 
             if let Some(payload) = ritual_payload {
+                #[cfg(not(target_os = "ios"))]
                 let body = if payload.open_tasks_count > 0 {
                     format!(
                         "{} tâche{} restante{} aujourd'hui — clique pour préparer demain.",
@@ -2452,6 +2475,7 @@ fn spawn_reminder_loop(app: AppHandle, store: Arc<Mutex<Store>>) {
                 } else {
                     "Prends 2 minutes pour préparer ta note et ton todo de demain.".to_string()
                 };
+                #[cfg(not(target_os = "ios"))]
                 let _ = app
                     .notification()
                     .builder()
@@ -2468,7 +2492,11 @@ fn spawn_reminder_loop(app: AppHandle, store: Arc<Mutex<Store>>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init());
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "ios")]
+    ios_alerts::install_delegate();
+    #[cfg(not(target_os = "ios"))]
+    let builder = builder.plugin(tauri_plugin_notification::init());
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
@@ -2495,6 +2523,8 @@ pub fn run() {
         });
 
         spawn_reminder_loop(app.handle().clone(), Arc::clone(&store));
+        #[cfg(target_os = "ios")]
+        ios_alerts::start(app.handle().clone(), Arc::clone(&store));
 
         #[cfg(desktop)]
         {
@@ -2617,6 +2647,7 @@ pub fn run() {
             list_boards,
             create_board,
             delete_board,
+            discard_blank_note,
             index_item,
             index_pending,
             search,
@@ -2701,11 +2732,20 @@ pub fn run() {
             snooze_reminder,
             dismiss_reminder,
             parse_reminder_text,
+            interpret_dictation,
             get_daily_ritual,
             save_daily_ritual,
             daily_carry_over_preview,
             prepare_tomorrow,
-            send_test_notification
+            send_test_notification,
+            #[cfg(target_os = "ios")]
+            take_opened_alert,
+            #[cfg(target_os = "ios")]
+            ios_voice::voice_start,
+            #[cfg(target_os = "ios")]
+            ios_voice::voice_stop,
+            #[cfg(target_os = "ios")]
+            ios_voice::voice_cancel
         ])
         .run(tauri::generate_context!())
         .expect("impossible de lancer Brain");

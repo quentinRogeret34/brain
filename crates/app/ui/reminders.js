@@ -367,6 +367,11 @@
 
   function placePopover(pop, anchor) {
     pop.hidden = false;
+    if (window.innerWidth <= 768) {
+      pop.style.left = "";
+      pop.style.top = "";
+      return;
+    }
     const rect = anchor
       ? anchor.getBoundingClientRect()
       : { left: window.innerWidth / 2 - 140, top: window.innerHeight / 3, bottom: window.innerHeight / 3, right: window.innerWidth / 2 + 140 };
@@ -1110,7 +1115,7 @@
           el(
             "div",
             { class: "settings-row-text" },
-            el("span", { class: "field-label", text: "Notifications macOS" }),
+            el("span", { class: "field-label", text: state.platform?.os === "ios" ? "Notifications iPhone" : "Notifications macOS" }),
             el("span", { class: "field-hint", text: "Vérifie que les autorisations système sont actives." }),
           ),
           testBtn,
@@ -1133,6 +1138,15 @@
     if (state.view === "home") renderHomeStripDom();
   }
 
+  /** Shows what the user tapped in the iOS notification center. */
+  async function openAlert() {
+    if (state.platform?.os !== "ios") return;
+    const alert = await invoke("take_opened_alert").catch(() => null);
+    if (!alert) return;
+    if (alert.item_id) await openNote(alert.item_id, { lineIndex: alert.line_index });
+    else await prepareTomorrow({ carryOver: true });
+  }
+
   /* Real-time Tauri Event Listeners */
 
   function bindEvents() {
@@ -1143,7 +1157,8 @@
 
     listen("reminder-fired", async ({ payload }) => {
       await refresh();
-      if (!payload) return;
+      // iOS already shows its own banner, and missed reminders are listed on the home view.
+      if (!payload || state.platform?.mobile) return;
       const text = payload.source === "note" ? payload.item_title || UNTITLED : payload.line_text;
       toast(`Rappel · ${text}`, {
         action: "Ouvrir",
@@ -1155,6 +1170,7 @@
     listen("daily-ritual-due", async ({ payload }) => {
       remState.ritualBannerDismissed = false;
       await refresh();
+      if (state.platform?.mobile) return;
       const count = payload?.open_tasks_count ?? 0;
       const msg = count > 0
         ? `Préparer demain · ${count} tâche${count > 1 ? "s" : ""} restante${count > 1 ? "s" : ""}`
@@ -1166,6 +1182,13 @@
       });
     });
 
+    listen("reminders-changed", async () => {
+      await onExternalChange();
+      await refresh();
+    });
+
+    listen("alert-opened", openAlert);
+
     listen("tray-action", async ({ payload }) => {
       if (payload === "today") await openDaily();
       else if (payload === "prepare-tomorrow") await prepareTomorrow({ carryOver: true });
@@ -1173,6 +1196,7 @@
   }
 
   window.BrainReminders = {
+    openAlert,
     describeTag,
     formatLabel,
     formatCanonicalTag,
