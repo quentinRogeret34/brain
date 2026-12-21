@@ -3,19 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Confidentialité, Brain</title>
+  <title>Confidentialité — Brain</title>
   <meta name="description" content="Ce que Brain stocke, ce qui quitte ton Mac et comment Brain utilise Google Drive.">
   <link rel="icon" type="image/png" href="img/favicon.png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+  <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
-  <header class="site-nav container">
-    <a class="wordmark" href="/">Brain</a>
-    <nav aria-label="Principal">
-      <a href="/">Accueil</a>
-      <a href="https://github.com/quentinRogeret34/brain">Code source</a>
-    </nav>
+  <header class="site-header">
+    <div class="site-nav container">
+      <a class="wordmark" href="/">
+        <img src="img/favicon.png" width="20" height="20" alt="">
+        <span>Brain</span>
+      </a>
+      <nav class="nav-links" aria-label="Principal">
+        <a href="/">Accueil</a>
+        <a href="https://github.com/quentinRogeret34/brain">Code source</a>
+      </nav>
+    </div>
   </header>
 
   <main class="doc container">
@@ -57,14 +63,16 @@
     </article>
   </main>
 
-  <footer class="site-footer container">
-    <a class="wordmark" href="/">Brain</a>
-    <nav aria-label="Pied de page">
-      <a href="/confidentialite">Confidentialité</a>
-      <a href="https://github.com/quentinRogeret34/brain">Code source</a>
-      <a href="https://github.com/quentinRogeret34/brain/releases">Versions</a>
-      <a href="https://github.com/quentinRogeret34/brain/issues">Signaler un problème</a>
-    </nav>
+  <footer class="site-footer">
+    <div class="footer-inner container">
+      <a class="wordmark" href="/">Brain</a>
+      <nav class="footer-links" aria-label="Pied de page">
+        <a href="/confidentialite">Confidentialité</a>
+        <a href="https://github.com/quentinRogeret34/brain">Code source</a>
+        <a href="https://github.com/quentinRogeret34/brain/releases">Versions</a>
+        <a href="https://github.com/quentinRogeret34/brain/issues">Signaler un problème</a>
+      </nav>
+    </div>
   </footer>
 </body>
 </html>
