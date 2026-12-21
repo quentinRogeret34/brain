@@ -93,7 +93,8 @@ function renderConnectors() {
 }
 
 function newServer() {
-  return { id: "", name: "", transport: "stdio", command: "", args: [], url: "", env_keys: [], has_token: false };
+  const mobile = Boolean(state.platform?.mobile);
+  return { id: "", name: "", transport: mobile ? "http" : "stdio", command: "", args: [], url: "", env_keys: [], has_token: false };
 }
 
 function field(label, control, hint) {
@@ -132,16 +133,20 @@ function renderServerDetail(server) {
     field("URL", url, "Adresse Streamable HTTP du serveur."),
     field("Jeton d'accès", token, "Envoyé en en-tête Authorization: Bearer. Stocké dans le trousseau."),
   );
-  let kind = server.transport;
+  const mobile = Boolean(state.platform?.mobile);
+  let kind = mobile && server.transport === "stdio" ? "http" : server.transport;
   const syncTransport = () => {
     transport.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b.dataset.value === kind));
     stdioFields.hidden = kind !== "stdio";
     httpFields.hidden = kind !== "http";
   };
-  for (const [value, label] of [
-    ["stdio", "Commande locale"],
-    ["http", "HTTP"],
-  ]) {
+  const choices = mobile
+    ? [["http", "HTTP"]]
+    : [
+        ["stdio", "Commande locale"],
+        ["http", "HTTP"],
+      ];
+  for (const [value, label] of choices) {
     transport.append(
       el("button", {
         type: "button",

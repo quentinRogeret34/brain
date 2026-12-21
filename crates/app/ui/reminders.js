@@ -539,7 +539,9 @@
     );
 
     placePopover(pop, anchor);
-    requestAnimationFrame(() => quickInput.focus());
+    if (!document.body.classList.contains("is-mobile")) {
+      requestAnimationFrame(() => quickInput.focus());
+    }
 
     const onOutside = (event) => {
       if (!pop.contains(event.target) && (!anchor || !anchor.contains(event.target))) {
@@ -550,11 +552,11 @@
       if (event.key === "Escape") closePopover();
     };
     setTimeout(() => {
-      document.addEventListener("mousedown", onOutside);
+      document.addEventListener("pointerdown", onOutside);
       document.addEventListener("keydown", onKey);
     }, 0);
     remState.popoverCleanup = () => {
-      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("pointerdown", onOutside);
       document.removeEventListener("keydown", onKey);
     };
   }

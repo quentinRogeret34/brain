@@ -354,18 +354,45 @@ function drawMinimap() {
 /* Interactions */
 
 let drag = null;
+const activePointers = new Map();
+let pinch = null;
+let lastTap = { time: 0, id: null };
+
+function pointerDist(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function pointerMid(a, b) {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+}
 
 function onCanvasPointerDown(event) {
-  if (event.button !== 0) return;
+  if (event.pointerType === "mouse" && event.button !== 0) return;
   const viewport = $("#canvas-viewport");
+  if (event.target.closest("input")) return;
+  activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  viewport.setPointerCapture(event.pointerId);
+
+  if (activePointers.size === 2) {
+    drag = null;
+    viewport.classList.add("is-panning");
+    const [p1, p2] = [...activePointers.values()];
+    pinch = {
+      dist: Math.max(10, pointerDist(p1, p2)),
+      mid: pointerMid(p1, p2),
+      view: { ...canvasView() },
+    };
+    return;
+  }
+  if (activePointers.size > 2) return;
+
   const target = event.target.closest(".canvas-node");
   closeFloating();
-  if (event.target.closest("input")) return;
   viewport.focus();
   if (!target) {
     canvas.selected = null;
     document.querySelectorAll(".canvas-node.is-selected").forEach((n) => n.classList.remove("is-selected"));
-    drag = { mode: "pan", startX: event.clientX, startY: event.clientY, view: { ...canvasView() } };
+    drag = { mode: "pan", startX: event.clientX, startY: event.clientY, view: { ...canvasView() }, pointerId: event.pointerId };
     viewport.classList.add("is-panning");
   } else {
     const node = canvas.nodes.find((n) => n.id === target.dataset.id);
@@ -386,9 +413,9 @@ function onCanvasPointerDown(event) {
       origin: { x: node.x, y: node.y, w: node.w, h: node.h },
       inside: inside.map((n) => ({ node: n, x: n.x, y: n.y })),
       moved: false,
+      pointerId: event.pointerId,
     };
   }
-  viewport.setPointerCapture(event.pointerId);
 }
 
 function guideSnap(node, x, y, others) {
@@ -442,7 +469,25 @@ function renderGuides(guides) {
 }
 
 function onCanvasPointerMove(event) {
-  if (!drag) return;
+  if (activePointers.has(event.pointerId)) {
+    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  }
+  if (pinch && activePointers.size === 2) {
+    const [p1, p2] = [...activePointers.values()];
+    const dist = Math.max(10, pointerDist(p1, p2));
+    const mid = pointerMid(p1, p2);
+    const rect = $("#canvas-viewport").getBoundingClientRect();
+    const px = pinch.mid.x - rect.left;
+    const py = pinch.mid.y - rect.top;
+    const nextZoom = Math.min(2, Math.max(0.2, pinch.view.zoom * (dist / pinch.dist)));
+    const view = canvasView();
+    view.x = px - ((px - pinch.view.x) * nextZoom) / pinch.view.zoom + (mid.x - pinch.mid.x);
+    view.y = py - ((py - pinch.view.y) * nextZoom) / pinch.view.zoom + (mid.y - pinch.mid.y);
+    view.zoom = nextZoom;
+    applyCanvasView();
+    return;
+  }
+  if (!drag || (drag.pointerId !== undefined && drag.pointerId !== event.pointerId)) return;
   const dx = event.clientX - drag.startX;
   const dy = event.clientY - drag.startY;
   if (drag.mode === "pan") {
@@ -480,14 +525,39 @@ function positionNode(node) {
   if (element) element.style.cssText = `left:${node.x}px;top:${node.y}px;width:${node.w}px;height:${node.h}px`;
 }
 
-async function onCanvasPointerUp() {
+async function onCanvasPointerUp(event) {
+  if (event) activePointers.delete(event.pointerId);
+  if (pinch && activePointers.size < 2) {
+    pinch = null;
+    $("#canvas-viewport").classList.remove("is-panning");
+    return drawMinimap();
+  }
   if (!drag) return;
   const finished = drag;
   drag = null;
   $("#canvas-viewport").classList.remove("is-panning");
   renderGuides([]);
   if (finished.mode === "pan") return drawMinimap();
-  if (!finished.moved) return;
+  if (!finished.moved) {
+    if (event?.pointerType === "touch") {
+      const now = Date.now();
+      if (lastTap.id === finished.node.id && now - lastTap.time < 340) {
+        lastTap = { time: 0, id: null };
+        const node = finished.node;
+        if (node.kind === "note") {
+          const item = canvas.items.get(node.ref_id);
+          const diagram = /```mermaid\n([\s\S]*?)\n?```/.exec(item?.body ?? "");
+          if (diagram && item.body.trim().startsWith("```mermaid")) editCanvasDiagram(item, diagram[1]);
+          else openNote(node.ref_id);
+        } else if (node.kind === "drawing") openDrawing(node.ref_id);
+        else if (node.kind === "board" && state.boards.some((b) => b.id === node.ref_id)) go("board", node.ref_id);
+        else if (node.kind === "section") editNodeTitle(node);
+      } else {
+        lastTap = { time: now, id: finished.node.id };
+      }
+    }
+    return;
+  }
   await call("save_board_node", { node: finished.node });
   for (const child of finished.inside) await call("save_board_node", { node: child.node });
   drawMinimap();

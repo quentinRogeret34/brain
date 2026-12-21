@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "xyz.qrogeret.brain",
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "15.0",
+      "developmentTeam": "F3U4RGF55Z"
+    }
+  }
+}

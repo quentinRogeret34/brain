@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Brain</title>
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="style.css" />
@@ -16,6 +16,9 @@
         <div class="brand" data-tauri-drag-region>
           <span class="brand-name">Brain</span>
           <span class="chip chip-quiet">Beta</span>
+          <button class="icon-btn mobile-drawer-close" id="mobile-drawer-close" aria-label="Fermer le menu" title="Fermer">
+            <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+          </button>
         </div>
 
         <nav class="nav" aria-label="Navigation">
@@ -89,18 +92,25 @@
             <svg class="icon" aria-hidden="true"><use href="#i-plug" /></svg>
             <span class="nav-label">Connecteurs</span>
           </button>
-          <button class="nav-item nav-item-quiet" id="start-tour">
+          <button class="nav-item nav-item-quiet desktop-only" id="start-tour">
             <svg class="icon" aria-hidden="true"><use href="#i-help" /></svg>
             <span class="nav-label">Visite guidée</span>
           </button>
         </div>
       </aside>
 
+      <div id="mobile-backdrop" class="mobile-backdrop" hidden></div>
+
       <main class="panel">
         <section id="feed-view" class="feed-view">
           <div class="feed-inner">
             <header class="page-head">
-              <h1 id="feed-title" class="page-title">Accueil</h1>
+              <div class="page-head-left">
+                <button class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="Menu" title="Menu">
+                  <svg class="icon" aria-hidden="true"><use href="#i-panel-left" /></svg>
+                </button>
+                <h1 id="feed-title" class="page-title">Accueil</h1>
+              </div>
               <div class="page-actions">
                 <label class="select">
                   <span class="visually-hidden">Trier</span>
@@ -148,7 +158,12 @@
 
         <section id="canvas-view" class="canvas-view" hidden>
           <header class="canvas-bar">
-            <h1 id="canvas-title" class="canvas-title"></h1>
+            <div class="page-head-left">
+              <button class="icon-btn mobile-menu-btn" id="mobile-menu-canvas" aria-label="Menu" title="Menu">
+                <svg class="icon" aria-hidden="true"><use href="#i-panel-left" /></svg>
+              </button>
+              <h1 id="canvas-title" class="canvas-title"></h1>
+            </div>
             <div class="canvas-tools">
               <div class="segmented" id="canvas-layout-toggle" role="tablist" aria-label="Affichage">
                 <button data-layout="list" role="tab">Liste</button>
@@ -294,6 +309,19 @@
               </section>
             </article>
           </div>
+          <div id="mobile-editor-bar" class="mobile-editor-bar" aria-label="Outils d'écriture">
+            <button type="button" class="mobile-ed-btn" data-ed-action="heading" aria-label="Titre">H</button>
+            <button type="button" class="mobile-ed-btn" data-ed-action="task" aria-label="Tâche">
+              <svg class="icon" aria-hidden="true"><use href="#i-square-check" /></svg>
+            </button>
+            <button type="button" class="mobile-ed-btn" data-ed-action="bullet" aria-label="Liste">•</button>
+            <button type="button" class="mobile-ed-btn" data-ed-action="wikilink" aria-label="Lien interne">[[</button>
+            <button type="button" class="mobile-ed-btn" data-ed-action="slash" aria-label="Insérer un bloc">/</button>
+            <button type="button" class="mobile-ed-btn" data-ed-action="mention" aria-label="Rappel ou mention">@</button>
+            <button type="button" class="mobile-ed-btn mobile-ed-dismiss" data-ed-action="dismiss-kbd" aria-label="Fermer le clavier">
+              <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+            </button>
+          </div>
           </div>
           <aside id="inspector" class="inspector" aria-label="Panneau latéral" hidden></aside>
           </div>
@@ -327,6 +355,29 @@
             <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
           </button>
         </div>
+
+        <nav class="mobile-nav" id="mobile-nav" aria-label="Navigation mobile">
+          <button class="mobile-nav-item" id="mnav-today" aria-label="Aujourd'hui">
+            <svg class="icon" aria-hidden="true"><use href="#i-calendar" /></svg>
+            <span>Aujourd'hui</span>
+          </button>
+          <button class="mobile-nav-item" id="mnav-home" aria-label="Accueil">
+            <svg class="icon" aria-hidden="true"><use href="#i-home" /></svg>
+            <span>Accueil</span>
+          </button>
+          <button class="mobile-nav-item mobile-nav-primary" id="mnav-new" aria-label="Nouvelle note">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+            <span>Note</span>
+          </button>
+          <button class="mobile-nav-item" id="mnav-search" aria-label="Rechercher">
+            <svg class="icon" aria-hidden="true"><use href="#i-search" /></svg>
+            <span>Chercher</span>
+          </button>
+          <button class="mobile-nav-item" id="mnav-chat" aria-label="Chat IA">
+            <svg class="icon" aria-hidden="true"><use href="#i-message-square" /></svg>
+            <span>Chat</span>
+          </button>
+        </nav>
       </main>
 
       <aside id="chat-panel" class="chat-panel" aria-label="Chat et agents IA" hidden></aside>
@@ -430,6 +481,7 @@
         <input id="palette-input" placeholder="Rechercher dans tes notes..." autocomplete="off" />
         <button id="palette-scope" class="chip palette-scope" hidden></button>
         <kbd class="kbd">Échap</kbd>
+        <button id="palette-close" class="btn btn-secondary btn-sm palette-close" type="button">Annuler</button>
       </div>
       <ul id="palette-list" class="palette-list" role="listbox"></ul>
     </dialog>
@@ -489,7 +541,7 @@
                   <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Thème"></div>
                 </div>
 
-                <div class="settings-card">
+                <div class="settings-card desktop-only">
                   <div class="settings-card-head">
                     <h4 class="settings-card-title">Raccourcis essentiels</h4>
                   </div>
@@ -509,7 +561,7 @@
                 <div class="settings-card">
                   <div class="settings-card-head">
                     <h4 class="settings-card-title">Rituel du soir</h4>
-                    <span class="field-hint">Reçois une notification macOS pour préparer la note et le todo du lendemain.</span>
+                    <span class="field-hint" id="ritual-platform-hint">Reçois une notification macOS pour préparer la note et le todo du lendemain.</span>
                   </div>
                   <div id="ritual-settings"></div>
                 </div>
@@ -586,7 +638,7 @@
                     <label class="field">
                       <span class="field-label">Clé API OpenRouter</span>
                       <input id="api-key" class="input" type="password" autocomplete="off" />
-                      <span class="field-hint">Stockée dans le trousseau macOS.</span>
+                      <span class="field-hint" id="keychain-hint">Stockée dans le trousseau macOS.</span>
                     </label>
                     <label class="field">
                       <span class="field-label">Modèle d'embedding</span>
@@ -604,7 +656,7 @@
 
               <!-- Section: Intégrations & MCP -->
               <section class="settings-panel" data-settings-panel="integrations" role="tabpanel" hidden>
-                <div class="settings-card">
+                <div class="settings-card desktop-only">
                   <div class="settings-card-head">
                     <h4 class="settings-card-title">Serveur MCP de Brain</h4>
                     <span class="field-hint" id="mcp-server-hint">Donne accès à tes notes et rappels à Claude Code, Claude Desktop ou un autre agent.</span>
@@ -636,7 +688,7 @@
 
               <!-- Section: Application -->
               <section class="settings-panel" data-settings-panel="app" role="tabpanel" hidden>
-                <div class="settings-card settings-card-inline">
+                <div class="settings-card settings-card-inline desktop-only">
                   <div>
                     <h4 class="settings-card-title">Mises à jour</h4>
                     <p class="field-hint" id="update-hint">Brain vérifie automatiquement les nouvelles versions au lancement.</p>
@@ -650,9 +702,9 @@
                   </div>
                   <ul class="shortcuts-list">
                     <li class="shortcut-row"><span>Stockage des notes</span><span class="meta">SQLite local uniquement</span></li>
-                    <li class="shortcut-row"><span>Clés et secrets</span><span class="meta">Trousseau macOS</span></li>
+                    <li class="shortcut-row"><span>Clés et secrets</span><span class="meta" id="about-keychain">Trousseau macOS</span></li>
                     <li class="shortcut-row"><span>Notes privées (cadenas)</span><span class="meta">Exclues de l'IA et MCP</span></li>
-                    <li class="shortcut-row"><span>Rappels en arrière-plan</span><span class="meta">Actifs dans la barre de menus</span></li>
+                    <li class="shortcut-row"><span>Rappels en arrière-plan</span><span class="meta" id="about-reminders">Actifs dans la barre de menus</span></li>
                   </ul>
                 </div>
               </section>

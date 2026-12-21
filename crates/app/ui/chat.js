@@ -1984,6 +1984,10 @@
         title: "Choisir le moteur IA (CLI local ou API)",
         onclick: async (event) => {
           event.stopPropagation();
+          if (state.platform?.mobile) {
+            if (typeof openSettings === "function") openSettings("ai");
+            return;
+          }
           const info = await invoke("detect_chat_backends").catch(() => null);
           const clis = info?.clis ?? [];
           const options = [
@@ -2067,7 +2071,7 @@
 
     host.replaceChildren(resizeHandle, header, agentsRow, contextBar, messagesFeed, composer);
 
-    document.addEventListener("mousedown", (event) => {
+    document.addEventListener("pointerdown", (event) => {
       if (chat.threadMenuOpen && !event.target.closest(".chat-head")) {
         chat.threadMenuOpen = false;
         renderThreadMenu();
@@ -2094,6 +2098,7 @@
     chat.open = true;
     chat.container.hidden = false;
     document.body.classList.add("chat-open");
+    window.dispatchEvent(new CustomEvent("brain:chat-toggle", { detail: { open: true } }));
 
     await ensureLoaded();
 
@@ -2110,7 +2115,7 @@
 
     if (prompt) {
       await sendPrompt(prompt);
-    } else if (focus) {
+    } else if (focus && !document.body.classList.contains("is-mobile")) {
       requestAnimationFrame(() => chat.refs.input?.focus());
     }
   }
@@ -2121,6 +2126,7 @@
     closeMentionPicker();
     if (chat.container) chat.container.hidden = true;
     document.body.classList.remove("chat-open");
+    window.dispatchEvent(new CustomEvent("brain:chat-toggle", { detail: { open: false } }));
   }
 
   function toggle(opts) {

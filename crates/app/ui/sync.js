@@ -731,6 +731,7 @@
   }
 
   function renderDetectedTargets() {
+    if (state.platform?.mobile) return null;
     const showGoogle = googleReady();
     if (!syncState.detected.length && !showGoogle) return null;
     return el(
@@ -775,10 +776,12 @@
 
   function renderProviderCards() {
     const current = syncState.config.provider || "none";
+    const mobile = Boolean(state.platform?.mobile);
+    const list = mobile ? PROVIDERS.filter((p) => !["local_folder", "github_gist"].includes(p.id)) : PROVIDERS;
     return el(
       "div",
       { class: "sync-provider-grid", role: "radiogroup", "aria-label": "Mode de synchronisation" },
-      ...PROVIDERS.map((p) => {
+      ...list.map((p) => {
         const active = p.id === current;
         return el(
           "button",
@@ -821,9 +824,24 @@
         class: "btn btn-secondary btn-sm",
         onclick: async () => {
           try {
+            if (state.platform?.mobile) {
+              const json = await invoke("export_sync_snapshot_json");
+              const fileName = `brain-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              const file = new File([json], fileName, { type: "application/json" });
+              if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: fileName });
+                toast("Sauvegarde partagée");
+                return;
+              }
+              const bytes = Array.from(new TextEncoder().encode(json));
+              await invoke("save_export", { name: fileName, bytes });
+              toast(`Sauvegarde enregistrée (${fileName})`);
+              return;
+            }
             const path = await invoke("export_sync_backup");
             if (path) toast("Sauvegarde exportée");
           } catch (err) {
+            if (err?.name === "AbortError") return;
             toast(`Export impossible : ${err}`, { error: true });
           }
         },
@@ -839,6 +857,28 @@
         class: "btn btn-secondary btn-sm",
         onclick: async () => {
           try {
+            if (state.platform?.mobile) {
+              const picker = document.createElement("input");
+              picker.type = "file";
+              picker.accept = ".json,application/json";
+              picker.onchange = async () => {
+                const file = picker.files?.[0];
+                if (!file) return;
+                try {
+                  const json = await file.text();
+                  const res = await invoke("import_sync_snapshot_json", { json });
+                  const total = (res.items_merged || 0) + (res.boards_merged || 0) + (res.drawings_merged || 0);
+                  await refreshBoards();
+                  if (state.view !== "note") await loadFeed();
+                  await window.BrainReminders?.refresh?.();
+                  toast(total > 0 ? `Sauvegarde fusionnée : ${total} élément${total > 1 ? "s" : ""}` : "Sauvegarde déjà à jour");
+                } catch (err) {
+                  toast(`Import impossible : ${err}`, { error: true });
+                }
+              };
+              picker.click();
+              return;
+            }
             const res = await invoke("import_sync_backup");
             if (!res) return;
             const total = (res.items_merged || 0) + (res.boards_merged || 0) + (res.drawings_merged || 0);

@@ -4,8 +4,11 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+#[cfg(desktop)]
 use std::io::{BufRead, BufReader, Write};
+#[cfg(desktop)]
 use std::process::{Child, ChildStdin, Command, Stdio};
+#[cfg(desktop)]
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -56,6 +59,7 @@ impl Secrets {
 }
 
 enum Transport {
+    #[cfg(desktop)]
     Stdio {
         child: Child,
         stdin: ChildStdin,
@@ -76,6 +80,7 @@ pub struct Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        #[cfg(desktop)]
         if let Transport::Stdio { child, .. } = &mut self.transport {
             let _ = child.kill();
         }
@@ -83,6 +88,7 @@ impl Drop for Connection {
 }
 
 /// GUI apps on macOS start with a bare PATH, which hides npx, uvx, docker...
+#[cfg(desktop)]
 fn extended_path() -> String {
     let home = std::env::var("HOME").unwrap_or_default();
     let mut parts: Vec<String> = std::env::var("PATH").unwrap_or_default().split(':').map(String::from).collect();
@@ -100,29 +106,36 @@ impl Connection {
     pub fn open(config: &ServerConfig, secrets: &Secrets) -> Result<Connection> {
         let transport = match config.transport.as_str() {
             "stdio" => {
-                if config.command.trim().is_empty() {
-                    bail!("commande manquante");
+                #[cfg(mobile)]
+                {
+                    bail!("Les serveurs MCP locaux (stdio) ne sont pas pris en charge sur iOS. Utilise un serveur MCP HTTP.");
                 }
-                let mut child = Command::new(config.command.trim())
-                    .args(&config.args)
-                    .envs(secrets.env.iter().cloned())
-                    .env("PATH", extended_path())
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::null())
-                    .spawn()
-                    .with_context(|| format!("impossible de lancer « {} »", config.command))?;
-                let stdin = child.stdin.take().context("stdin indisponible")?;
-                let stdout = child.stdout.take().context("stdout indisponible")?;
-                let (sender, lines) = channel();
-                std::thread::spawn(move || {
-                    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                        if sender.send(line).is_err() {
-                            break;
-                        }
+                #[cfg(desktop)]
+                {
+                    if config.command.trim().is_empty() {
+                        bail!("commande manquante");
                     }
-                });
-                Transport::Stdio { child, stdin, lines }
+                    let mut child = Command::new(config.command.trim())
+                        .args(&config.args)
+                        .envs(secrets.env.iter().cloned())
+                        .env("PATH", extended_path())
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .stderr(Stdio::null())
+                        .spawn()
+                        .with_context(|| format!("impossible de lancer « {} »", config.command))?;
+                    let stdin = child.stdin.take().context("stdin indisponible")?;
+                    let stdout = child.stdout.take().context("stdout indisponible")?;
+                    let (sender, lines) = channel();
+                    std::thread::spawn(move || {
+                        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                            if sender.send(line).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                    Transport::Stdio { child, stdin, lines }
+                }
             }
             "http" => {
                 if config.url.trim().is_empty() {
@@ -153,6 +166,7 @@ impl Connection {
     fn notify(&mut self, method: &str) -> Result<()> {
         let message = json!({ "jsonrpc": "2.0", "method": method });
         match &mut self.transport {
+            #[cfg(desktop)]
             Transport::Stdio { stdin, .. } => {
                 writeln!(stdin, "{message}")?;
                 stdin.flush()?;
@@ -180,6 +194,7 @@ impl Connection {
         let id = self.next_id;
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         let response = match &mut self.transport {
+            #[cfg(desktop)]
             Transport::Stdio { stdin, lines, .. } => {
                 writeln!(stdin, "{message}")?;
                 stdin.flush()?;

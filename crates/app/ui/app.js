@@ -338,6 +338,7 @@ function showView(name) {
   $("#feed-view").hidden = name !== "feed";
   $("#canvas-view").hidden = name !== "canvas";
   $("#dock").hidden = name !== "feed";
+  syncMobileViewClasses();
 }
 
 function showFeed() {
@@ -482,6 +483,23 @@ function renderKanban() {
           el("span", { class: "links-count", text: items.length }),
         ),
         ...items.map((item) => {
+          const statusBtn = el(
+            "button",
+            {
+              type: "button",
+              class: "kanban-status-btn",
+              "data-status": status ?? "",
+              onclick: (event) => {
+                event.stopPropagation();
+                openStatusMenu(statusBtn, item.status, async (nextStatus) => {
+                  await call("set_status", { id: item.id, status: nextStatus });
+                  await Promise.all([loadFeed(), refreshBoards()]);
+                });
+              },
+            },
+            el("span", { class: "status-dot" }),
+            el("span", { text: "Déplacer" }),
+          );
           const card = el(
             "div",
             {
@@ -496,6 +514,7 @@ function renderKanban() {
             },
             el("div", { class: "kanban-card-title", text: item.title || UNTITLED }),
             plainText(item.body) ? el("div", { class: "kanban-card-body", text: plainText(item.body) }) : null,
+            el("div", { class: "kanban-card-foot" }, statusBtn),
           );
           return card;
         }),
@@ -1099,10 +1118,13 @@ async function onTitleCommit() {
 
 function hidePreview() {
   clearTimeout(previewTimer);
-  $("#link-preview").hidden = true;
+  const preview = $("#link-preview");
+  preview.hidden = true;
+  preview.classList.remove("is-mobile-pill");
 }
 
 function hoverLink(title, anchor) {
+  if (window.matchMedia("(pointer: coarse)").matches || state.platform?.mobile) return;
   clearTimeout(previewTimer);
   if (!title) {
     previewTimer = setTimeout(() => ($("#link-preview").hidden = true), 120);
@@ -1111,6 +1133,7 @@ function hoverLink(title, anchor) {
   previewTimer = setTimeout(() => {
     const item = findByTitle(title);
     const preview = $("#link-preview");
+    preview.classList.remove("is-mobile-pill");
     const body = item ? plainText(item.body) : "";
     preview.replaceChildren(
       el("div", { class: "link-preview-title", text: item ? item.title : title }),
@@ -1389,6 +1412,21 @@ function renderInspector() {
     .catch(() => {});
 
   panel.replaceChildren(
+    el(
+      "div",
+      { class: "inspector-mobile-head" },
+      el("span", { class: "inspector-mobile-title", text: "Propriétés & Liens" }),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "icon-btn",
+          "aria-label": "Fermer le panneau",
+          onclick: () => setInspector(false),
+        },
+        icon("x"),
+      ),
+    ),
     el(
       "section",
       {},
@@ -1715,17 +1753,19 @@ function setSettingsTab(tab) {
 }
 
 function updateChatBackendFields() {
-  const mode = $("#chat-backend")?.value ?? "auto";
+  const mobile = Boolean(state.platform?.mobile);
+  const mode = mobile ? "api" : $("#chat-backend")?.value ?? "auto";
   const isApi = mode === "api";
   const cliGroup = $("#settings-cli-group");
   const apiGroup = $("#settings-api-group");
-  if (cliGroup) cliGroup.hidden = isApi;
-  if (apiGroup) apiGroup.hidden = !isApi && mode !== "auto";
+  if (cliGroup) cliGroup.hidden = isApi || mobile;
+  if (apiGroup) apiGroup.hidden = !mobile && !isApi && mode !== "auto";
 }
 
 async function openSettings(section) {
   closeFloating();
   state.settings = await call("get_settings");
+  const mobile = Boolean(state.platform?.mobile);
   $("#api-key").value = "";
   $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée (laisser vide pour conserver)" : "sk-or-...";
   const keyBadge = $("#api-key-status");
@@ -1734,35 +1774,46 @@ async function openSettings(section) {
     keyBadge.classList.toggle("is-configured", Boolean(state.settings.has_key));
   }
   $("#model").value = state.settings.model;
-  if ($("#chat-backend")) $("#chat-backend").value = state.settings.chat_backend ?? "auto";
+  const backendSel = $("#chat-backend");
+  if (backendSel) {
+    for (const opt of backendSel.options) {
+      opt.hidden = mobile && opt.value !== "api";
+    }
+    backendSel.value = mobile ? "api" : state.settings.chat_backend ?? "auto";
+  }
   if ($("#chat-cli-model")) $("#chat-cli-model").value = state.settings.chat_cli_model ?? "";
   if ($("#chat-model")) $("#chat-model").value = state.settings.chat_model ?? "";
   if ($("#chat-base-url")) $("#chat-base-url").value = state.settings.chat_base_url ?? "";
   updateChatBackendFields();
 
   if ($("#chat-backend-hint")) {
-    invoke("detect_chat_backends")
-      .then((info) => {
-        const clis = info?.clis ?? [];
-        const pillsHost = $("#chat-cli-pills");
-        if (pillsHost) {
-          pillsHost.replaceChildren(
-            ...clis.map((c) =>
-              el(
-                "span",
-                { class: c.installed ? "cli-pill is-installed" : "cli-pill" },
-                el("span", { class: "cli-pill-dot" }),
-                c.label.replace(" (local)", ""),
+    if (mobile) {
+      $("#chat-cli-pills")?.replaceChildren();
+      $("#chat-backend-hint").textContent = "Sur iOS, le chat utilise l'API HTTP (OpenRouter ou un serveur Ollama sur ton réseau).";
+    } else {
+      invoke("detect_chat_backends")
+        .then((info) => {
+          const clis = info?.clis ?? [];
+          const pillsHost = $("#chat-cli-pills");
+          if (pillsHost) {
+            pillsHost.replaceChildren(
+              ...clis.map((c) =>
+                el(
+                  "span",
+                  { class: c.installed ? "cli-pill is-installed" : "cli-pill" },
+                  el("span", { class: "cli-pill-dot" }),
+                  c.label.replace(" (local)", ""),
+                ),
               ),
-            ),
-          );
-        }
-        const found = clis.filter((c) => c.installed).map((c) => c.label.replace(" (local)", ""));
-        $("#chat-backend-hint").textContent = found.length
-          ? `Prêt en local sans clé API (${found.join(", ")}).`
-          : "Aucun CLI local détecté : sélectionne API HTTP (OpenRouter ou Ollama).";
-      })
-      .catch(() => {});
+            );
+          }
+          const found = clis.filter((c) => c.installed).map((c) => c.label.replace(" (local)", ""));
+          $("#chat-backend-hint").textContent = found.length
+            ? `Prêt en local sans clé API (${found.join(", ")}).`
+            : "Aucun CLI local détecté : sélectionne API HTTP (OpenRouter ou Ollama).";
+        })
+        .catch(() => {});
+    }
   }
   renderThemePicker();
   if (typeof renderMcpServerInfo === "function") renderMcpServerInfo();
@@ -2021,9 +2072,15 @@ $("#palette-input").addEventListener("input", () => {
   paletteTimer = setTimeout(updatePalette, 180);
 });
 $("#palette-input").addEventListener("keydown", onPaletteKey);
+$("#palette-close").addEventListener("click", () => $("#palette").close());
+$("#palette").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
 
-document.addEventListener("mousedown", (event) => {
-  if (event.target.closest("#ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node")) return;
+document.addEventListener("pointerdown", (event) => {
+  if (event.target.closest("#link-preview")) return;
+  if ($("#link-preview")?.classList.contains("is-mobile-pill")) hidePreview();
+  if (event.target.closest("#ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node, .kanban-status-btn")) return;
   closeFloating();
 });
 
@@ -2121,25 +2178,206 @@ window.__TAURI__.event?.listen("capture-saved", async ({ payload: [item, line] }
   toast("Ajouté à la note du jour", { action: "Ouvrir", onAction: () => openNote(item.id) });
 });
 
+function setMobileDrawer(open) {
+  document.body.classList.toggle("mobile-drawer-open", Boolean(open));
+  const backdrop = $("#mobile-backdrop");
+  if (backdrop) backdrop.hidden = !open;
+}
+
+function syncMobileViewClasses() {
+  document.body.classList.toggle("in-note-view", state.view === "note");
+  $("#mnav-home")?.classList.toggle("is-active", state.view === "home");
+  $("#mnav-today")?.classList.toggle("is-active", Boolean(state.view === "note" && state.note?.daily_date));
+  $("#mnav-chat")?.classList.toggle("is-active", Boolean(window.BrainChat?.isOpen?.()));
+}
+
+function applyMobilePlatformCopy(mobile) {
+  if (!mobile) return;
+  if ($("#ritual-platform-hint")) {
+    $("#ritual-platform-hint").textContent = "Rappel visuel et notification locale pour préparer la note et le todo du lendemain.";
+  }
+  if ($("#keychain-hint")) $("#keychain-hint").textContent = "Stockée dans le trousseau iOS.";
+  if ($("#about-keychain")) $("#about-keychain").textContent = "Trousseau iOS";
+  if ($("#about-reminders")) $("#about-reminders").textContent = "Actifs lorsque l'app est ouverte";
+}
+
+function runMobileEditorAction(action) {
+  if (action === "dismiss-kbd") {
+    document.activeElement?.blur?.();
+    return;
+  }
+  const view = editor.view;
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  if (action === "heading" || action === "task" || action === "bullet") {
+    const prefix = action === "heading" ? "## " : action === "task" ? "- [ ] " : "- ";
+    const insertAt = line.from;
+    const exists = line.text.startsWith(prefix);
+    view.dispatch({
+      changes: exists ? { from: insertAt, to: insertAt + prefix.length, insert: "" } : { from: insertAt, to: insertAt, insert: prefix },
+      selection: { anchor: exists ? Math.max(insertAt, head - prefix.length) : head + prefix.length },
+    });
+    view.focus();
+    return;
+  }
+  if (action === "wikilink") {
+    editor.insertText("[[");
+    return;
+  }
+  if (action === "slash") {
+    const prefix = line.text.trim() ? "\n/" : "/";
+    const at = line.text.trim() ? line.to : line.from;
+    editor.insertText(prefix, at);
+    return;
+  }
+  if (action === "mention") {
+    const before = line.text.slice(0, head - line.from);
+    const needsSpace = before.length > 0 && !/\s$/.test(before);
+    editor.insertText(needsSpace ? " @" : "@");
+  }
+}
+
+$("#mobile-editor-bar")?.addEventListener("pointerdown", (event) => {
+  const btn = event.target.closest("[data-ed-action]");
+  if (!btn) return;
+  event.preventDefault();
+  runMobileEditorAction(btn.dataset.edAction);
+});
+
+$("#body")?.addEventListener("click", (event) => {
+  const coarse = window.matchMedia("(pointer: coarse)").matches || Boolean(state.platform?.mobile);
+  if (!coarse) return;
+  const link = event.target.closest(".cm-wikilink");
+  if (!link) return;
+  const title = link.dataset.title;
+  if (!title) return;
+  const preview = $("#link-preview");
+  if (!preview) return;
+  preview.classList.add("is-mobile-pill");
+  preview.replaceChildren(
+    el("span", { class: "link-preview-title", text: title }),
+    el(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-primary btn-sm",
+        onclick: () => {
+          hidePreview();
+          openLink(title);
+        },
+      },
+      "Ouvrir",
+      icon("arrow-right"),
+    ),
+  );
+  placeBelow(preview, link, "start");
+});
+
+$("#mobile-menu-btn")?.addEventListener("click", () => setMobileDrawer(!document.body.classList.contains("mobile-drawer-open")));
+$("#mobile-menu-canvas")?.addEventListener("click", () => setMobileDrawer(!document.body.classList.contains("mobile-drawer-open")));
+$("#mobile-drawer-close")?.addEventListener("click", () => setMobileDrawer(false));
+$("#mobile-backdrop")?.addEventListener("click", () => setMobileDrawer(false));
+$("#palette-close")?.addEventListener("click", () => $("#palette").close());
+
+for (const dlgId of ["palette", "explore", "settings", "connectors", "diagram-dialog"]) {
+  const dlg = document.getElementById(dlgId);
+  dlg?.addEventListener("click", (event) => {
+    if (event.target === dlg) dlg.close("cancel");
+  });
+}
+
+let swipeStart = null;
+document.addEventListener(
+  "touchstart",
+  (event) => {
+    if (event.touches.length !== 1 || document.querySelector("dialog[open]")) return;
+    const t = event.touches[0];
+    const drawerOpen = document.body.classList.contains("mobile-drawer-open");
+    if ((drawerOpen && t.clientX < 340) || (!drawerOpen && t.clientX < 24 && !window.BrainChat?.isOpen?.())) {
+      swipeStart = { x: t.clientX, y: t.clientY, drawerOpen };
+    }
+  },
+  { passive: true },
+);
+document.addEventListener(
+  "touchend",
+  (event) => {
+    if (!swipeStart || !event.changedTouches.length) return;
+    const t = event.changedTouches[0];
+    const dx = t.clientX - swipeStart.x;
+    const dy = Math.abs(t.clientY - swipeStart.y);
+    if (dy < 60) {
+      if (!swipeStart.drawerOpen && dx > 56) setMobileDrawer(true);
+      else if (swipeStart.drawerOpen && dx < -56) setMobileDrawer(false);
+    }
+    swipeStart = null;
+  },
+  { passive: true },
+);
+
+$(".sidebar")?.addEventListener("click", (event) => {
+  if (window.innerWidth <= 768 && event.target.closest(".nav-item")) {
+    setMobileDrawer(false);
+  }
+});
+$("#mnav-today")?.addEventListener("click", () => {
+  setMobileDrawer(false);
+  openDaily();
+});
+$("#mnav-home")?.addEventListener("click", () => {
+  setMobileDrawer(false);
+  go("home");
+});
+$("#mnav-new")?.addEventListener("click", () => {
+  setMobileDrawer(false);
+  newNote();
+});
+$("#mnav-search")?.addEventListener("click", () => {
+  setMobileDrawer(false);
+  openPalette();
+});
+$("#mnav-chat")?.addEventListener("click", () => {
+  setMobileDrawer(false);
+  window.BrainChat?.toggle();
+  syncMobileViewClasses();
+});
+window.addEventListener("brain:chat-toggle", syncMobileViewClasses);
+
+if (window.visualViewport) {
+  const onViewportResize = () => {
+    const offset = Math.max(0, Math.round(window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop));
+    const keyboardLikely = offset > 120;
+    document.documentElement.style.setProperty("--keyboard-offset", keyboardLikely ? `${offset}px` : "0px");
+    document.body.classList.toggle("mobile-keyboard-open", keyboardLikely);
+  };
+  window.visualViewport.addEventListener("resize", onViewportResize);
+  window.visualViewport.addEventListener("scroll", onViewportResize);
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
-  const [settings, theme, layout, inspector] = await Promise.all([
+  const [platform, settings, theme, layout, inspector] = await Promise.all([
+    invoke("platform_info").catch(() => ({ mobile: false, os: "unknown" })),
     call("get_settings"),
     call("get_pref", { key: "theme" }),
     call("get_pref", { key: "layout" }),
     call("get_pref", { key: "inspector" }),
   ]);
+  state.platform = platform;
+  document.body.classList.toggle("is-mobile", Boolean(platform?.mobile));
+  applyMobilePlatformCopy(Boolean(platform?.mobile));
   state.settings = settings;
   applyTheme(theme ?? "system");
   state.layout = layout ?? "list";
-  state.inspector = inspector === "1";
+  state.inspector = Boolean(!platform?.mobile && inspector === "1");
   $("#inspector-toggle").classList.toggle("is-active", state.inspector);
   await refreshBoards();
   window.BrainReminders?.bindEvents();
   await window.BrainReminders?.refresh();
   await go("home");
+  syncMobileViewClasses();
   window.BrainChat?.init($("#chat-panel"));
   window.BrainSync?.refreshStatus();
-  if (!localStorage.getItem(TOUR_KEY)) startTour();
+  if (!platform?.mobile && !localStorage.getItem(TOUR_KEY)) startTour();
   indexPending();
-  setTimeout(checkUpdate, 3000);
+  if (!platform?.mobile) setTimeout(checkUpdate, 3000);
 });

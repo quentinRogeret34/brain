@@ -2451,33 +2451,67 @@ body.is-resizing-chat .chat-resizer::after {
   flex: none;
 }
 
-@media (max-width: 700px) {
-  .sync-quick-grid,
-  .sync-provider-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 768px) {
+  body.chat-open .app,
+  body.chat-open.sidebar-collapsed .app {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .sync-hero {
-    flex-direction: column;
-    align-items: flex-start;
+  .app > .chat-panel,
+  .chat-panel {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    z-index: 45;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 100dvh;
+    border-radius: 0;
+    border-left: none;
+    box-shadow: none;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: calc(env(safe-area-inset-bottom) + var(--keyboard-offset, 0px));
   }
-}
 
-@media (max-width: 700px) {
+  .chat-resizer {
+    display: none;
+  }
+
+  dialog.settings-dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+  }
+
   .settings-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
   }
 
   .settings-nav {
     border-right: none;
     border-bottom: 1px solid var(--border);
-    padding: var(--space-3);
+    padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-3) var(--space-2);
+  }
+
+  .settings-nav-title {
+    margin-bottom: var(--space-2);
   }
 
   .settings-nav-list {
     flex-direction: row;
     overflow-x: auto;
+    padding: 3px;
+    scrollbar-width: none;
+  }
+
+  .settings-nav-list::-webkit-scrollbar {
+    display: none;
   }
 
   .settings-tab {
@@ -2485,8 +2519,46 @@ body.is-resizing-chat .chat-resizer::after {
     flex: none;
   }
 
-  .settings-grid-2 {
-    grid-template-columns: 1fr;
+  .settings-head {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .settings-body {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .settings-foot {
+    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  }
+
+  .settings-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-row-text {
+    flex: 1 1 180px;
+  }
+
+  .settings-card-inline {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .settings-grid-2,
+  .sync-quick-grid,
+  .sync-provider-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sync-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .sync-hero-actions,
+  .sync-backup-actions {
+    flex-wrap: wrap;
+    width: 100%;
   }
 }
 
