@@ -175,7 +175,7 @@ docs/     captures du README
 DESIGN.md design system : tokens, composants, thèmes
 ```
 
-Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentielle qui a guidé les choix d'interface est dans [reports/](reports/).
+Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentielle qui a guidé les choix d'interface est dans [docs/reports/](docs/reports/).
 
 ## Données et confidentialité
 
