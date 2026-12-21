@@ -5,16 +5,21 @@ mod mcp_client;
 use brain_core::{
     AgentEvent, AgentSpec, AgentToolbox, Board, BoardNode, ChatClient, ChatMessage, ChatThread,
     ChatTurn, CliBackendInfo, ConnectorConfig, ConnectorSecrets, ConnectorSpec, ConnectorStatus,
-    DEFAULT_BASE_URL, Drawing, ExternalResource, Item, NoteRevision, OpenRouter, Proposal, Scored,
-    Store, Suggestion, SyncClient, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus,
-    builtin_agents, connectors as native_connectors, detect_cli_backends, extract_citations,
-    pick_auto_backend, rrf, run_cli_agent,
+    DEFAULT_BASE_URL, DailyRitualConfig, DetectedSyncTarget, Drawing, ExternalResource, Item,
+    NoteRevision, OpenRouter, Proposal, Reminder, Scored, Store, Suggestion, SyncClient,
+    SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, builtin_agents,
+    connectors as native_connectors, detect_cli_backends, detect_sync_targets, expand_sync_path,
+    extract_citations, format_canonical_tag, french_daily_title, is_ritual_due,
+    parse_reminder_spec, pick_auto_backend, rrf, run_cli_agent,
 };
+use chrono::{Duration as ChronoDuration, Local};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use mcp_client::{Clients, Secrets, ServerConfig};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_notification::NotificationExt;
 
 const DEFAULT_MODEL: &str = "openai/text-embedding-3-small";
 const DEFAULT_CHAT_MODEL: &str = "anthropic/claude-sonnet-4";
@@ -26,6 +31,7 @@ const CHAT_CLI_MODEL_SETTING: &str = "chat_cli_model";
 const CHAT_BASE_URL_SETTING: &str = "chat_base_url";
 const SYNC_CONFIG_SETTING: &str = "sync_config";
 const SYNC_LAST_SETTING: &str = "sync_last";
+const SYNC_AUTO_SETTING: &str = "sync_auto";
 const CONNECTORS_SETTING: &str = "connectors_config";
 const DEVICE_ID_SETTING: &str = "device_id";
 const KEYRING_SERVICE: &str = "brain";
@@ -95,6 +101,7 @@ fn merge_secrets(mut stored: SyncSecrets, incoming: SyncSecrets) -> SyncSecrets 
     stored.gdrive_refresh_token = pick(incoming.gdrive_refresh_token, stored.gdrive_refresh_token);
     stored.gdrive_client_id = pick(incoming.gdrive_client_id, stored.gdrive_client_id);
     stored.gdrive_client_secret = pick(incoming.gdrive_client_secret, stored.gdrive_client_secret);
+    stored.github_token = pick(incoming.github_token, stored.github_token);
     stored
 }
 
@@ -922,6 +929,36 @@ impl AgentToolbox for StoreToolbox {
             .collect();
         Ok(serde_json::json!({ "due": due }))
     }
+
+    fn list_reminders(&self, limit: usize) -> anyhow::Result<serde_json::Value> {
+        let store = self.store.lock().unwrap();
+        let items: Vec<serde_json::Value> = store
+            .list_reminders(false)?
+            .into_iter()
+            .filter(|r| {
+                store
+                    .get_item(&r.item_id)
+                    .ok()
+                    .flatten()
+                    .map(|i| !i.private)
+                    .unwrap_or(false)
+            })
+            .take(limit)
+            .map(|r| {
+                serde_json::json!({
+                    "id": r.id,
+                    "item_id": r.item_id,
+                    "title": r.item_title,
+                    "text": r.line_text,
+                    "remind_at": r.remind_at,
+                    "recurrence": r.recurrence,
+                    "status": r.status,
+                    "source": r.source,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({ "reminders": items }))
+    }
 }
 
 #[tauri::command]
@@ -1373,6 +1410,7 @@ struct SyncSecretsPresence {
     gdrive_refresh_token: bool,
     gdrive_client_id: bool,
     gdrive_client_secret: bool,
+    github_token: bool,
 }
 
 #[derive(Serialize)]
@@ -1380,6 +1418,28 @@ struct SyncConfigView {
     config: SyncConfig,
     has_secrets: SyncSecretsPresence,
     last_sync: Option<SyncStatus>,
+    auto_sync: bool,
+}
+
+#[derive(Serialize)]
+struct SyncVaultStats {
+    notes: usize,
+    boards: usize,
+    reminders: usize,
+}
+
+#[derive(Serialize)]
+struct SyncEnvironment {
+    targets: Vec<DetectedSyncTarget>,
+    stats: SyncVaultStats,
+    auto_sync: bool,
+}
+
+#[derive(Serialize)]
+struct BackupImportResult {
+    items_merged: usize,
+    boards_merged: usize,
+    drawings_merged: usize,
 }
 
 fn load_sync_config(store: &Store) -> SyncConfig {
@@ -1400,6 +1460,12 @@ fn get_sync_config(state: State<AppState>) -> CmdResult<SyncConfigView> {
         .ok()
         .flatten()
         .and_then(|raw| serde_json::from_str(&raw).ok());
+    let auto_sync = store
+        .setting(SYNC_AUTO_SETTING)
+        .ok()
+        .flatten()
+        .map(|v| v == "1")
+        .unwrap_or(true);
     let secrets = load_sync_secrets();
     Ok(SyncConfigView {
         config,
@@ -1411,9 +1477,181 @@ fn get_sync_config(state: State<AppState>) -> CmdResult<SyncConfigView> {
             gdrive_refresh_token: secrets.gdrive_refresh_token.is_some(),
             gdrive_client_id: secrets.gdrive_client_id.is_some(),
             gdrive_client_secret: secrets.gdrive_client_secret.is_some(),
+            github_token: secrets.github_token.is_some(),
         },
         last_sync,
+        auto_sync,
     })
+}
+
+#[tauri::command]
+fn sync_environment(state: State<AppState>) -> CmdResult<SyncEnvironment> {
+    let (notes, boards, reminders, auto_sync) = {
+        let store = state.store.lock().unwrap();
+        let notes = store.list_items(None).map(|v| v.len()).unwrap_or(0);
+        let boards = store.list_boards().map(|v| v.len()).unwrap_or(0);
+        let reminders = store.list_reminders(false).map(|v| v.len()).unwrap_or(0);
+        let auto_sync = store
+            .setting(SYNC_AUTO_SETTING)
+            .ok()
+            .flatten()
+            .map(|v| v == "1")
+            .unwrap_or(true);
+        (notes, boards, reminders, auto_sync)
+    };
+    let targets = detect_sync_targets();
+    Ok(SyncEnvironment {
+        targets,
+        stats: SyncVaultStats {
+            notes,
+            boards,
+            reminders,
+        },
+        auto_sync,
+    })
+}
+
+#[tauri::command]
+fn set_auto_sync(state: State<AppState>, enabled: bool) -> CmdResult<()> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .set_setting(SYNC_AUTO_SETTING, if enabled { "1" } else { "0" })
+        .map_err(err)
+}
+
+#[tauri::command]
+fn pick_sync_folder() -> CmdResult<Option<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("osascript")
+            .args([
+                "-e",
+                r#"POSIX path of (choose folder with prompt "Choisis un dossier de synchronisation pour Brain")"#,
+            ])
+            .output()
+            .map_err(err)?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let path = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .trim_end_matches('/')
+            .to_string();
+        if path.is_empty() {
+            return Ok(None);
+        }
+        if let Ok(home) = std::env::var("HOME")
+            && let Some(rel) = path.strip_prefix(&home)
+        {
+            return Ok(Some(format!("~{rel}")));
+        }
+        Ok(Some(path))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Sélecteur de dossier natif disponible sur macOS uniquement.".into())
+    }
+}
+
+#[tauri::command]
+fn reveal_sync_folder(path: String) -> CmdResult<()> {
+    let resolved = expand_sync_path(&path);
+    if resolved.as_os_str().is_empty() {
+        return Err("Chemin de dossier vide".into());
+    }
+    std::fs::create_dir_all(&resolved).map_err(err)?;
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&resolved)
+            .spawn()
+            .map_err(err)?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Ouverture Finder disponible sur macOS uniquement.".into())
+    }
+}
+
+#[tauri::command]
+fn export_sync_backup(state: State<AppState>) -> CmdResult<Option<String>> {
+    let device_id = state.device_id()?;
+    let snapshot = state
+        .store
+        .lock()
+        .unwrap()
+        .export_snapshot(&device_id)
+        .map_err(err)?;
+    let json = serde_json::to_vec_pretty(&snapshot).map_err(err)?;
+    let default_name = format!("brain-backup-{}.json", Local::now().format("%Y-%m-%d"));
+
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            r#"POSIX path of (choose file name with prompt "Exporter une sauvegarde Brain" default name "{default_name}")"#
+        );
+        let output = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .output()
+            .map_err(err)?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if path.is_empty() {
+            return Ok(None);
+        }
+        std::fs::write(&path, &json).map_err(err)?;
+        Ok(Some(path))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (json, default_name);
+        Err("Export natif disponible sur macOS uniquement.".into())
+    }
+}
+
+#[tauri::command]
+fn import_sync_backup(state: State<AppState>) -> CmdResult<Option<BackupImportResult>> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("osascript")
+            .args([
+                "-e",
+                r#"POSIX path of (choose file with prompt "Choisir une sauvegarde Brain (.json)" of type {"public.json"})"#,
+            ])
+            .output()
+            .map_err(err)?;
+        if !output.status.success() {
+            return Ok(None);
+        }
+        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if path.is_empty() {
+            return Ok(None);
+        }
+        let bytes = std::fs::read(&path).map_err(err)?;
+        let snapshot: SyncSnapshot = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("Fichier de sauvegarde invalide : {e}"))?;
+        let report = state
+            .store
+            .lock()
+            .unwrap()
+            .merge_snapshot(&snapshot)
+            .map_err(err)?;
+        Ok(Some(BackupImportResult {
+            items_merged: report.items_merged,
+            boards_merged: report.boards_merged,
+            drawings_merged: report.drawings_merged,
+        }))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Err("Import natif disponible sur macOS uniquement.".into())
+    }
 }
 
 #[tauri::command]
@@ -1696,16 +1934,293 @@ async fn install_update(app: AppHandle) -> CmdResult<()> {
     app.restart();
 }
 
+#[derive(Serialize)]
+struct ParsedReminderDto {
+    remind_at: i64,
+    recurrence: Option<String>,
+    canonical_tag: String,
+}
+
+#[derive(Serialize)]
+struct PrepareTomorrowResult {
+    item: Item,
+    carried_count: usize,
+}
+
+#[derive(Serialize, Clone)]
+struct DailyRitualDuePayload {
+    open_tasks_count: usize,
+    today: String,
+    tomorrow: String,
+    tomorrow_title: String,
+}
+
+#[tauri::command]
+fn list_reminders(state: State<AppState>, include_done: Option<bool>) -> CmdResult<Vec<Reminder>> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .list_reminders(include_done.unwrap_or(false))
+        .map_err(err)
+}
+
+#[tauri::command]
+fn reminders_for_item(state: State<AppState>, item_id: String) -> CmdResult<Vec<Reminder>> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .reminders_for_item(&item_id)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn set_note_reminder(
+    state: State<AppState>,
+    item_id: String,
+    remind_at: i64,
+    recurrence: Option<String>,
+) -> CmdResult<Reminder> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .set_note_reminder(&item_id, remind_at, recurrence.as_deref())
+        .map_err(err)
+}
+
+#[tauri::command]
+fn clear_note_reminder(state: State<AppState>, item_id: String) -> CmdResult<()> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .clear_note_reminder(&item_id)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn complete_reminder(state: State<AppState>, id: String) -> CmdResult<Option<Reminder>> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .complete_reminder(&id)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn snooze_reminder(state: State<AppState>, id: String, remind_at: i64) -> CmdResult<Reminder> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .snooze_reminder(&id, remind_at)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn dismiss_reminder(state: State<AppState>, id: String) -> CmdResult<Option<Reminder>> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .dismiss_reminder(&id)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn parse_reminder_text(text: String) -> Option<ParsedReminderDto> {
+    let (remind_at, recurrence) = parse_reminder_spec(&text, Local::now())?;
+    let canonical_tag = format_canonical_tag(remind_at, recurrence.as_deref());
+    Some(ParsedReminderDto {
+        remind_at,
+        recurrence,
+        canonical_tag,
+    })
+}
+
+#[tauri::command]
+fn get_daily_ritual(state: State<AppState>) -> CmdResult<DailyRitualConfig> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .daily_ritual_config()
+        .map_err(err)
+}
+
+#[tauri::command]
+fn save_daily_ritual(state: State<AppState>, config: DailyRitualConfig) -> CmdResult<()> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .set_daily_ritual_config(&config)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn daily_carry_over_preview(state: State<AppState>, from_date: String) -> CmdResult<Vec<String>> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .open_tasks_for_daily(&from_date)
+        .map_err(err)
+}
+
+#[tauri::command]
+fn prepare_tomorrow(
+    state: State<AppState>,
+    from_date: String,
+    to_date: String,
+    to_title: String,
+    carry_over: bool,
+) -> CmdResult<PrepareTomorrowResult> {
+    let store = state.store.lock().unwrap();
+    if carry_over {
+        let (item, carried_count) = store
+            .carry_over_tasks_to_daily(&from_date, &to_date, &to_title)
+            .map_err(err)?;
+        Ok(PrepareTomorrowResult {
+            item,
+            carried_count,
+        })
+    } else {
+        let item = store.open_daily(&to_date, &to_title).map_err(err)?;
+        Ok(PrepareTomorrowResult {
+            item,
+            carried_count: 0,
+        })
+    }
+}
+
+#[tauri::command]
+fn send_test_notification(app: AppHandle) -> CmdResult<()> {
+    app.notification()
+        .builder()
+        .title("Brain · Rappel de test")
+        .body("Les notifications de rappel sont prêtes.")
+        .show()
+        .map_err(err)
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn spawn_reminder_loop(app: AppHandle, store: Arc<Mutex<Store>>) {
+    std::thread::spawn(move || {
+        // Short initial delay so the frontend listener is mounted and missed reminders fire cleanly.
+        std::thread::sleep(Duration::from_secs(3));
+        loop {
+            let now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+
+            let due = {
+                let guard = store.lock().unwrap();
+                guard.due_reminders_to_fire(now_ms).unwrap_or_default()
+            };
+
+            for rem in due {
+                let marked = {
+                    let guard = store.lock().unwrap();
+                    guard.mark_reminder_fired(&rem.id).is_ok()
+                };
+                if !marked {
+                    continue;
+                }
+                let title = if rem.item_title.trim().is_empty() {
+                    "Brain · Rappel".to_string()
+                } else {
+                    format!("Rappel · {}", rem.item_title.trim())
+                };
+                let body = if rem.source == "note" {
+                    format!("Revoir la note « {} »", rem.item_title.trim())
+                } else {
+                    rem.line_text.clone()
+                };
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title(&title)
+                    .body(&body)
+                    .show();
+                let _ = app.emit("reminder-fired", &rem);
+            }
+
+            // Daily planning ritual check ("Préparer demain").
+            let now_local = Local::now();
+            let ritual_payload: Option<DailyRitualDuePayload> = {
+                let guard = store.lock().unwrap();
+                if let Ok(mut cfg) = guard.daily_ritual_config()
+                    && is_ritual_due(&cfg, now_local)
+                {
+                    let today = now_local.format("%Y-%m-%d").to_string();
+                    let tomorrow_date = now_local.date_naive() + ChronoDuration::days(1);
+                    let tomorrow = tomorrow_date.format("%Y-%m-%d").to_string();
+                    let tomorrow_title = french_daily_title(tomorrow_date);
+                    let open_tasks_count = guard
+                        .open_tasks_for_daily(&today)
+                        .map(|t| t.len())
+                        .unwrap_or(0);
+                    cfg.last_fired_date = Some(today.clone());
+                    let _ = guard.set_daily_ritual_config(&cfg);
+                    Some(DailyRitualDuePayload {
+                        open_tasks_count,
+                        today,
+                        tomorrow,
+                        tomorrow_title,
+                    })
+                } else {
+                    None
+                }
+            };
+
+            if let Some(payload) = ritual_payload {
+                let body = if payload.open_tasks_count > 0 {
+                    format!(
+                        "{} tâche{} restante{} aujourd'hui — clique pour préparer demain.",
+                        payload.open_tasks_count,
+                        if payload.open_tasks_count > 1 { "s" } else { "" },
+                        if payload.open_tasks_count > 1 { "s" } else { "" }
+                    )
+                } else {
+                    "Prends 2 minutes pour préparer ta note et ton todo de demain.".to_string()
+                };
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title("Préparer ta journée de demain")
+                    .body(&body)
+                    .show();
+                let _ = app.emit("daily-ritual-due", &payload);
+            }
+
+            std::thread::sleep(Duration::from_secs(25));
+        }
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let store = Store::open(dir.join("brain.db"))?;
+            let store = Arc::new(Mutex::new(Store::open(dir.join("brain.db"))?));
             let api_key = keyring_entry().and_then(|e| e.get_password()).ok();
             app.manage(AppState {
-                store: Arc::new(Mutex::new(store)),
+                store: Arc::clone(&store),
                 api_key: Mutex::new(api_key),
                 mcp: Arc::new(Clients::default()),
                 sync: SyncClient::new(),
@@ -1713,8 +2228,54 @@ fn main() {
                 chat_tasks: Mutex::new(HashMap::new()),
             });
 
+            spawn_reminder_loop(app.handle().clone(), Arc::clone(&store));
+
+            // Keep Brain running discreetly in the menu bar so reminders fire even when the window is closed.
+            use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
+            use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+            let tray_open = MenuItemBuilder::with_id("tray-open", "Ouvrir Brain").build(app)?;
+            let tray_capture = MenuItemBuilder::with_id("tray-capture", "Capture rapide (⌘⇧Espace)").build(app)?;
+            let tray_today = MenuItemBuilder::with_id("tray-today", "Note du jour").build(app)?;
+            let tray_tomorrow = MenuItemBuilder::with_id("tray-tomorrow", "Préparer demain").build(app)?;
+            let tray_quit = MenuItemBuilder::with_id("tray-quit", "Quitter Brain").build(app)?;
+            let tray_menu = MenuBuilder::new(app)
+                .items(&[&tray_open, &tray_capture, &tray_today, &tray_tomorrow])
+                .separator()
+                .item(&tray_quit)
+                .build()?;
+            let mut tray_builder = TrayIconBuilder::new()
+                .menu(&tray_menu)
+                .tooltip("Brain")
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "tray-open" => show_main(app),
+                    "tray-capture" => show_capture(app),
+                    "tray-today" => {
+                        show_main(app);
+                        let _ = app.emit("tray-action", "today");
+                    }
+                    "tray-tomorrow" => {
+                        show_main(app);
+                        let _ = app.emit("tray-action", "prepare-tomorrow");
+                    }
+                    "tray-quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+            let _ = tray_builder.build(app);
+
             // The default macOS menu binds Cmd+W to "Close Window"; the app uses it to close a note tab.
-            use tauri::menu::{MenuBuilder, SubmenuBuilder};
             let app_menu = SubmenuBuilder::new(app, "Brain")
                 .about(None)
                 .separator()
@@ -1755,6 +2316,14 @@ fn main() {
             )?;
             app.global_shortcut().register(capture)?;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && let tauri::WindowEvent::CloseRequested { api, .. } = event
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             list_items,
@@ -1828,13 +2397,32 @@ fn main() {
             save_sync_config,
             sync_test,
             sync_now,
+            sync_environment,
+            set_auto_sync,
+            pick_sync_folder,
+            reveal_sync_folder,
+            export_sync_backup,
+            import_sync_backup,
             connectors_catalog,
             connector_install,
             connector_uninstall,
             connector_test,
             connector_search,
             check_update,
-            install_update
+            install_update,
+            list_reminders,
+            reminders_for_item,
+            set_note_reminder,
+            clear_note_reminder,
+            complete_reminder,
+            snooze_reminder,
+            dismiss_reminder,
+            parse_reminder_text,
+            get_daily_ritual,
+            save_daily_ritual,
+            daily_carry_over_preview,
+            prepare_tomorrow,
+            send_test_notification
         ])
         .run(tauri::generate_context!())
         .expect("impossible de lancer Brain");

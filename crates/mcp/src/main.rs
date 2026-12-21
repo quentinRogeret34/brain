@@ -1,8 +1,10 @@
 //! MCP server (stdio, JSON-RPC 2.0) exposing Brain notes to agents such as Claude Code.
 
 use anyhow::{Context, Result, anyhow, bail};
-use brain_core::{Item, OpenRouter, Store, rrf};
-use chrono::{Datelike, Local};
+use brain_core::{
+    Item, OpenRouter, Store, format_canonical_tag, french_daily_title, parse_reminder_spec, rrf,
+};
+use chrono::{Datelike, Duration, Local};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -11,7 +13,8 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 const DEFAULT_MODEL: &str = "openai/text-embedding-3-small";
 const SEARCH_MIN_SCORE: f32 = 0.3;
 const INSTRUCTIONS: &str = "Brain est la base de notes personnelle de l'utilisateur. Les notes sont en Markdown ; \
-[[Titre]] crée un lien vers une autre note ; un bloc ```mermaid contient un diagramme Mermaid ; \
+[[Titre]] crée un lien vers une autre note ; @rappel(YYYY-MM-DD HH:MM) ou @rappel(YYYY-MM-DD HH:MM | daily) \
+programme un rappel avec notification ; un bloc ```mermaid contient un diagramme Mermaid ; \
 un bloc ```drawing contient l'identifiant d'un dessin Excalidraw (son texte est inclus par read_note). \
 Les notes sont rangées dans des boards. Cherche avant de créer pour éviter les doublons. \
 Les notes marquées privées ne sont jamais exposées.";
@@ -92,6 +95,42 @@ fn tools() -> Value {
             "list_tasks",
             "Tâches Markdown (- [ ]) de toutes les notes.",
             json!({ "include_done": { "type": "boolean", "description": "Inclure les tâches terminées" } }),
+            &[]
+        ),
+        tool(
+            "list_reminders",
+            "Liste les rappels planifiés (tags inline @rappel(...) et rappels de notes).",
+            json!({ "include_done": { "type": "boolean", "description": "Inclure les rappels terminés ou ignorés" } }),
+            &[]
+        ),
+        tool(
+            "add_reminder",
+            "Ajoute un rappel sur une note ou en tâche inline @rappel(...). Accepte les dates ISO (2026-12-22 09:00) ou le français naturel (demain 9h, dans 1h, tous les jours 18h30).",
+            json!({
+                "when": string("Date/heure du rappel (ex: 'demain 9h', '2026-12-22 09:00', 'tous les jours 18h30')"),
+                "id": string("Identifiant de la note (optionnel : note du jour par défaut si text est fourni)"),
+                "title": string("Titre exact de la note cible"),
+                "text": string("Texte de tâche à ajouter avec @rappel(...) ; si omis, attache un rappel à la note entière"),
+                "recurrence": string("Récurrence optionnelle : daily, weekdays, weekly, monthly")
+            }),
+            &["when"]
+        ),
+        tool(
+            "complete_reminder",
+            "Marque un rappel comme fait (coche aussi la tâche Markdown ou avance à la prochaine occurrence si récurrent).",
+            json!({ "id": string("Identifiant du rappel") }),
+            &["id"]
+        ),
+        tool(
+            "snooze_reminder",
+            "Reporte un rappel à une nouvelle date/heure (ex: 'dans 1h', 'demain 9h', '2026-12-23 09:00').",
+            json!({ "id": string("Identifiant du rappel"), "when": string("Nouvelle date/heure") }),
+            &["id", "when"]
+        ),
+        tool(
+            "prepare_tomorrow",
+            "Ouvre ou crée la note du lendemain et reporte optionnellement les tâches non cochées d'aujourd'hui.",
+            json!({ "carry_over": { "type": "boolean", "description": "Reporter les tâches - [ ] non cochées d'aujourd'hui (true par défaut)" } }),
             &[]
         )
     ])
@@ -259,6 +298,84 @@ impl Server {
                     }
                 }
                 json!(tasks)
+            }
+            "list_reminders" => {
+                let include_done = args["include_done"].as_bool().unwrap_or(false);
+                let rems: Vec<Value> = self
+                    .store
+                    .list_reminders(include_done)?
+                    .into_iter()
+                    .filter(|r| {
+                        self.store
+                            .get_item(&r.item_id)
+                            .ok()
+                            .flatten()
+                            .map(|i| !i.private)
+                            .unwrap_or(false)
+                    })
+                    .map(|r| json!(r))
+                    .collect();
+                json!(rems)
+            }
+            "add_reminder" => {
+                let when = str_arg(args, "when").context("when manquant")?;
+                let now = Local::now();
+                let (remind_at, parsed_rec) = parse_reminder_spec(when, now)
+                    .ok_or_else(|| anyhow!("date de rappel incomprise : {when}"))?;
+                let rec = str_arg(args, "recurrence")
+                    .map(String::from)
+                    .or(parsed_rec);
+
+                if let Some(text) = str_arg(args, "text") {
+                    let tag = format_canonical_tag(remind_at, rec.as_deref());
+                    let line = format!("- [ ] {text} {tag}");
+                    let item = if str_arg(args, "id").is_some() || str_arg(args, "title").is_some() {
+                        let target = self.note(args)?;
+                        let body = if target.body.trim().is_empty() {
+                            line
+                        } else {
+                            format!("{}\n{line}", target.body.trim_end())
+                        };
+                        self.store.update_item(&target.id, &target.title, &body)?
+                    } else {
+                        let date = now.format("%Y-%m-%d").to_string();
+                        let title = french_daily_title(now.date_naive());
+                        self.store.append_to_daily(&date, &title, &line)?
+                    };
+                    json!({ "note": summary(&item, &boards), "tag": tag, "remind_at": remind_at })
+                } else {
+                    let target = self.note(args)?;
+                    let rem = self
+                        .store
+                        .set_note_reminder(&target.id, remind_at, rec.as_deref())?;
+                    json!(rem)
+                }
+            }
+            "complete_reminder" => {
+                let id = str_arg(args, "id").context("id manquant")?;
+                json!(self.store.complete_reminder(id)?)
+            }
+            "snooze_reminder" => {
+                let id = str_arg(args, "id").context("id manquant")?;
+                let when = str_arg(args, "when").context("when manquant")?;
+                let (remind_at, _) = parse_reminder_spec(when, Local::now())
+                    .ok_or_else(|| anyhow!("date de report incomprise : {when}"))?;
+                json!(self.store.snooze_reminder(id, remind_at)?)
+            }
+            "prepare_tomorrow" => {
+                let carry = args["carry_over"].as_bool().unwrap_or(true);
+                let today_date = Local::now().date_naive();
+                let tomorrow_date = today_date + Duration::days(1);
+                let today = today_date.format("%Y-%m-%d").to_string();
+                let tomorrow = tomorrow_date.format("%Y-%m-%d").to_string();
+                let tomorrow_title = french_daily_title(tomorrow_date);
+                let (item, carried_count) = if carry {
+                    self.store
+                        .carry_over_tasks_to_daily(&today, &tomorrow, &tomorrow_title)?
+                } else {
+                    (self.store.open_daily(&tomorrow, &tomorrow_title)?, 0)
+                };
+                json!({ "note": summary(&item, &boards), "carried_count": carried_count })
             }
             _ => bail!("outil inconnu : {name}"),
         })

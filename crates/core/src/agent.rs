@@ -133,6 +133,9 @@ pub trait AgentToolbox: Send + Sync {
     fn list_boards(&self) -> Result<Value>;
     fn get_backlinks(&self, id: &str) -> Result<Value>;
     fn list_due_reviews(&self, limit: usize) -> Result<Value>;
+    fn list_reminders(&self, _limit: usize) -> Result<Value> {
+        Ok(json!({ "reminders": [] }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -884,6 +887,20 @@ impl ChatClient {
                 }
                 Ok(result)
             }
+            "list_reminders" => {
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map(|v| (v as usize).clamp(1, 30))
+                    .unwrap_or(15);
+                let result = toolbox.list_reminders(limit)?;
+                for (note_id, title) in collect_note_refs(&result) {
+                    if known_note_ids.insert(note_id.clone()) {
+                        known_notes.push((note_id, title));
+                    }
+                }
+                Ok(result)
+            }
             "web_search" => {
                 let query = required_str(args, "query")?;
                 web_search(&self.client, query).await
@@ -1134,7 +1151,8 @@ fn build_system_prompt(agent_id: &str, context_block: &str) -> String {
         "\n\nRègles communes :\n",
         "- Réponds en français, de manière concise, claire et directement exploitable.\n",
         "- Cite les notes consultées avec la syntaxe `[[Titre]]`.\n",
-        "- Utilise les outils de lecture (`search_notes`, `read_note`, `list_boards`, `get_backlinks`, `list_due_reviews`, `web_search`) quand il manque des informations.\n",
+        "- Utilise les outils de lecture (`search_notes`, `read_note`, `list_boards`, `get_backlinks`, `list_due_reviews`, `list_reminders`, `web_search`) quand il manque des informations.\n",
+        "- Pour programmer un rappel dans une note, utilise la syntaxe inline `@rappel(YYYY-MM-DD HH:MM)` (ou `@rappel(YYYY-MM-DD HH:MM | daily)` pour une récurrence `daily`, `weekdays`, `weekly`, `monthly`).\n",
         "- Ne prétends jamais avoir modifié, créé ou classé une note directement : utilise toujours les outils `propose_edit`, `propose_insert`, `propose_note` ou `propose_classify` pour soumettre une proposition validée par l'utilisateur.\n",
         "- Si une note est privée (`read_note` renvoie une erreur), respecte cette restriction sans en inventer le contenu."
     );
@@ -1217,6 +1235,19 @@ fn tool_definitions() -> Vec<Value> {
                     "type": "object",
                     "properties": {
                         "limit": { "type": "integer", "description": "Nombre maximal de notes à retourner (défaut 5)." }
+                    }
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "list_reminders",
+                "description": "Liste les rappels planifiés et en retard (tags inline @rappel(...) et rappels de notes).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "limit": { "type": "integer", "description": "Nombre maximal de rappels à retourner (défaut 15)." }
                     }
                 }
             }
@@ -1320,6 +1351,7 @@ fn tool_label(name: &str) -> &'static str {
         "list_boards" => "Liste des boards",
         "get_backlinks" => "Liens entrants",
         "list_due_reviews" => "Notes à réviser",
+        "list_reminders" => "Rappels planifiés",
         "web_search" => "Recherche web",
         "propose_edit" => "Proposition de modification",
         "propose_insert" => "Proposition d'insertion",
@@ -1339,6 +1371,7 @@ fn summarize_tool_call(name: &str, args: &Value) -> String {
             .unwrap_or_else(|| "Chargement…".into()),
         "list_boards" => "Chargement des boards…".into(),
         "list_due_reviews" => "Vérification des révisions…".into(),
+        "list_reminders" => "Vérification des rappels…".into(),
         "propose_edit" | "propose_insert" | "propose_note" | "propose_classify" => {
             optional_str(args, "summary")
                 .map(|s| truncate_chars(s, 80))
@@ -1371,6 +1404,10 @@ fn summarize_tool_result(name: &str, value: &Value) -> String {
         "list_due_reviews" => {
             let count = count_items(value);
             format!("{count} note(s) à réviser")
+        }
+        "list_reminders" => {
+            let count = count_items(value);
+            format!("{count} rappel(s)")
         }
         "web_search" => {
             if value.get("warning").is_some() {

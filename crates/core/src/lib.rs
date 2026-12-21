@@ -2,6 +2,7 @@ mod agent;
 mod cli_agent;
 pub mod connectors;
 mod embed;
+pub mod reminders;
 mod store;
 mod sync;
 
@@ -18,11 +19,17 @@ pub use connectors::{
     ExternalResource,
 };
 pub use embed::OpenRouter;
+pub use reminders::{
+    DailyRitualConfig, ParsedReminderTag, RECURRENCES, Reminder, SyncReminder,
+    check_task_line_in_body, extract_open_tasks, format_canonical_tag, french_daily_title,
+    is_ritual_due, next_occurrence, normalize_recurrence, parse_inline_reminders,
+    parse_reminder_spec, replace_tag_in_body, strip_reminder_tags,
+};
 pub use store::{
     Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NoteRevision, STATUSES,
     Scored, Store, Suggestion, SyncEdge, SyncSnapshot, rrf,
 };
 pub use sync::{
-    DEFAULT_SYNC_KEY, S3RequestParams, SignedS3Request, SyncClient, SyncConfig, SyncSecrets,
-    SyncStatus,
+    DEFAULT_SYNC_KEY, DetectedSyncTarget, S3RequestParams, SignedS3Request, SyncClient, SyncConfig,
+    SyncSecrets, SyncStatus, detect_sync_targets, expand_sync_path,
 };

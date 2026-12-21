@@ -46,10 +46,33 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: var(--space-2);
         padding: var(--space-2) var(--space-4) var(--space-3);
         border-top: 1px solid var(--border);
         font-size: var(--text-xs);
         color: var(--text-muted);
+      }
+      .capture-chips {
+        display: flex;
+        align-items: center;
+        gap: var(--space-1);
+        flex-wrap: wrap;
+      }
+      .capture-chip {
+        height: 24px;
+        padding: 0 var(--space-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-pill);
+        background: var(--surface-sunken);
+        color: var(--text-secondary);
+        font-family: inherit;
+        font-size: var(--text-xs);
+        cursor: pointer;
+      }
+      .capture-chip:hover {
+        background: var(--accent-soft);
+        border-color: var(--accent);
+        color: var(--accent-ink);
       }
     </style>
   </head>
@@ -58,15 +81,48 @@
       <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
       Ajouter à la note du jour
     </div>
-    <textarea id="text" placeholder="Une idée, un lien, une tâche..." aria-label="Texte à capturer"></textarea>
+    <textarea id="text" placeholder="Une idée, un lien, une tâche… (ajoute un rappel ci-dessous)" aria-label="Texte à capturer"></textarea>
     <div class="capture-foot">
-      <span id="hint">⌘ Entrée pour ajouter, Échap pour fermer</span>
+      <div class="capture-chips">
+        <button type="button" class="capture-chip" data-preset="in1h">+ 1 h</button>
+        <button type="button" class="capture-chip" data-preset="tonight">Ce soir 18h</button>
+        <button type="button" class="capture-chip" data-preset="tomorrow">Demain 9h</button>
+      </div>
+      <span id="hint">⌘ Entrée pour ajouter</span>
       <span id="error"></span>
     </div>
     <script>
       const { invoke } = window.__TAURI__.core;
       const text = document.getElementById("text");
       const pad = (n) => String(n).padStart(2, "0");
+
+      function presetTag(kind) {
+        const now = new Date();
+        let d;
+        if (kind === "in1h") {
+          d = new Date(now.getTime() + 60 * 60 * 1000);
+        } else if (kind === "tonight") {
+          d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 0, 0, 0);
+          if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
+        } else {
+          d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+        }
+        return `@rappel(${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())})`;
+      }
+
+      document.querySelectorAll(".capture-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tag = presetTag(btn.dataset.preset);
+          const cur = text.value.trimEnd();
+          const hasTag = /@(?:rappel|remind|reminder)\([^)\n]+\)/i.test(cur);
+          text.value = hasTag
+            ? cur.replace(/@(?:rappel|remind|reminder)\([^)\n]+\)/i, tag)
+            : cur
+              ? `${cur} ${tag}`
+              : tag;
+          text.focus();
+        });
+      });
 
       async function submit() {
         const value = text.value.trim();
@@ -75,7 +131,14 @@
         const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
         const title = new Intl.DateTimeFormat("fr", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
         const lines = value.split("\n");
-        const line = [`- ${pad(now.getHours())}:${pad(now.getMinutes())} ${lines[0]}`, ...lines.slice(1).map((l) => `  ${l}`)].join("\n");
+        const hasReminder = /@(?:rappel|remind|reminder)\([^)\n]+\)/i.test(lines[0]);
+        const isAlreadyTask = /^[-*]\s+\[[ xX]\]/.test(lines[0]);
+        const firstLine = isAlreadyTask
+          ? lines[0]
+          : hasReminder
+            ? `- [ ] ${lines[0]}`
+            : `- ${pad(now.getHours())}:${pad(now.getMinutes())} ${lines[0]}`;
+        const line = [firstLine, ...lines.slice(1).map((l) => `  ${l}`)].join("\n");
         try {
           await invoke("capture_to_daily", { date, title, line });
           text.value = "";

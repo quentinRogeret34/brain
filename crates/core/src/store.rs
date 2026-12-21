@@ -1,3 +1,8 @@
+use crate::reminders::{
+    DailyRitualConfig, Reminder, SyncReminder, check_task_line_in_body, extract_open_tasks,
+    format_canonical_tag, next_occurrence, normalize_recurrence, parse_inline_reminders,
+    replace_tag_in_body,
+};
 use anyhow::{Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -144,9 +149,29 @@ CREATE TABLE note_revisions (
     created_at INTEGER NOT NULL
 );
 CREATE INDEX note_revisions_item ON note_revisions(item_id, created_at);
+", "
+CREATE TABLE reminders (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    line_index INTEGER,
+    line_text TEXT NOT NULL,
+    raw_tag TEXT,
+    remind_at INTEGER NOT NULL,
+    recurrence TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    snoozed_until INTEGER,
+    fired_at INTEGER,
+    completed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX reminders_due ON reminders(status, remind_at);
+CREATE INDEX reminders_item ON reminders(item_id);
 "];
 
 pub const STATUSES: &[&str] = &["active", "on_hold", "done", "dropped"];
+const DAILY_RITUAL_SETTING: &str = "daily_ritual_config";
 
 const STOPWORDS: &[&str] = &[
     "avec", "dans", "pour", "sans", "sont", "cette", "cela", "elle", "elles", "nous", "vous", "leur", "leurs",
@@ -157,6 +182,7 @@ const STOPWORDS: &[&str] = &[
 
 // The migration that creates wiki_links; existing bodies must be parsed in Rust once it runs.
 const WIKI_LINKS_MIGRATION: u32 = 2;
+const REMINDERS_MIGRATION: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Item {
@@ -230,6 +256,8 @@ pub struct SyncSnapshot {
     pub edges: Vec<SyncEdge>,
     pub board_nodes: Vec<BoardNode>,
     pub drawings: Vec<Drawing>,
+    #[serde(default)]
+    pub reminders: Vec<SyncReminder>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -520,6 +548,11 @@ impl Store {
                 store.index_wiki_links(&item.id, &item.body)?;
             }
         }
+        if applied < REMINDERS_MIGRATION {
+            for item in store.all_items()? {
+                store.sync_inline_reminders(&item.id, &item.body)?;
+            }
+        }
         Ok(store)
     }
 
@@ -672,6 +705,7 @@ impl Store {
             ],
         )?;
         self.index_wiki_links(&item.id, &item.body)?;
+        self.sync_inline_reminders(&item.id, &item.body)?;
         Ok(item)
     }
 
@@ -701,6 +735,7 @@ impl Store {
             params![id, item.title, item.body, item.updated_at],
         )?;
         self.index_wiki_links(id, body)?;
+        self.sync_inline_reminders(id, body)?;
         Ok(item)
     }
 
@@ -1557,6 +1592,27 @@ impl Store {
             })?
             .collect::<Result<_, _>>()?;
 
+        let mut reminder_stmt = self.conn.prepare(
+            "SELECT id, item_id, remind_at, recurrence, status, snoozed_until, fired_at, completed_at, created_at, updated_at
+             FROM reminders WHERE source = 'note'",
+        )?;
+        let reminders = reminder_stmt
+            .query_map([], |row| {
+                Ok(SyncReminder {
+                    id: row.get(0)?,
+                    item_id: row.get(1)?,
+                    remind_at: row.get(2)?,
+                    recurrence: row.get(3)?,
+                    status: row.get(4)?,
+                    snoozed_until: row.get(5)?,
+                    fired_at: row.get(6)?,
+                    completed_at: row.get(7)?,
+                    created_at: row.get(8)?,
+                    updated_at: row.get(9)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+
         Ok(SyncSnapshot {
             version: 1,
             device_id: device_id.into(),
@@ -1566,6 +1622,7 @@ impl Store {
             edges,
             board_nodes,
             drawings,
+            reminders,
         })
     }
 
@@ -1795,8 +1852,533 @@ impl Store {
             }
         }
 
+        // 6. Note-level reminders: upsert by LWW on updated_at (if item exists).
+        for rem in &remote.reminders {
+            let item_title: Option<String> = tx
+                .query_row("SELECT title FROM items WHERE id = ?1", [&rem.item_id], |r| r.get(0))
+                .optional()?;
+            let Some(item_title) = item_title else {
+                continue;
+            };
+            let local_updated: Option<i64> = tx
+                .query_row(
+                    "SELECT updated_at FROM reminders WHERE id = ?1",
+                    [&rem.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            match local_updated {
+                None => {
+                    tx.execute(
+                        "INSERT INTO reminders (
+                            id, item_id, source, line_index, line_text, raw_tag, remind_at,
+                            recurrence, status, snoozed_until, fired_at, completed_at, created_at, updated_at
+                         ) VALUES (?1, ?2, 'note', NULL, ?3, NULL, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                        params![
+                            rem.id,
+                            rem.item_id,
+                            item_title,
+                            rem.remind_at,
+                            rem.recurrence,
+                            rem.status,
+                            rem.snoozed_until,
+                            rem.fired_at,
+                            rem.completed_at,
+                            rem.created_at,
+                            rem.updated_at,
+                        ],
+                    )?;
+                }
+                Some(local_ts) if rem.updated_at > local_ts => {
+                    tx.execute(
+                        "UPDATE reminders
+                         SET line_text = ?2, remind_at = ?3, recurrence = ?4, status = ?5,
+                             snoozed_until = ?6, fired_at = ?7, completed_at = ?8, updated_at = ?9
+                         WHERE id = ?1",
+                        params![
+                            rem.id,
+                            item_title,
+                            rem.remind_at,
+                            rem.recurrence,
+                            rem.status,
+                            rem.snoozed_until,
+                            rem.fired_at,
+                            rem.completed_at,
+                            rem.updated_at,
+                        ],
+                    )?;
+                }
+                Some(_) => {}
+            }
+        }
+
         tx.commit()?;
+        for item in &remote.items {
+            if let Ok(Some(current)) = self.get_item(&item.id) {
+                let _ = self.sync_inline_reminders(&current.id, &current.body);
+            }
+        }
         Ok(report)
+    }
+
+    /* Reminders & Daily Planning Ritual */
+
+    fn row_to_reminder(row: &Row) -> rusqlite::Result<Reminder> {
+        Ok(Reminder {
+            id: row.get(0)?,
+            item_id: row.get(1)?,
+            item_title: row.get(2)?,
+            source: row.get(3)?,
+            line_index: row.get(4)?,
+            line_text: row.get(5)?,
+            raw_tag: row.get(6)?,
+            remind_at: row.get(7)?,
+            recurrence: row.get(8)?,
+            status: row.get(9)?,
+            snoozed_until: row.get(10)?,
+            fired_at: row.get(11)?,
+            completed_at: row.get(12)?,
+            created_at: row.get(13)?,
+            updated_at: row.get(14)?,
+        })
+    }
+
+    /// Re-indexes `@rappel(...)` / `@remind(...)` inline tags for `item_id` while preserving
+    /// `fired_at`, `snoozed_until`, and `status` for untouched tags.
+    pub fn sync_inline_reminders(&self, item_id: &str, body: &str) -> Result<()> {
+        let parsed = parse_inline_reminders(body);
+        let now = now_ms();
+
+        let mut stmt = self.conn.prepare(
+            "SELECT r.id, r.item_id, COALESCE(i.title, ''), r.source, r.line_index, r.line_text,
+                    r.raw_tag, r.remind_at, r.recurrence, r.status, r.snoozed_until, r.fired_at,
+                    r.completed_at, r.created_at, r.updated_at
+             FROM reminders r
+             JOIN items i ON i.id = r.item_id
+             WHERE r.item_id = ?1 AND r.source = 'inline'",
+        )?;
+        let mut existing: Vec<Reminder> = stmt
+            .query_map([item_id], Self::row_to_reminder)?
+            .collect::<Result<_, _>>()?;
+        drop(stmt);
+
+        let mut kept_ids: Vec<String> = Vec::new();
+
+        for tag in parsed {
+            let line_text = if tag.line_text.is_empty() {
+                "Rappel".to_string()
+            } else {
+                tag.line_text.clone()
+            };
+
+            // Match existing row by raw_tag + line_text first, then raw_tag + line_index, then raw_tag alone.
+            let matched_idx = existing
+                .iter()
+                .position(|e| {
+                    e.raw_tag.as_deref() == Some(tag.raw_tag.as_str())
+                        && e.line_text == line_text
+                })
+                .or_else(|| {
+                    existing.iter().position(|e| {
+                        e.raw_tag.as_deref() == Some(tag.raw_tag.as_str())
+                            && e.line_index == Some(tag.line_index as i64)
+                    })
+                })
+                .or_else(|| {
+                    existing
+                        .iter()
+                        .position(|e| e.raw_tag.as_deref() == Some(tag.raw_tag.as_str()))
+                });
+
+            if let Some(idx) = matched_idx {
+                let old = existing.remove(idx);
+                kept_ids.push(old.id.clone());
+
+                let (next_status, next_completed, next_fired) = if tag.is_task && tag.is_done {
+                    (
+                        "done".to_string(),
+                        old.completed_at.or(Some(now)),
+                        old.fired_at,
+                    )
+                } else if (tag.is_task && !tag.is_done && old.status == "done")
+                    || old.remind_at != tag.remind_at
+                    || old.recurrence != tag.recurrence
+                {
+                    ("pending".to_string(), None, None)
+                } else {
+                    (old.status.clone(), old.completed_at, old.fired_at)
+                };
+
+                self.conn.execute(
+                    "UPDATE reminders
+                     SET line_index = ?2, line_text = ?3, raw_tag = ?4, remind_at = ?5,
+                         recurrence = ?6, status = ?7, fired_at = ?8, completed_at = ?9, updated_at = ?10
+                     WHERE id = ?1",
+                    params![
+                        old.id,
+                        tag.line_index as i64,
+                        line_text,
+                        tag.raw_tag,
+                        tag.remind_at,
+                        tag.recurrence,
+                        next_status,
+                        next_fired,
+                        next_completed,
+                        now,
+                    ],
+                )?;
+            } else {
+                let id = uuid::Uuid::new_v4().to_string();
+                let (status, completed_at) = if tag.is_task && tag.is_done {
+                    ("done", Some(now))
+                } else {
+                    ("pending", None)
+                };
+                self.conn.execute(
+                    "INSERT INTO reminders (
+                        id, item_id, source, line_index, line_text, raw_tag, remind_at,
+                        recurrence, status, snoozed_until, fired_at, completed_at, created_at, updated_at
+                     ) VALUES (?1, ?2, 'inline', ?3, ?4, ?5, ?6, ?7, ?8, NULL, NULL, ?9, ?10, ?10)",
+                    params![
+                        id,
+                        item_id,
+                        tag.line_index as i64,
+                        line_text,
+                        tag.raw_tag,
+                        tag.remind_at,
+                        tag.recurrence,
+                        status,
+                        completed_at,
+                        now,
+                    ],
+                )?;
+                kept_ids.push(id);
+            }
+        }
+
+        // Remove stale inline reminders that were deleted from the note body.
+        for orphan in existing {
+            if !kept_ids.contains(&orphan.id) {
+                self.conn
+                    .execute("DELETE FROM reminders WHERE id = ?1", [&orphan.id])?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn get_reminder(&self, id: &str) -> Result<Option<Reminder>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT r.id, r.item_id, COALESCE(i.title, ''), r.source, r.line_index, r.line_text,
+                        r.raw_tag, r.remind_at, r.recurrence, r.status, r.snoozed_until, r.fired_at,
+                        r.completed_at, r.created_at, r.updated_at
+                 FROM reminders r
+                 JOIN items i ON i.id = r.item_id
+                 WHERE r.id = ?1",
+                [id],
+                Self::row_to_reminder,
+            )
+            .optional()?)
+    }
+
+    pub fn list_reminders(&self, include_done: bool) -> Result<Vec<Reminder>> {
+        let sql = if include_done {
+            "SELECT r.id, r.item_id, COALESCE(i.title, ''), r.source, r.line_index, r.line_text,
+                    r.raw_tag, r.remind_at, r.recurrence, r.status, r.snoozed_until, r.fired_at,
+                    r.completed_at, r.created_at, r.updated_at
+             FROM reminders r
+             JOIN items i ON i.id = r.item_id
+             WHERE i.deleted_at IS NULL
+             ORDER BY r.remind_at ASC"
+        } else {
+            "SELECT r.id, r.item_id, COALESCE(i.title, ''), r.source, r.line_index, r.line_text,
+                    r.raw_tag, r.remind_at, r.recurrence, r.status, r.snoozed_until, r.fired_at,
+                    r.completed_at, r.created_at, r.updated_at
+             FROM reminders r
+             JOIN items i ON i.id = r.item_id
+             WHERE i.deleted_at IS NULL AND r.status IN ('pending', 'fired')
+             ORDER BY r.remind_at ASC"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt
+            .query_map([], Self::row_to_reminder)?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn reminders_for_item(&self, item_id: &str) -> Result<Vec<Reminder>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.id, r.item_id, COALESCE(i.title, ''), r.source, r.line_index, r.line_text,
+                    r.raw_tag, r.remind_at, r.recurrence, r.status, r.snoozed_until, r.fired_at,
+                    r.completed_at, r.created_at, r.updated_at
+             FROM reminders r
+             JOIN items i ON i.id = r.item_id
+             WHERE r.item_id = ?1 AND r.status IN ('pending', 'fired')
+             ORDER BY r.remind_at ASC",
+        )?;
+        let rows = stmt
+            .query_map([item_id], Self::row_to_reminder)?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn due_reminders_to_fire(&self, now: i64) -> Result<Vec<Reminder>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT r.id, r.item_id, COALESCE(i.title, ''), r.source, r.line_index, r.line_text,
+                    r.raw_tag, r.remind_at, r.recurrence, r.status, r.snoozed_until, r.fired_at,
+                    r.completed_at, r.created_at, r.updated_at
+             FROM reminders r
+             JOIN items i ON i.id = r.item_id
+             WHERE i.deleted_at IS NULL
+               AND r.status = 'pending'
+               AND r.fired_at IS NULL
+               AND r.remind_at <= ?1
+             ORDER BY r.remind_at ASC",
+        )?;
+        let rows = stmt
+            .query_map([now], Self::row_to_reminder)?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn mark_reminder_fired(&self, id: &str) -> Result<()> {
+        let now = now_ms();
+        self.conn.execute(
+            "UPDATE reminders SET status = 'fired', fired_at = ?2, updated_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        Ok(())
+    }
+
+    /// Sets or updates a note-level reminder (`source = 'note'`) on `item_id`.
+    pub fn set_note_reminder(
+        &self,
+        item_id: &str,
+        remind_at: i64,
+        recurrence: Option<&str>,
+    ) -> Result<Reminder> {
+        let Some(item) = self.get_item(item_id)? else {
+            bail!("note introuvable : {item_id}");
+        };
+        let rec = recurrence.and_then(normalize_recurrence);
+        let now = now_ms();
+        let line_text = if item.title.trim().is_empty() {
+            "Sans titre".to_string()
+        } else {
+            item.title.clone()
+        };
+
+        let existing_id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM reminders WHERE item_id = ?1 AND source = 'note' LIMIT 1",
+                [item_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        let id = if let Some(id) = existing_id {
+            self.conn.execute(
+                "UPDATE reminders
+                 SET line_text = ?2, remind_at = ?3, recurrence = ?4, status = 'pending',
+                     snoozed_until = NULL, fired_at = NULL, completed_at = NULL, updated_at = ?5
+                 WHERE id = ?1",
+                params![id, line_text, remind_at, rec, now],
+            )?;
+            id
+        } else {
+            let id = uuid::Uuid::new_v4().to_string();
+            self.conn.execute(
+                "INSERT INTO reminders (
+                    id, item_id, source, line_index, line_text, raw_tag, remind_at,
+                    recurrence, status, snoozed_until, fired_at, completed_at, created_at, updated_at
+                 ) VALUES (?1, ?2, 'note', NULL, ?3, NULL, ?4, ?5, 'pending', NULL, NULL, NULL, ?6, ?6)",
+                params![id, item_id, line_text, remind_at, rec, now],
+            )?;
+            id
+        };
+
+        self.get_reminder(&id)?
+            .ok_or_else(|| anyhow::anyhow!("rappel introuvable"))
+    }
+
+    pub fn clear_note_reminder(&self, item_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM reminders WHERE item_id = ?1 AND source = 'note'",
+            [item_id],
+        )?;
+        Ok(())
+    }
+
+    /// Completes a reminder.
+    /// - If recurring: advances `remind_at` to the next occurrence (and updates the inline tag in the note).
+    /// - If one-shot: marks `done` and checks `- [ ]` to `- [x]` if it's an inline task.
+    pub fn complete_reminder(&self, id: &str) -> Result<Option<Reminder>> {
+        let Some(rem) = self.get_reminder(id)? else {
+            return Ok(None);
+        };
+        let now = now_ms();
+
+        if let Some(rec) = rem.recurrence.as_deref()
+            && let Some(next_at) = next_occurrence(rem.remind_at, rec, now)
+        {
+            if rem.source == "inline"
+                && let Some(old_tag) = rem.raw_tag.as_deref()
+                && let Some(item) = self.get_item(&rem.item_id)?
+            {
+                let new_tag = format_canonical_tag(next_at, Some(rec));
+                let idx = rem.line_index.unwrap_or(0).max(0) as usize;
+                if let Some(new_body) = replace_tag_in_body(&item.body, idx, old_tag, &new_tag) {
+                    self.update_item(&item.id, &item.title, &new_body)?;
+                    return Ok(self
+                        .reminders_for_item(&item.id)?
+                        .into_iter()
+                        .find(|r| r.raw_tag.as_deref() == Some(new_tag.as_str())));
+                }
+            }
+            self.conn.execute(
+                "UPDATE reminders
+                 SET remind_at = ?2, status = 'pending', snoozed_until = NULL,
+                     fired_at = NULL, completed_at = NULL, updated_at = ?3
+                 WHERE id = ?1",
+                params![id, next_at, now],
+            )?;
+            return self.get_reminder(id);
+        }
+
+        // One-shot: mark done & check inline checkbox if present.
+        self.conn.execute(
+            "UPDATE reminders SET status = 'done', completed_at = ?2, updated_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        if rem.source == "inline"
+            && let Some(idx) = rem.line_index
+            && let Some(item) = self.get_item(&rem.item_id)?
+            && let Some(new_body) = check_task_line_in_body(&item.body, idx.max(0) as usize)
+        {
+            self.update_item(&item.id, &item.title, &new_body)?;
+        }
+        self.get_reminder(id)
+    }
+
+    /// Snoozes a reminder to `new_remind_at` (epoch ms), updating the inline tag when applicable.
+    pub fn snooze_reminder(&self, id: &str, new_remind_at: i64) -> Result<Reminder> {
+        let Some(rem) = self.get_reminder(id)? else {
+            bail!("rappel introuvable : {id}");
+        };
+        let now = now_ms();
+
+        if rem.source == "inline"
+            && let Some(old_tag) = rem.raw_tag.as_deref()
+            && let Some(item) = self.get_item(&rem.item_id)?
+        {
+            let new_tag = format_canonical_tag(new_remind_at, rem.recurrence.as_deref());
+            let idx = rem.line_index.unwrap_or(0).max(0) as usize;
+            if let Some(new_body) = replace_tag_in_body(&item.body, idx, old_tag, &new_tag) {
+                self.update_item(&item.id, &item.title, &new_body)?;
+                if let Some(updated) = self
+                    .reminders_for_item(&item.id)?
+                    .into_iter()
+                    .find(|r| r.raw_tag.as_deref() == Some(new_tag.as_str()))
+                {
+                    self.conn.execute(
+                        "UPDATE reminders SET snoozed_until = ?2, updated_at = ?3 WHERE id = ?1",
+                        params![updated.id, new_remind_at, now],
+                    )?;
+                    return Ok(self.get_reminder(&updated.id)?.unwrap_or(updated));
+                }
+            }
+        }
+
+        self.conn.execute(
+            "UPDATE reminders
+             SET remind_at = ?2, snoozed_until = ?2, status = 'pending',
+                 fired_at = NULL, updated_at = ?3
+             WHERE id = ?1",
+            params![id, new_remind_at, now],
+        )?;
+        self.get_reminder(id)?
+            .ok_or_else(|| anyhow::anyhow!("rappel introuvable"))
+    }
+
+    pub fn dismiss_reminder(&self, id: &str) -> Result<Option<Reminder>> {
+        let Some(rem) = self.get_reminder(id)? else {
+            return Ok(None);
+        };
+        if rem.recurrence.is_some() {
+            return self.complete_reminder(id);
+        }
+        let now = now_ms();
+        self.conn.execute(
+            "UPDATE reminders SET status = 'dismissed', updated_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        self.get_reminder(id)
+    }
+
+    pub fn delete_reminder(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM reminders WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn daily_ritual_config(&self) -> Result<DailyRitualConfig> {
+        let raw = self.setting(DAILY_RITUAL_SETTING)?;
+        Ok(raw
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn set_daily_ritual_config(&self, cfg: &DailyRitualConfig) -> Result<()> {
+        let raw = serde_json::to_string(cfg)?;
+        self.set_setting(DAILY_RITUAL_SETTING, &raw)
+    }
+
+    /// Returns unchecked `- [ ] ...` tasks from the daily note for `date` (YYYY-MM-DD).
+    pub fn open_tasks_for_daily(&self, date: &str) -> Result<Vec<String>> {
+        let existing: Option<Item> = self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT {ITEM_COLUMNS} FROM items WHERE daily_date = ?1 AND deleted_at IS NULL"
+                ),
+                [date],
+                row_to_item,
+            )
+            .optional()?;
+        Ok(existing
+            .map(|item| extract_open_tasks(&item.body))
+            .unwrap_or_default())
+    }
+
+    /// Opens/creates the daily note for `to_date` and appends unchecked tasks from `from_date`
+    /// that aren't already present in `to_date`. Returns `(tomorrow_note, carried_count)`.
+    pub fn carry_over_tasks_to_daily(
+        &self,
+        from_date: &str,
+        to_date: &str,
+        to_title: &str,
+    ) -> Result<(Item, usize)> {
+        let tasks = self.open_tasks_for_daily(from_date)?;
+        let target = self.open_daily(to_date, to_title)?;
+        let to_add: Vec<String> = tasks
+            .into_iter()
+            .filter(|t| !target.body.contains(t.as_str()))
+            .collect();
+        if to_add.is_empty() {
+            return Ok((target, 0));
+        }
+        let count = to_add.len();
+        let block = to_add.join("\n");
+        let current = target.body.trim_end();
+        let body = if current.is_empty() {
+            format!("## À faire\n{block}")
+        } else {
+            format!("{current}\n\n{block}")
+        };
+        let updated = self.update_item(&target.id, &target.title, &body)?;
+        Ok((updated, count))
     }
 }
 
@@ -2042,6 +2624,7 @@ mod tests {
                      ALTER TABLE embeddings DROP COLUMN source_updated_at;
                      DROP TABLE dismissed_suggestions; DROP TABLE board_nodes; DROP TABLE drawings;
                      DROP TABLE chat_messages; DROP TABLE chat_threads; DROP TABLE note_revisions;
+                     DROP TABLE reminders;
                      PRAGMA user_version = 1;",
                 )
                 .unwrap();
@@ -2544,5 +3127,96 @@ mod tests {
         assert_eq!(device_b.get_item(&n2.id).unwrap().unwrap().title, "Roadmap A");
         assert_eq!(device_b.backlinks(&n1.id).unwrap()[0].id, n2.id);
         assert_eq!(device_b.get_drawing(&drawing.id).unwrap().unwrap().title, "Diagramme v2");
+    }
+
+    #[test]
+    fn inline_reminders_sync_complete_snooze_and_recur() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store
+            .create_note(
+                "Planification",
+                "- [ ] Déployer v2 @rappel(2020-01-02 09:00)\n- [ ] Préparer demain @rappel(2020-01-02 18:30 | daily)",
+                None,
+            )
+            .unwrap();
+
+        let rems = store.list_reminders(false).unwrap();
+        assert_eq!(rems.len(), 2);
+        assert_eq!(rems[0].line_text, "Déployer v2");
+        assert_eq!(rems[0].source, "inline");
+        assert_eq!(rems[1].recurrence.as_deref(), Some("daily"));
+
+        // Due reminders to fire
+        let due = store.due_reminders_to_fire(now_ms()).unwrap();
+        assert_eq!(due.len(), 2);
+        store.mark_reminder_fired(&due[0].id).unwrap();
+        assert_eq!(store.due_reminders_to_fire(now_ms()).unwrap().len(), 1);
+
+        // Editing unrelated text preserves fired_at on untouched reminder
+        store
+            .update_item(
+                &note.id,
+                "Planification",
+                "Intro\n- [ ] Déployer v2 @rappel(2020-01-02 09:00)\n- [ ] Préparer demain @rappel(2020-01-02 18:30 | daily)",
+            )
+            .unwrap();
+        let still_fired = store.get_reminder(&due[0].id).unwrap().unwrap();
+        assert_eq!(still_fired.status, "fired");
+        assert_eq!(still_fired.line_index, Some(1));
+
+        // Completing one-shot checks the markdown task automatically
+        store.complete_reminder(&due[0].id).unwrap();
+        let updated = store.get_item(&note.id).unwrap().unwrap();
+        assert!(updated.body.contains("- [x] Déployer v2"));
+
+        // Completing recurring advances date in body and keeps it pending
+        let rec_rem = store.list_reminders(false).unwrap().remove(0);
+        let advanced = store.complete_reminder(&rec_rem.id).unwrap().unwrap();
+        assert!(advanced.remind_at > now_ms());
+        assert_eq!(advanced.status, "pending");
+
+        // Snoozing updates both DB and body tag
+        let target_ms = now_ms() + 3_600_000;
+        let snoozed = store.snooze_reminder(&advanced.id, target_ms).unwrap();
+        assert!(snoozed.snoozed_until.is_some());
+        let body_after_snooze = store.get_item(&note.id).unwrap().unwrap().body;
+        assert!(body_after_snooze.contains("| daily)"));
+    }
+
+    #[test]
+    fn note_reminder_and_daily_carry_over() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store.create_note("Specs", "Contenu", None).unwrap();
+        let future = now_ms() + 7_200_000;
+        let rem = store.set_note_reminder(&note.id, future, Some("weekly")).unwrap();
+        assert_eq!(rem.source, "note");
+        assert_eq!(rem.recurrence.as_deref(), Some("weekly"));
+
+        // Sync snapshot preserves note-level reminders
+        let snap = store.export_snapshot("dev-a").unwrap();
+        assert_eq!(snap.reminders.len(), 1);
+        let store_b = Store::open_in_memory().unwrap();
+        store_b.merge_snapshot(&snap).unwrap();
+        let b_rems = store_b.list_reminders(false).unwrap();
+        assert_eq!(b_rems.len(), 1);
+        assert_eq!(b_rems[0].source, "note");
+
+        // Daily carry over copies only unchecked tasks once
+        store
+            .append_to_daily("2026-12-21", "lundi 21 décembre 2026", "- [ ] Tâche A\n- [x] Tâche faite\n- [ ] Tâche B")
+            .unwrap();
+        let (tomorrow, count) = store
+            .carry_over_tasks_to_daily("2026-12-21", "2026-12-22", "mardi 22 décembre 2026")
+            .unwrap();
+        assert_eq!(count, 2);
+        assert!(tomorrow.body.contains("- [ ] Tâche A"));
+        assert!(tomorrow.body.contains("- [ ] Tâche B"));
+        assert!(!tomorrow.body.contains("Tâche faite"));
+
+        // Idempotent second call
+        let (_, count2) = store
+            .carry_over_tasks_to_daily("2026-12-21", "2026-12-22", "mardi 22 décembre 2026")
+            .unwrap();
+        assert_eq!(count2, 0);
     }
 }

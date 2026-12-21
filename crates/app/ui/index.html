@@ -127,10 +127,14 @@
                 </button>
               </div>
             </header>
+            <section id="reminder-strip" class="review-strip reminder-strip" hidden></section>
             <section id="review-strip" class="review-strip" hidden></section>
             <ul id="feed" class="feed"></ul>
             <div id="kanban" class="kanban" hidden></div>
-            <div id="tasks" class="tasks" hidden></div>
+            <div id="tasks" class="tasks" hidden>
+              <section id="tasks-reminders" class="tasks-scheduled" hidden></section>
+              <div id="tasks-groups"></div>
+            </div>
             <div id="feed-empty" class="empty-state" hidden>
               <h2 id="empty-title"></h2>
               <p id="empty-text"></p>
@@ -236,6 +240,13 @@
               <span id="saved-state" class="meta"></span>
               <span id="word-count" class="meta tabular"></span>
               <span class="tool-sep" aria-hidden="true"></span>
+              <button class="btn btn-secondary btn-sm" id="prepare-tomorrow-btn" hidden title="Ouvrir la note de demain et reporter les tâches non terminées">
+                <svg class="icon" aria-hidden="true"><use href="#i-sunrise" /></svg>
+                Préparer demain
+              </button>
+              <button class="icon-btn" id="remind-note" aria-label="Rappel" title="Programmer un rappel sur cette note">
+                <svg class="icon" aria-hidden="true"><use href="#i-bell" /></svg>
+              </button>
               <button class="icon-btn" id="pin-note" aria-label="Épingler" title="Épingler">
                 <svg class="icon" aria-hidden="true"><use href="#i-pin" /></svg>
               </button>
@@ -268,6 +279,7 @@
           <button id="ai-heads" class="ai-heads" hidden></button>
           <div class="note-scroll">
             <article class="note-doc">
+              <div id="daily-ritual-banner" class="daily-carry-banner" hidden></div>
               <textarea id="title" class="note-title" rows="1" placeholder="Sans titre" aria-label="Titre"></textarea>
               <div id="body" class="note-body" aria-label="Contenu"></div>
               <section id="note-links" class="note-links" hidden>
@@ -321,6 +333,8 @@
     </div>
 
     <div id="board-menu" class="menu" role="menu" hidden></div>
+
+    <div id="reminder-popover" class="reminder-popover" role="dialog" aria-label="Programmer un rappel" hidden></div>
 
     <div id="link-preview" class="link-preview" hidden></div>
 
@@ -420,82 +434,238 @@
       <ul id="palette-list" class="palette-list" role="listbox"></ul>
     </dialog>
 
-    <dialog id="settings" class="dialog">
-      <form method="dialog">
-        <h2 class="dialog-title">Réglages</h2>
-        <label class="field">
-          <span class="field-label">Clé API OpenRouter</span>
-          <input id="api-key" class="input" type="password" autocomplete="off" />
-          <span class="field-hint">Stockée dans le trousseau macOS. Laisse vide pour garder la clé actuelle.</span>
-        </label>
-        <div class="field">
-          <span class="field-label">Thème</span>
-          <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Thème"></div>
-        </div>
-        <label class="field">
-          <span class="field-label">Modèle d'embedding</span>
-          <input id="model" class="input" type="text" autocomplete="off" />
-          <span class="field-hint">Changer de modèle relance l'indexation de toutes les notes.</span>
-        </label>
-        <label class="field">
-          <span class="field-label">Moteur Chat & Agents</span>
-          <span class="select">
-            <select id="chat-backend">
-              <option value="auto">Automatique (CLI local prioritaire)</option>
-              <option value="claude">Claude Code (local, sans clé)</option>
-              <option value="agy">Antigravity / agy (local, sans clé)</option>
-              <option value="gemini">Gemini CLI (local, sans clé)</option>
-              <option value="codex">Codex CLI (local, sans clé)</option>
-              <option value="api">API HTTP (OpenRouter / Ollama)</option>
-            </select>
-            <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
-          </span>
-          <span class="field-hint" id="chat-backend-hint">Utilise ton abonnement Claude Code / CLI local sans clé API.</span>
-        </label>
-        <label class="field">
-          <span class="field-label">Modèle CLI (optionnel)</span>
-          <input id="chat-cli-model" class="input" type="text" autocomplete="off" placeholder="Défaut du CLI (ex. sonnet, haiku, opus)" />
-          <span class="field-hint">Laisse vide pour utiliser le modèle par défaut du CLI choisi.</span>
-        </label>
-        <label class="field">
-          <span class="field-label">Modèle API Chat (si moteur API)</span>
-          <input id="chat-model" class="input" type="text" autocomplete="off" placeholder="anthropic/claude-sonnet-4" />
-          <span class="field-hint">Modèle OpenRouter ou local (ex. anthropic/claude-sonnet-4, google/gemini-2.5-flash, llama3.2).</span>
-        </label>
-        <label class="field">
-          <span class="field-label">URL API Chat (optionnel)</span>
-          <input id="chat-base-url" class="input" type="text" autocomplete="off" placeholder="https://openrouter.ai/api/v1" />
-          <span class="field-hint">Par défaut OpenRouter. Utilise http://localhost:11434/v1 pour Ollama en local.</span>
-        </label>
-        <div class="field">
-          <span class="field-label">Synchronisation multi-devices</span>
-          <div id="sync-settings"></div>
-        </div>
-        <div class="field">
-          <span class="field-label">Serveur MCP de Brain</span>
-          <span class="field-hint" id="mcp-server-hint">Donne accès à tes notes à Claude Code, Claude Desktop ou un autre agent.</span>
-          <div class="mcp-snippet">
-            <code id="mcp-command"></code>
-            <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-command">Copier</button>
+    <dialog id="settings" class="dialog settings-dialog" aria-label="Réglages">
+      <form method="dialog" class="settings-form">
+        <div class="settings-shell">
+          <aside class="settings-nav" aria-label="Catégories de réglages">
+            <h2 class="dialog-title settings-nav-title">Réglages</h2>
+            <nav class="settings-nav-list" role="tablist" aria-orientation="vertical">
+              <button type="button" class="nav-item settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="general">
+                <svg class="icon" aria-hidden="true"><use href="#i-palette" /></svg>
+                <span class="nav-label">Apparence</span>
+              </button>
+              <button type="button" class="nav-item settings-tab" role="tab" aria-selected="false" data-settings-tab="reminders">
+                <svg class="icon" aria-hidden="true"><use href="#i-bell" /></svg>
+                <span class="nav-label">Rappels</span>
+              </button>
+              <button type="button" class="nav-item settings-tab" role="tab" aria-selected="false" data-settings-tab="ai">
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles" /></svg>
+                <span class="nav-label">IA & Modèles</span>
+              </button>
+              <button type="button" class="nav-item settings-tab" role="tab" aria-selected="false" data-settings-tab="sync">
+                <svg class="icon" aria-hidden="true"><use href="#i-cloud" /></svg>
+                <span class="nav-label">Synchronisation</span>
+              </button>
+              <button type="button" class="nav-item settings-tab" role="tab" aria-selected="false" data-settings-tab="integrations">
+                <svg class="icon" aria-hidden="true"><use href="#i-plug" /></svg>
+                <span class="nav-label">Intégrations</span>
+              </button>
+              <button type="button" class="nav-item settings-tab" role="tab" aria-selected="false" data-settings-tab="app">
+                <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>
+                <span class="nav-label">Application</span>
+              </button>
+            </nav>
+          </aside>
+
+          <div class="settings-main">
+            <header class="settings-head">
+              <div class="settings-head-text">
+                <h3 id="settings-section-title" class="settings-section-title">Apparence</h3>
+                <p id="settings-section-sub" class="settings-section-sub">Thème visuel et raccourcis de l'espace de travail.</p>
+              </div>
+              <button type="button" class="icon-btn" id="settings-close" aria-label="Fermer" title="Fermer (Échap)">
+                <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+              </button>
+            </header>
+
+            <div class="settings-body">
+              <!-- Section: Apparence -->
+              <section class="settings-panel" data-settings-panel="general" role="tabpanel">
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Thème</h4>
+                    <span class="field-hint">S'applique immédiatement à toute l'interface.</span>
+                  </div>
+                  <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Thème"></div>
+                </div>
+
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Raccourcis essentiels</h4>
+                  </div>
+                  <ul class="shortcuts-list">
+                    <li class="shortcut-row"><span>Capture rapide globale</span><kbd class="kbd">⌘ ⇧ Espace</kbd></li>
+                    <li class="shortcut-row"><span>Note du jour</span><kbd class="kbd">⌘ D</kbd></li>
+                    <li class="shortcut-row"><span>Recherche et commandes</span><kbd class="kbd">⌘ K</kbd></li>
+                    <li class="shortcut-row"><span>Chat & Agents IA</span><kbd class="kbd">⌘ J</kbd></li>
+                    <li class="shortcut-row"><span>Mode focus</span><kbd class="kbd">⌘ ⇧ F</kbd></li>
+                    <li class="shortcut-row"><span>Panneau latéral</span><kbd class="kbd">⌘ ⇧ I</kbd></li>
+                  </ul>
+                </div>
+              </section>
+
+              <!-- Section: Rappels -->
+              <section class="settings-panel" data-settings-panel="reminders" role="tabpanel" hidden>
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Rituel du soir</h4>
+                    <span class="field-hint">Reçois une notification macOS pour préparer la note et le todo du lendemain.</span>
+                  </div>
+                  <div id="ritual-settings"></div>
+                </div>
+
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Poser un rappel dans tes notes</h4>
+                    <span class="field-hint">Les tags inline se synchronisent automatiquement et s'affichent en badges cliquables.</span>
+                  </div>
+                  <ul class="shortcuts-list">
+                    <li class="shortcut-row"><span>Saisie naturelle</span><code class="settings-code">@rappel(demain 9h)</code></li>
+                    <li class="shortcut-row"><span>Rappel récurrent</span><code class="settings-code">@rappel(2026-12-22 18:30 | daily)</code></li>
+                    <li class="shortcut-row"><span>Sélecteur rapide dans l'éditeur</span><code class="settings-code">/rappel</code></li>
+                  </ul>
+                </div>
+              </section>
+
+              <!-- Section: IA & Modèles -->
+              <section class="settings-panel" data-settings-panel="ai" role="tabpanel" hidden>
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Chat & Agents</h4>
+                    <span class="field-hint">Utilise tes CLIs locaux sans clé API, ou une API compatible OpenAI.</span>
+                  </div>
+                  <label class="field">
+                    <span class="field-label">Moteur principal</span>
+                    <span class="select">
+                      <select id="chat-backend">
+                        <option value="auto">Automatique (CLI local prioritaire)</option>
+                        <option value="claude">Claude Code (local, sans clé)</option>
+                        <option value="agy">Antigravity / agy (local, sans clé)</option>
+                        <option value="gemini">Gemini CLI (local, sans clé)</option>
+                        <option value="codex">Codex CLI (local, sans clé)</option>
+                        <option value="api">API HTTP (OpenRouter / Ollama)</option>
+                      </select>
+                      <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                    </span>
+                    <div id="chat-cli-pills" class="cli-pills"></div>
+                    <span class="field-hint" id="chat-backend-hint">Détection des CLIs locaux…</span>
+                  </label>
+
+                  <div id="settings-cli-group">
+                    <label class="field">
+                      <span class="field-label">Modèle CLI (optionnel)</span>
+                      <input id="chat-cli-model" class="input" type="text" autocomplete="off" placeholder="Défaut du CLI (ex. sonnet, haiku, opus)" />
+                      <span class="field-hint">Laisse vide pour conserver le modèle par défaut du CLI sélectionné.</span>
+                    </label>
+                  </div>
+
+                  <div id="settings-api-group">
+                    <div class="settings-grid-2">
+                      <label class="field">
+                        <span class="field-label">Modèle API Chat</span>
+                        <input id="chat-model" class="input" type="text" autocomplete="off" placeholder="anthropic/claude-sonnet-4" />
+                      </label>
+                      <label class="field">
+                        <span class="field-label">URL API (optionnel)</span>
+                        <input id="chat-base-url" class="input" type="text" autocomplete="off" placeholder="https://openrouter.ai/api/v1" />
+                      </label>
+                    </div>
+                    <span class="field-hint">Par défaut OpenRouter. Pour Ollama en local : http://localhost:11434/v1.</span>
+                  </div>
+                </div>
+
+                <div class="settings-card">
+                  <div class="settings-card-head settings-card-head-row">
+                    <div>
+                      <h4 class="settings-card-title">Embeddings & OpenRouter</h4>
+                      <span class="field-hint">Alimente la recherche par le sens et les notes proches.</span>
+                    </div>
+                    <span id="api-key-status" class="chip chip-quiet">Non configurée</span>
+                  </div>
+                  <div class="settings-grid-2">
+                    <label class="field">
+                      <span class="field-label">Clé API OpenRouter</span>
+                      <input id="api-key" class="input" type="password" autocomplete="off" />
+                      <span class="field-hint">Stockée dans le trousseau macOS.</span>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Modèle d'embedding</span>
+                      <input id="model" class="input" type="text" autocomplete="off" />
+                      <span class="field-hint">Modifier relance l'indexation.</span>
+                    </label>
+                  </div>
+                </div>
+              </section>
+
+              <!-- Section: Synchronisation -->
+              <section class="settings-panel" data-settings-panel="sync" role="tabpanel" hidden>
+                <div id="sync-settings"></div>
+              </section>
+
+              <!-- Section: Intégrations & MCP -->
+              <section class="settings-panel" data-settings-panel="integrations" role="tabpanel" hidden>
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Serveur MCP de Brain</h4>
+                    <span class="field-hint" id="mcp-server-hint">Donne accès à tes notes et rappels à Claude Code, Claude Desktop ou un autre agent.</span>
+                  </div>
+                  <div class="field">
+                    <span class="field-label">Ligne de commande</span>
+                    <div class="mcp-snippet">
+                      <code id="mcp-command"></code>
+                      <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-command">Copier</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="field-label">Configuration JSON</span>
+                    <div class="mcp-snippet">
+                      <code id="mcp-json"></code>
+                      <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-json">Copier</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-card settings-card-inline">
+                  <div>
+                    <h4 class="settings-card-title">Connecteurs externes</h4>
+                    <p class="field-hint">GitHub, GitLab, Git local, Google Drive, Notion, Linear, Jira et serveurs MCP personnalisés.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="open-connectors">Gérer</button>
+                </div>
+              </section>
+
+              <!-- Section: Application -->
+              <section class="settings-panel" data-settings-panel="app" role="tabpanel" hidden>
+                <div class="settings-card settings-card-inline">
+                  <div>
+                    <h4 class="settings-card-title">Mises à jour</h4>
+                    <p class="field-hint" id="update-hint">Brain vérifie automatiquement les nouvelles versions au lancement.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="check-update">Vérifier</button>
+                </div>
+
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Local-first & confidentialité</h4>
+                  </div>
+                  <ul class="shortcuts-list">
+                    <li class="shortcut-row"><span>Stockage des notes</span><span class="meta">SQLite local uniquement</span></li>
+                    <li class="shortcut-row"><span>Clés et secrets</span><span class="meta">Trousseau macOS</span></li>
+                    <li class="shortcut-row"><span>Notes privées (cadenas)</span><span class="meta">Exclues de l'IA et MCP</span></li>
+                    <li class="shortcut-row"><span>Rappels en arrière-plan</span><span class="meta">Actifs dans la barre de menus</span></li>
+                  </ul>
+                </div>
+              </section>
+            </div>
+
+            <footer class="settings-foot">
+              <span class="settings-foot-hint">Raccourci : ⌘ ,</span>
+              <div class="dialog-actions">
+                <button value="cancel" class="btn btn-secondary">Annuler</button>
+                <button value="save" class="btn btn-primary">Enregistrer</button>
+              </div>
+            </footer>
           </div>
-          <div class="mcp-snippet">
-            <code id="mcp-json"></code>
-            <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-json">Copier</button>
-          </div>
-        </div>
-        <div class="field">
-          <span class="field-label">Connecteurs MCP</span>
-          <span class="field-hint">Brain peut aussi utiliser des serveurs MCP externes (GitHub, Drive, outils locaux) et ranger leurs résultats dans tes notes.</span>
-          <button type="button" class="btn btn-secondary btn-sm field-button" id="open-connectors">Gérer les connecteurs</button>
-        </div>
-        <div class="field">
-          <span class="field-label">Mises à jour</span>
-          <span class="field-hint" id="update-hint">Brain vérifie les nouvelles versions au lancement.</span>
-          <button type="button" class="btn btn-secondary btn-sm field-button" id="check-update">Rechercher une mise à jour</button>
-        </div>
-        <div class="dialog-actions">
-          <button value="cancel" class="btn btn-secondary">Annuler</button>
-          <button value="save" class="btn btn-primary">Enregistrer</button>
         </div>
       </form>
     </dialog>
@@ -563,10 +733,15 @@
       <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></symbol>
       <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol>
       <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></symbol>
+      <symbol id="i-sunrise" viewBox="0 0 24 24"><path d="M12 2v8" /><path d="m4.93 10.93 1.41 1.41" /><path d="M2 18h2" /><path d="M20 18h2" /><path d="m19.07 10.93-1.41 1.41" /><path d="M22 22H2" /><path d="m8 6 4-4 4 4" /><path d="M16 18a4 4 0 0 0-8 0" /></symbol>
     </svg>
 
     <script src="vendor/editor.js"></script>
     <script src="vendor/mermaid.js"></script>
+    <script src="reminders.js"></script>
     <script src="app.js"></script>
     <script src="diagrams.js"></script>
     <script src="connectors.js"></script>

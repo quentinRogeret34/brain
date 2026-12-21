@@ -64,7 +64,7 @@ pub fn spec() -> ConnectorSpec {
     }
 }
 
-fn gh_cli_token() -> Option<String> {
+pub(crate) fn gh_cli_token() -> Option<String> {
     let bin = resolve_binary("gh")?;
     let mut child = Command::new(bin)
         .args(["auth", "token"])

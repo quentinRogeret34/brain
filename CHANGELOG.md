@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 - 2026-12-21
+
+Rappels avec notifications macOS, rituel « Préparer demain », nouveaux Réglages en sections et Synchronisation interactive 1-clic.
+
+- **Rappels inline & notes (`@rappel(...)`)** : pose un rappel dans n'importe quelle note ou tâche (`@rappel(demain 9h)`, `@rappel(2026-12-22 18:30 | daily)`, `/rappel`, capture rapide `⌘⇧Espace`) ou sur une note entière via la cloche de la barre d'outils. Rendu en pastille cliquable dans CodeMirror, autocomplétion naturelle en français, et récurrences (`daily`, `weekdays`, `weekly`, `monthly`).
+- **Notifications macOS & barre de menus** : notifications système natives via `tauri-plugin-notification` avec boucle de fond, icône discrète dans la barre de menus (fermer la fenêtre garde Brain actif pour les rappels), bandeau d'accueil, vue Tâches groupée (`En retard` / `Aujourd'hui` / `À venir`), actions rapides (`Fait` qui coche aussi `- [x]`, `Reporter`, `Ignorer`).
+- **Rituel « Préparer demain »** : notification quotidienne configurable (heure, jours ouvrés), ouverture directe de la note du lendemain et report en 1 clic des tâches `- [ ]` non terminées d'aujourd'hui.
+- **Refonte des Réglages (`⌘,`)** : nouvelle interface à 2 colonnes organisée en 6 sections (Apparence, Rappels, IA & Modèles, Synchronisation, Intégrations, Application) avec ouverture contextuelle, badges des CLIs locaux détectés et interrupteurs natifs.
+- **Synchronisation interactive 1-clic** : détection automatique d'iCloud Drive, Dropbox, Google Drive Bureau, OneDrive et **GitHub Gist privé** (via `gh` CLI sans clé), sélecteur natif Finder + Ouvrir dans le Finder, presets S3/WebDAV, synchronisation automatique silencieuse et Export/Import de sauvegarde `.json`.
+- **MCP & Agents IA** : 5 nouveaux outils MCP (`list_reminders`, `add_reminder`, `complete_reminder`, `snooze_reminder`, `prepare_tomorrow`) et accès aux rappels dans le Chat IA.
+
 ## 0.2.1 - 2026-12-21
 
 - **Mises à jour in-app** : Brain vérifie les nouvelles versions au lancement et propose de les installer puis redémarre, sans repasser par le `.dmg` (Réglages > Mises à jour pour vérifier à la main). Paquets signés par l'updater Tauri.

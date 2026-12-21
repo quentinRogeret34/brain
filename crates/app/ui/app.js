@@ -36,7 +36,13 @@ let tourStep = -1;
 let previewTimer = null;
 let titleAtFocus = "";
 let blockVersion = 0;
-const EXTRA_SLASH = [];
+const EXTRA_SLASH = [
+  {
+    label: "Rappel",
+    detail: "@rappel",
+    run: (pos) => window.BrainReminders?.openEditorInsertPicker?.(pos),
+  },
+];
 let focusTimer = null;
 let headsTimer = null;
 
@@ -83,10 +89,12 @@ function plainText(markdown) {
 }
 
 const editor = BrainEditor.create($("#body"), {
-  placeholderText: "Écris tes idées... Tape / pour un bloc, [[ pour une note, @ pour mentionner (commit, branche, Drive, image).",
+  placeholderText: "Écris tes idées... Tape / pour un bloc, [[ pour une note, @ pour mentionner (rappel, commit, branche, Drive).",
   onChange: () => onEdit(),
   onOpenLink: (title) => openLink(title),
   onHoverLink: (title, anchor) => hoverLink(title, anchor),
+  onReminderClick: (ctx) => window.BrainReminders?.openInlineTagMenu?.(ctx),
+  onOpenReminderPicker: (pos) => window.BrainReminders?.openEditorInsertPicker?.(pos),
   getNoteTitles: () => state.allItems.filter((item) => item.id !== state.note?.id).map((item) => item.title),
   searchResources: (query, kind) => window.BrainConnectors?.searchResources(query, kind) ?? [],
   isResolved: (title) => findByTitle(title) !== null,
@@ -419,6 +427,11 @@ function renderFeed() {
   $("#feed").hidden = tasks || kanban;
   $("#kanban").hidden = !kanban;
   $("#tasks").hidden = !tasks;
+  const reminderStrip = $("#reminder-strip");
+  if (reminderStrip) {
+    if (state.view === "home") window.BrainReminders?.renderHomeStrip(reminderStrip);
+    else reminderStrip.hidden = true;
+  }
   const reviewStrip = $("#review-strip");
   if (reviewStrip) {
     if (state.view === "home") window.BrainSync?.renderReviews(reviewStrip);
@@ -519,8 +532,10 @@ function collectTasks(includeDone) {
 }
 
 function renderTasks() {
+  const scheduledCount = window.BrainReminders?.renderTasksSection?.($("#tasks-reminders")) ?? 0;
   const groups = collectTasks($("#show-done").checked);
-  $("#tasks").replaceChildren(
+  const host = $("#tasks-groups") ?? $("#tasks");
+  host.replaceChildren(
     ...groups.map(({ item, tasks }) =>
       el(
         "section",
@@ -530,12 +545,26 @@ function renderTasks() {
           const box = el("input", { type: "checkbox", "aria-label": task.text });
           box.checked = task.done;
           box.addEventListener("change", () => toggleTaskLine(item, task.index));
-          return el("label", { class: task.done ? "task-row is-done" : "task-row" }, box, el("span", { text: task.text }));
+          const rawLine = item.body.split("\n")[task.index] || "";
+          const tag = window.BrainReminders?.extractFirstTag?.(rawLine);
+          const cleanText = tag ? window.BrainReminders.stripTags(task.text) || task.text : task.text;
+          const badge = tag
+            ? (() => {
+                const info = window.BrainReminders.describeTag(tag.inner, task.done);
+                return el(
+                  "span",
+                  { class: `task-reminder-pill is-${info.state}`, title: info.tooltip },
+                  icon(info.recurrence ? "repeat" : "bell"),
+                  el("span", { text: info.label }),
+                );
+              })()
+            : null;
+          return el("label", { class: task.done ? "task-row is-done" : "task-row" }, box, el("span", { class: "task-row-text", text: cleanText }), badge);
         }),
       ),
     ),
   );
-  return groups.length;
+  return groups.length + scheduledCount;
 }
 
 async function toggleTaskLine(item, index) {
@@ -545,6 +574,7 @@ async function toggleTaskLine(item, index) {
   lines[index] = `${match[1]}[${match[2] === " " ? "x" : " "}] ${match[3]}`;
   await call("save_item", { id: item.id, title: item.title, body: lines.join("\n") });
   await refreshBoards();
+  await window.BrainReminders?.refresh?.();
   renderFeed();
 }
 
@@ -749,7 +779,7 @@ async function newNote() {
 
 /* Note */
 
-async function openNote(id, { newTab = false } = {}) {
+async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   await flushSave();
   closeFloating();
   clearSelection();
@@ -782,6 +812,10 @@ async function openNote(id, { newTab = false } = {}) {
   renderTabs();
   $("#inspector").hidden = !state.inspector;
   renderInspector();
+  window.BrainReminders?.renderDailyBanner?.($("#daily-ritual-banner"), note);
+  if (lineIndex !== null && lineIndex !== undefined) {
+    requestAnimationFrame(() => editor.scrollToLine(lineIndex));
+  }
   await Promise.all([loadOutline(), refreshAi(), refreshNoteLinks()]);
 }
 
@@ -851,6 +885,7 @@ function renderNoteChrome() {
     privBtn.classList.toggle("is-active", Boolean(note.private));
     privBtn.title = note.private ? "Note privée (exclue de l'IA cloud)" : "Marquer comme privée";
   }
+  window.BrainReminders?.updateNoteBell?.(note);
   window.BrainChat?.onContextChange();
 }
 
@@ -922,6 +957,8 @@ async function save() {
     renderSidebar();
     editor.refreshLinks();
     refreshNoteLinks();
+    window.BrainReminders?.refresh?.();
+    window.BrainSync?.scheduleAutoSync?.();
   }
   const text = `${updated.title}\n\n${updated.body}`;
   if (changedChars(state.indexedText[note.id] ?? "", text) >= INDEX_MIN_CHANGE) {
@@ -1175,7 +1212,7 @@ function renderAiPop() {
   if (!state.settings.has_key) {
     body.replaceChildren(
       el("p", { class: "pop-text", text: "Ajoute une clé OpenRouter pour que Brain détecte les notes proches de celle-ci." }),
-      el("button", { class: "pop-action", onclick: openSettings }, "Ouvrir les réglages", icon("arrow-right")),
+      el("button", { class: "pop-action", onclick: () => openSettings("ai") }, "Ouvrir les réglages", icon("arrow-right")),
     );
     return;
   }
@@ -1264,6 +1301,7 @@ function openBoardMenu(anchor, currentId, onPick) {
 function closeFloating() {
   $("#ai-pop").hidden = true;
   $("#board-menu").hidden = true;
+  window.BrainReminders?.closePopover?.();
   $("#ai-toggle").classList.remove("is-active");
   if (state.view === "note") $("#ai-dots").hidden = state.ai.related.length === 0 || state.inspector;
 }
@@ -1319,7 +1357,7 @@ function renderInspector() {
   const aiBody = !state.settings.has_key
     ? [
         el("p", { class: "sidebar-hint", text: "Ajoute une clé OpenRouter pour que Brain détecte les notes proches." }),
-        btn("Ouvrir les réglages", openSettings),
+        btn("Ouvrir les réglages", () => openSettings("ai")),
       ]
     : related.length
       ? related.map(({ item, score, terms }) =>
@@ -1362,6 +1400,7 @@ function renderInspector() {
       prop("Créée", el("span", { class: "prop-value", text: day.format(new Date(note.created_at)) })),
       prop("Modifiée", el("span", { class: "prop-value", text: ago(note.updated_at) })),
     ),
+    window.BrainReminders?.buildInspectorSection?.(note),
     el("section", {}, el("h2", { class: "inspector-title is-ai" }, icon("sparkles"), "Notes proches"), ...aiBody),
     el(
       "section",
@@ -1526,6 +1565,8 @@ const ACTIONS = [
   { label: "Chat & Agents IA", icon: "message-square", kbd: "⌘ J", run: () => window.BrainChat?.toggle() },
   { label: "Nouvelle note", icon: "plus", kbd: "⌘ N", run: () => newNote() },
   { label: "Note du jour", icon: "calendar", kbd: "⌘ D", run: () => openDaily() },
+  { label: "Préparer demain", icon: "sunrise", run: () => window.BrainReminders?.prepareTomorrow({ carryOver: true }) },
+  { label: "Rappel sur cette note", icon: "bell", when: () => state.view === "note", run: () => window.BrainReminders?.openNoteReminderPicker($("#remind-note"), state.note) },
   { label: "Nouveau board", icon: "folder", run: () => showBoardForm() },
   { label: "Déplacer vers...", icon: "folder", when: () => state.view === "note", run: () => $("#note-board").click() },
   { label: "Basculer note privée", icon: "lock", when: () => state.view === "note", run: () => toggleNotePrivate() },
@@ -1626,29 +1667,108 @@ function onPaletteKey(event) {
 
 /* Settings and indexing */
 
-async function openSettings() {
+const SETTINGS_SECTIONS = {
+  general: {
+    title: "Apparence",
+    sub: "Thème visuel et raccourcis de l'espace de travail.",
+  },
+  reminders: {
+    title: "Rappels",
+    sub: "Notifications macOS, tags @rappel(...) et rituel « Préparer demain ».",
+  },
+  ai: {
+    title: "IA & Modèles",
+    sub: "Moteur de chat, CLIs locaux, embeddings et clé OpenRouter.",
+  },
+  sync: {
+    title: "Synchronisation",
+    sub: "Synchronise tes notes et rappels entre tes appareils sans serveur Brain.",
+  },
+  integrations: {
+    title: "Intégrations & MCP",
+    sub: "Expose Brain aux agents IA et connecte tes outils externes.",
+  },
+  app: {
+    title: "Application",
+    sub: "Mises à jour, stockage local et confidentialité.",
+  },
+};
+
+let activeSettingsTab = "general";
+
+function setSettingsTab(tab) {
+  const next = SETTINGS_SECTIONS[tab] ? tab : "general";
+  activeSettingsTab = next;
+  const meta = SETTINGS_SECTIONS[next];
+  if ($("#settings-section-title")) $("#settings-section-title").textContent = meta.title;
+  if ($("#settings-section-sub")) $("#settings-section-sub").textContent = meta.sub;
+  document.querySelectorAll(".settings-tab").forEach((btn) => {
+    const active = btn.dataset.settingsTab === next;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".settings-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.settingsPanel !== next;
+  });
+  const body = $(".settings-body");
+  if (body) body.scrollTop = 0;
+}
+
+function updateChatBackendFields() {
+  const mode = $("#chat-backend")?.value ?? "auto";
+  const isApi = mode === "api";
+  const cliGroup = $("#settings-cli-group");
+  const apiGroup = $("#settings-api-group");
+  if (cliGroup) cliGroup.hidden = isApi;
+  if (apiGroup) apiGroup.hidden = !isApi && mode !== "auto";
+}
+
+async function openSettings(section) {
   closeFloating();
   state.settings = await call("get_settings");
   $("#api-key").value = "";
-  $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée" : "sk-or-...";
+  $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée (laisser vide pour conserver)" : "sk-or-...";
+  const keyBadge = $("#api-key-status");
+  if (keyBadge) {
+    keyBadge.textContent = state.settings.has_key ? "Enregistrée" : "Non configurée";
+    keyBadge.classList.toggle("is-configured", Boolean(state.settings.has_key));
+  }
   $("#model").value = state.settings.model;
   if ($("#chat-backend")) $("#chat-backend").value = state.settings.chat_backend ?? "auto";
   if ($("#chat-cli-model")) $("#chat-cli-model").value = state.settings.chat_cli_model ?? "";
   if ($("#chat-model")) $("#chat-model").value = state.settings.chat_model ?? "";
   if ($("#chat-base-url")) $("#chat-base-url").value = state.settings.chat_base_url ?? "";
+  updateChatBackendFields();
+
   if ($("#chat-backend-hint")) {
     invoke("detect_chat_backends")
       .then((info) => {
-        const found = (info?.clis ?? []).filter((c) => c.installed).map((c) => c.label.replace(" (local)", ""));
+        const clis = info?.clis ?? [];
+        const pillsHost = $("#chat-cli-pills");
+        if (pillsHost) {
+          pillsHost.replaceChildren(
+            ...clis.map((c) =>
+              el(
+                "span",
+                { class: c.installed ? "cli-pill is-installed" : "cli-pill" },
+                el("span", { class: "cli-pill-dot" }),
+                c.label.replace(" (local)", ""),
+              ),
+            ),
+          );
+        }
+        const found = clis.filter((c) => c.installed).map((c) => c.label.replace(" (local)", ""));
         $("#chat-backend-hint").textContent = found.length
-          ? `Détectés sur cette machine : ${found.join(", ")} (aucune clé API requise).`
-          : "Aucun CLI local détecté : utilise OpenRouter ou Ollama en local.";
+          ? `Prêt en local sans clé API (${found.join(", ")}).`
+          : "Aucun CLI local détecté : sélectionne API HTTP (OpenRouter ou Ollama).";
       })
       .catch(() => {});
   }
   renderThemePicker();
   if (typeof renderMcpServerInfo === "function") renderMcpServerInfo();
+  if ($("#ritual-settings")) window.BrainReminders?.renderSettings($("#ritual-settings"));
   if ($("#sync-settings")) window.BrainSync?.renderSettings($("#sync-settings"));
+  setSettingsTab(typeof section === "string" ? section : activeSettingsTab);
   $("#settings").returnValue = "";
   $("#settings").showModal();
 }
@@ -1664,6 +1784,7 @@ async function onSettingsClose() {
     chatModel: $("#chat-model")?.value ?? null,
     chatBaseUrl: $("#chat-base-url")?.value ?? null,
   });
+  await window.BrainReminders?.saveSettings?.();
   await window.BrainSync?.saveSettings();
   state.settings = await call("get_settings");
   window.BrainChat?.refreshBackend?.();
@@ -1793,6 +1914,8 @@ document.querySelectorAll("#layout-toggle button, #canvas-layout-toggle button")
 );
 $("#note-status").addEventListener("click", (event) => openStatusMenu(event.currentTarget, state.note.status, setNoteStatus));
 $("#pin-note").addEventListener("click", toggleNotePin);
+$("#remind-note")?.addEventListener("click", (event) => window.BrainReminders?.openNoteReminderPicker(event.currentTarget, state.note));
+$("#prepare-tomorrow-btn")?.addEventListener("click", () => window.BrainReminders?.prepareTomorrow({ carryOver: true }));
 $("#private-note")?.addEventListener("click", toggleNotePrivate);
 $("#chat-note")?.addEventListener("click", () => window.BrainChat?.toggle());
 $("#nav-chat")?.addEventListener("click", () => window.BrainChat?.toggle());
@@ -1843,8 +1966,13 @@ $("#board-name").addEventListener("blur", () => ($("#board-form").hidden = true)
 $("#board-name").addEventListener("keydown", (e) => {
   if (e.key === "Escape") $("#board-form").hidden = true;
 });
-$("#open-settings").addEventListener("click", openSettings);
-$("#dock-settings").addEventListener("click", openSettings);
+$("#open-settings").addEventListener("click", () => openSettings());
+$("#dock-settings").addEventListener("click", () => openSettings());
+$("#settings-close")?.addEventListener("click", () => $("#settings").close("cancel"));
+$("#chat-backend")?.addEventListener("change", updateChatBackendFields);
+document.querySelectorAll(".settings-tab").forEach((btn) =>
+  btn.addEventListener("click", () => setSettingsTab(btn.dataset.settingsTab)),
+);
 $("#settings").addEventListener("close", onSettingsClose);
 $("#check-update").addEventListener("click", () => checkUpdate({ manual: true }));
 $("#start-tour").addEventListener("click", startTour);
@@ -1988,6 +2116,7 @@ window.__TAURI__.event?.listen("capture-saved", async ({ payload: [item, line] }
     editor.view.dispatch({ changes: { from: doc.length, insert: (doc && !doc.endsWith("\n") ? "\n" : "") + line } });
   }
   await refreshBoards();
+  await window.BrainReminders?.refresh?.();
   if (state.view !== "note") await loadFeed();
   toast("Ajouté à la note du jour", { action: "Ouvrir", onAction: () => openNote(item.id) });
 });
@@ -2005,6 +2134,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   state.inspector = inspector === "1";
   $("#inspector-toggle").classList.toggle("is-active", state.inspector);
   await refreshBoards();
+  window.BrainReminders?.bindEvents();
+  await window.BrainReminders?.refresh();
   await go("home");
   window.BrainChat?.init($("#chat-panel"));
   window.BrainSync?.refreshStatus();

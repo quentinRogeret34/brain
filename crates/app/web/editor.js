@@ -19,6 +19,7 @@ const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
 const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;
 const MENTION_CODE = /`@([a-z0-9_]+):([a-z]+)\s+([^`\n]+)`/g;
 const MENTION_IMAGE = /!\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+const REMINDER_TAG = /@(?:rappel|remind|reminder)\(([^)\n]+)\)/gi;
 const TASK = /^(\s*(?:[-*+]|\d+[.)])\s)\[( |x|X)\]/;
 const HEADING_PREFIX = /^(#{1,6})\s+/;
 const QUOTE_PREFIX = /^>\s?/;
@@ -226,6 +227,74 @@ class MentionChipWidget extends WidgetType {
   }
 }
 
+class ReminderChipWidget extends WidgetType {
+  constructor({ raw, inner, done, onClick }) {
+    super();
+    this.raw = raw;
+    this.inner = inner;
+    this.done = done;
+    this.onClick = onClick;
+  }
+  eq(other) {
+    return other.raw === this.raw && other.done === this.done;
+  }
+  toDOM(view) {
+    const info =
+      typeof window !== "undefined" && window.BrainReminders?.describeTag
+        ? window.BrainReminders.describeTag(this.inner, this.done)
+        : { label: this.inner, state: "upcoming", recurrence: null };
+
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = `cm-reminder is-${info.state}`;
+    chip.title = info.tooltip || this.raw;
+    chip.append(spriteIcon(info.recurrence ? "repeat" : "bell"));
+    const span = document.createElement("span");
+    span.textContent = info.label;
+    chip.append(span);
+
+    chip.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const pos = view.posAtDOM(chip);
+      const line = view.state.doc.lineAt(pos);
+      const idx = line.text.indexOf(this.raw);
+      const from = idx >= 0 ? line.from + idx : pos;
+      const to = idx >= 0 ? from + this.raw.length : pos;
+      if (event.altKey || !this.onClick) {
+        view.dispatch({ selection: { anchor: Math.min(from + 1, view.state.doc.length) } });
+        view.focus();
+        return;
+      }
+      this.onClick({
+        raw: this.raw,
+        inner: this.inner,
+        anchor: chip,
+        replace: (nextTag) => {
+          view.dispatch({
+            changes: { from, to, insert: nextTag },
+            selection: { anchor: from + nextTag.length },
+          });
+          view.focus();
+        },
+        remove: () => {
+          const trimBefore = from > line.from && view.state.sliceDoc(from - 1, from) === " " ? from - 1 : from;
+          view.dispatch({ changes: { from: trimBefore, to, insert: "" } });
+          view.focus();
+        },
+        editRaw: () => {
+          view.dispatch({ selection: { anchor: Math.min(from + 8, to) } });
+          view.focus();
+        },
+      });
+    });
+    return chip;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 function cursorTouches(state, from, to) {
   for (const range of state.selection.ranges) {
     if (range.from <= to && range.to >= from) return true;
@@ -242,7 +311,7 @@ function fenceStateBefore(doc, pos) {
   return inFence;
 }
 
-function buildDecorations(view, isResolved) {
+function buildDecorations(view, isResolved, onReminderClick) {
   const marks = [];
   const doc = view.state.doc;
   const hidden = Decoration.replace({});
@@ -284,12 +353,38 @@ function buildDecorations(view, isResolved) {
         }
 
         const task = TASK.exec(line.text);
+        const lineDone = Boolean(task && task[2] !== " ");
         if (task) {
           const start = line.from + task[1].length;
           if (claim(start, start + 3)) {
-            marks.push(Decoration.replace({ widget: new TaskWidget(task[2] !== " ") }).range(start, start + 3));
+            marks.push(Decoration.replace({ widget: new TaskWidget(lineDone) }).range(start, start + 3));
           }
-          if (task[2] !== " ") marks.push(Decoration.line({ class: "cm-task-done" }).range(line.from));
+          if (lineDone) marks.push(Decoration.line({ class: "cm-task-done" }).range(line.from));
+        }
+
+        // Collect inline code spans so @rappel(...) inside `code` stays literal.
+        const codeSpans = [];
+        for (const cm of line.text.matchAll(/`[^`\n]+`/g)) {
+          codeSpans.push([line.from + cm.index, line.from + cm.index + cm[0].length]);
+        }
+        const insideCode = (a, b) => codeSpans.some(([x, y]) => a >= x && b <= y);
+
+        for (const match of line.text.matchAll(REMINDER_TAG)) {
+          const start = line.from + match.index;
+          const end = start + match[0].length;
+          if (insideCode(start, end)) continue;
+          if (cursorTouches(view.state, start, end)) continue;
+          if (!claim(start, end)) continue;
+          marks.push(
+            Decoration.replace({
+              widget: new ReminderChipWidget({
+                raw: match[0],
+                inner: match[1].trim(),
+                done: lineDone,
+                onClick: onReminderClick,
+              }),
+            }).range(start, end),
+          );
         }
 
         for (const match of line.text.matchAll(WIKI_LINK)) {
@@ -387,16 +482,16 @@ function buildDecorations(view, isResolved) {
   return Decoration.set(marks, true);
 }
 
-function decorations(isResolved) {
+function decorations(isResolved, onReminderClick) {
   return ViewPlugin.fromClass(
     class {
       constructor(view) {
-        this.decorations = buildDecorations(view, isResolved);
+        this.decorations = buildDecorations(view, isResolved, onReminderClick);
       }
       update(update) {
         const forced = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLinks)));
         if (update.docChanged || update.viewportChanged || update.selectionSet || forced) {
-          this.decorations = buildDecorations(update.view, isResolved);
+          this.decorations = buildDecorations(update.view, isResolved, onReminderClick);
         }
       }
     },
@@ -625,42 +720,75 @@ const MENTION_KIND_LABELS = {
   file: "fichier",
 };
 
-function mentionSource(searchResources) {
+function mentionSource(searchResources, onOpenReminderPicker) {
   return async (context) => {
-    const match = context.matchBefore(/(?:^|\s)@[^\s@]*$/);
+    const match = context.matchBefore(/(?:^|\s)@(?:(?:rappel|remind|reminder)(?:\s+[^\n@]*)?|[^\s@]*)$/);
     if (!match) return null;
     const atOffset = match.text.lastIndexOf("@");
     const from = match.from + atOffset;
     const raw = match.text.slice(atOffset + 1);
-    let kind = null;
-    let query = raw;
-    const colon = raw.indexOf(":");
-    if (colon > 0) {
-      const k = raw.slice(0, colon).toLowerCase();
-      if (["commit", "branch", "repo", "project", "pr", "issue", "doc", "image", "file"].includes(k)) {
-        kind = k;
-        query = raw.slice(colon + 1);
+
+    const reminderOptions = [];
+    const helper = typeof window !== "undefined" ? window.BrainReminders : null;
+    if (helper?.completeQuery) {
+      const items = helper.completeQuery(raw) || [];
+      for (const item of items) {
+        reminderOptions.push({
+          label: item.label,
+          detail: item.detail,
+          type: "keyword",
+          apply: (view, _completion, start, end) => {
+            if (item.pick) {
+              view.dispatch({ changes: { from: start, to: end, insert: "" } });
+              onOpenReminderPicker?.(start);
+              return;
+            }
+            const insert = `${item.insert} `;
+            view.dispatch({
+              changes: { from: start, to: end, insert },
+              selection: { anchor: start + insert.length },
+            });
+          },
+        });
       }
     }
+
+    const isExplicitReminder = /^(?:rappel|remind|reminder)(?:\s|$)/i.test(raw);
     let resources = [];
-    try {
-      resources = (await searchResources(query, kind)) || [];
-    } catch {
-      resources = [];
+    if (!isExplicitReminder) {
+      let kind = null;
+      let query = raw;
+      const colon = raw.indexOf(":");
+      if (colon > 0) {
+        const k = raw.slice(0, colon).toLowerCase();
+        if (["commit", "branch", "repo", "project", "pr", "issue", "doc", "image", "file"].includes(k)) {
+          kind = k;
+          query = raw.slice(colon + 1);
+        }
+      }
+      try {
+        resources = (await searchResources(query, kind)) || [];
+      } catch {
+        resources = [];
+      }
     }
-    if (!resources.length) return null;
+
+    const resourceOptions = resources.slice(0, 12).map((res) => ({
+      label: res.title,
+      detail: `${MENTION_CONN_LABELS[res.connector] ?? res.connector} · ${MENTION_KIND_LABELS[res.kind] ?? res.kind}`,
+      type: "variable",
+      apply: (view, _completion, start, end) => {
+        const insert = `${res.markdown} `;
+        view.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: start + insert.length } });
+      },
+    }));
+
+    const options = [...reminderOptions, ...resourceOptions];
+    if (!options.length) return null;
     return {
       from,
       filter: false,
-      options: resources.slice(0, 12).map((res) => ({
-        label: res.title,
-        detail: `${MENTION_CONN_LABELS[res.connector] ?? res.connector} · ${MENTION_KIND_LABELS[res.kind] ?? res.kind}`,
-        type: "variable",
-        apply: (view, _completion, start, end) => {
-          const insert = `${res.markdown} `;
-          view.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: start + insert.length } });
-        },
-      })),
+      options,
     };
   };
 }
@@ -671,6 +799,8 @@ export function create(parent, options = {}) {
     onChange = () => {},
     onOpenLink = () => {},
     onHoverLink = () => {},
+    onReminderClick = null,
+    onOpenReminderPicker = null,
     getNoteTitles = () => [],
     searchResources = async () => [],
     isResolved = () => true,
@@ -691,11 +821,15 @@ export function create(parent, options = {}) {
     syntaxHighlighting(highlight),
     theme,
     placeholder(placeholderText),
-    decorations(isResolved),
+    decorations(isResolved, onReminderClick),
     blockField(hooks),
     selectionToolbar(FORMAT_BUTTONS),
     autocompletion({
-      override: [slashSource(extraSlash), wikiSource(getNoteTitles), mentionSource(searchResources)],
+      override: [
+        slashSource(extraSlash),
+        wikiSource(getNoteTitles),
+        mentionSource(searchResources, onOpenReminderPicker),
+      ],
       icons: false,
       closeOnBlur: true,
     }),
@@ -798,6 +932,20 @@ export function create(parent, options = {}) {
     },
     replaceAll(text) {
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    },
+    insertText(text, at = view.state.selection.main.head) {
+      const pos = Math.max(0, Math.min(at, view.state.doc.length));
+      view.dispatch({ changes: { from: pos, to: pos, insert: text }, selection: { anchor: pos + text.length } });
+      view.focus();
+    },
+    scrollToLine(lineIndex) {
+      const n = Math.max(1, Math.min(Number(lineIndex) + 1, view.state.doc.lines));
+      const line = view.state.doc.line(n);
+      view.dispatch({
+        selection: { anchor: line.from },
+        effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      });
+      view.focus();
     },
   };
 }

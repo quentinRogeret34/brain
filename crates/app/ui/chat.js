@@ -1181,7 +1181,7 @@
             {
               type: "button",
               class: "btn btn-secondary btn-sm",
-              onclick: () => typeof openSettings === "function" && openSettings(),
+              onclick: () => typeof openSettings === "function" && openSettings("ai"),
             },
             uiIcon("settings"),
             el("span", { text: "Configurer la clé IA" }),
