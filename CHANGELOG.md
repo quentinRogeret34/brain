@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.5.0 - 2026-12-22
+
+Brain sur iPhone, versions Linux, et une passe complète sur l'interface du Mac.
+
+**iPhone**
+- **App iOS** : l'app complète avec un menu du bas en pilule, à compiler depuis les sources. La connexion de synchronisation se transfère depuis le Mac.
+- **Notes vocales** : dicte une note ou un rappel (« rappelle-moi demain à 9h de... »), Brain en tire le texte, la date et la récurrence.
+- **Rappels natifs** : les notifications arrivent même quand l'app est fermée.
+
+**Linux**
+- Paquets AppImage et `.deb`.
+
+**Écrire et capturer**
+- Les tableaux Markdown s'affichent en vrais tableaux et repassent en texte quand tu y places le curseur.
+- La capture rapide reconnaît « rappelle-moi demain 9h de... » et propose le rappel. Elle suit le thème choisi.
+- Barre de note allégée : les actions rares sont dans un menu « ... », et elle s'adapte quand le chat ou le panneau sont ouverts.
+- « Liées » montre aussi les liens `[[...]]`, dans les deux sens.
+
+**Organiser et retrouver**
+- Les boards se renomment, et le nouveau nom se synchronise. Toutes les machines doivent être en 0.5.0.
+- « À réviser » ne contient plus que les notes que tu y ajoutes, et reste replié au-dessus des notes.
+- La recherche classe d'abord les notes dont le titre correspond, et cherche partout même depuis un board.
+- Dans une liste, ⌘ clic ouvre un nouvel onglet ; ⌥ clic et ⇧ clic sélectionnent.
+
+**Interface**
+- Menus macOS en français, avec Fichier, Présentation et Aide.
+- Un seul bouton « Nouvelle note », en haut, toujours visible.
+- Cartes Kanban utilisables au clavier, meilleurs contrastes en thème clair, barre latérale lisible dans une petite fenêtre.
+
+**Corrections**
+- Échap ferme bien la visite, la sélection et le chat quand une liste est affichée.
+- ⌘1 à ⌘4 fonctionnent sur un clavier AZERTY.
+- « Annuler » dans les Réglages rétablit le thème.
+- Le titre d'un board n'est plus écrasé dans une petite fenêtre, et celui d'une note n'est plus coupé quand la colonne rétrécit.
+
 ## 0.4.0 - 2026-12-21
 
 Connexion Google Drive en 1 clic et site officiel.
