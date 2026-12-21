@@ -69,6 +69,15 @@
         font-size: var(--text-xs);
         cursor: pointer;
       }
+      .capture-chip.is-active {
+        background: var(--accent-soft);
+        border-color: transparent;
+        color: var(--accent-ink);
+        font-weight: 500;
+      }
+      .capture-chip.is-active:not([hidden]) ~ .capture-chip {
+        display: none;
+      }
       .capture-chip:hover {
         background: var(--accent-soft);
         border-color: var(--accent);
@@ -81,9 +90,10 @@
       <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
       Ajouter à la note du jour
     </div>
-    <textarea id="text" placeholder="Une idée, un lien, une tâche… (ajoute un rappel ci-dessous)" aria-label="Texte à capturer"></textarea>
+    <textarea id="text" placeholder="Une idée, un lien, une tâche… ou « rappelle-moi demain 9h de... »" aria-label="Texte à capturer"></textarea>
     <div class="capture-foot">
       <div class="capture-chips">
+        <button type="button" class="capture-chip" id="detected" aria-pressed="true" hidden></button>
         <button type="button" class="capture-chip" data-preset="in1h">+ 1 h</button>
         <button type="button" class="capture-chip" data-preset="tonight">Ce soir 18h</button>
         <button type="button" class="capture-chip" data-preset="tomorrow">Demain 9h</button>
@@ -107,10 +117,53 @@
         } else {
           d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
         }
-        return `@rappel(${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())})`;
+        return `@rappel(${stamp(d)})`;
       }
 
-      document.querySelectorAll(".capture-chip").forEach((btn) => {
+      const TAG = /@(?:rappel|remind|reminder)\([^)\n]+\)/i;
+      const detected = document.getElementById("detected");
+      const firstLine = () => text.value.trim().split("\n")[0];
+      let reminder = null;
+      let refused = false;
+
+      const stamp = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+      async function detectReminder() {
+        const line = firstLine();
+        const intent = line && !TAG.test(line) ? await invoke("interpret_dictation", { text: line }) : null;
+        if (line !== firstLine()) return;
+        reminder = null;
+        if (intent?.is_reminder) {
+          const at = intent.remind_at ? new Date(intent.remind_at) : null;
+          const repeat = intent.recurrence ? ` | ${intent.recurrence}` : "";
+          reminder = { task: intent.text, at, tag: at ? `@rappel(${stamp(at)}${repeat})` : presetTag("tomorrow") };
+          const when = at
+            ? new Intl.DateTimeFormat("fr", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(at)
+            : "demain 09:00";
+          detected.textContent = `Rappel : ${when}`;
+        } else {
+          refused = false;
+        }
+        detected.hidden = !reminder;
+        detected.classList.toggle("is-active", !refused);
+        detected.setAttribute("aria-pressed", String(!refused));
+        detected.title = refused ? "Cliquer pour créer un rappel" : "Cliquer pour garder une simple note";
+      }
+
+      detected.addEventListener("click", () => {
+        refused = !refused;
+        detectReminder();
+        text.focus();
+      });
+      text.addEventListener("input", detectReminder);
+
+      async function syncTheme() {
+        const theme = await invoke("get_pref", { key: "theme" });
+        if (!theme || theme === "system") delete document.documentElement.dataset.theme;
+        else document.documentElement.dataset.theme = theme;
+      }
+
+      document.querySelectorAll("[data-preset]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const tag = presetTag(btn.dataset.preset);
           const cur = text.value.trimEnd();
@@ -120,6 +173,7 @@
             : cur
               ? `${cur} ${tag}`
               : tag;
+          detectReminder();
           text.focus();
         });
       });
@@ -127,21 +181,25 @@
       async function submit() {
         const value = text.value.trim();
         if (!value) return invoke("hide_capture");
+        await detectReminder();
         const now = new Date();
         const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
         const title = new Intl.DateTimeFormat("fr", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(now);
         const lines = value.split("\n");
+        if (reminder && !refused) lines[0] = `${reminder.task} ${reminder.tag}`;
         const hasReminder = /@(?:rappel|remind|reminder)\([^)\n]+\)/i.test(lines[0]);
         const isAlreadyTask = /^[-*]\s+\[[ xX]\]/.test(lines[0]);
-        const firstLine = isAlreadyTask
+        const entry = isAlreadyTask
           ? lines[0]
           : hasReminder
             ? `- [ ] ${lines[0]}`
             : `- ${pad(now.getHours())}:${pad(now.getMinutes())} ${lines[0]}`;
-        const line = [firstLine, ...lines.slice(1).map((l) => `  ${l}`)].join("\n");
+        const line = [entry, ...lines.slice(1).map((l) => `  ${l}`)].join("\n");
         try {
           await invoke("capture_to_daily", { date, title, line });
           text.value = "";
+          refused = false;
+          detectReminder();
           document.getElementById("error").textContent = "";
         } catch (error) {
           document.getElementById("error").textContent = String(error);
@@ -157,7 +215,11 @@
           invoke("hide_capture");
         }
       });
-      window.addEventListener("focus", () => text.focus());
+      window.addEventListener("focus", () => {
+        syncTheme();
+        text.focus();
+      });
+      syncTheme();
       text.focus();
     </script>
   </body>

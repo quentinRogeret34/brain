@@ -292,6 +292,11 @@ fn create_board(state: State<AppState>, name: String) -> CmdResult<Board> {
 }
 
 #[tauri::command]
+fn rename_board(state: State<AppState>, id: String, name: String) -> CmdResult<()> {
+    state.store.lock().unwrap().rename_board(&id, &name).map_err(err)
+}
+
+#[tauri::command]
 fn delete_board(state: State<AppState>, id: String) -> CmdResult<()> {
     state.store.lock().unwrap().delete_board(&id).map_err(err)
 }
@@ -760,6 +765,10 @@ fn hide_capture(app: AppHandle) {
     let _ = app;
 }
 
+/// Prefix of the ids of the menu items handled by the web view.
+#[cfg(desktop)]
+const MENU_ACTION: &str = "menu-";
+
 #[cfg(desktop)]
 fn show_capture(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("capture") {
@@ -887,6 +896,11 @@ fn due_for_review(state: State<AppState>, limit: Option<usize>) -> CmdResult<Vec
         .unwrap()
         .due_for_review(limit.unwrap_or(4))
         .map_err(err)
+}
+
+#[tauri::command]
+fn set_review(state: State<AppState>, id: String, enabled: bool) -> CmdResult<Item> {
+    state.store.lock().unwrap().set_review(&id, enabled).map_err(err)
 }
 
 #[tauri::command]
@@ -2576,31 +2590,70 @@ pub fn run() {
             let _ = tray_builder.build(app);
 
             // The default macOS menu binds Cmd+W to "Close Window"; the app uses it to close a note tab.
+            let action = |id: &str, label: &str, keys: Option<&str>| {
+                let item = MenuItemBuilder::with_id(format!("{MENU_ACTION}{id}"), label);
+                match keys {
+                    Some(keys) => item.accelerator(keys).build(app),
+                    None => item.build(app),
+                }
+            };
             let app_menu = SubmenuBuilder::new(app, "Brain")
-                .about(None)
+                .about_with_text("À propos de Brain", None)
                 .separator()
-                .hide()
-                .hide_others()
-                .show_all()
+                .item(&action("settings", "Réglages...", Some("CmdOrCtrl+,"))?)
                 .separator()
-                .quit()
+                .hide_with_text("Masquer Brain")
+                .hide_others_with_text("Masquer les autres")
+                .show_all_with_text("Tout afficher")
+                .separator()
+                .quit_with_text("Quitter Brain")
+                .build()?;
+            let file_menu = SubmenuBuilder::new(app, "Fichier")
+                .item(&action("new-note", "Nouvelle note", Some("CmdOrCtrl+N"))?)
+                .item(&action("today", "Note du jour", Some("CmdOrCtrl+D"))?)
+                .item(&action("capture", "Capture rapide", None)?)
+                .separator()
+                .item(&action("close-tab", "Fermer la note", Some("CmdOrCtrl+W"))?)
                 .build()?;
             let edit_menu = SubmenuBuilder::new(app, "Édition")
-                .undo()
-                .redo()
+                .undo_with_text("Annuler")
+                .redo_with_text("Rétablir")
                 .separator()
-                .cut()
-                .copy()
-                .paste()
-                .select_all()
+                .cut_with_text("Couper")
+                .copy_with_text("Copier")
+                .paste_with_text("Coller")
+                .select_all_with_text("Tout sélectionner")
+                .separator()
+                .item(&action("search", "Rechercher...", Some("CmdOrCtrl+K"))?)
+                .build()?;
+            let view_menu = SubmenuBuilder::new(app, "Présentation")
+                .item(&action("home", "Accueil", None)?)
+                .item(&action("tasks", "Tâches", None)?)
+                .item(&action("trash", "Corbeille", None)?)
+                .separator()
+                .item(&action("sidebar", "Barre latérale", Some("Ctrl+Cmd+S"))?)
+                .item(&action("inspector", "Panneau de la note", Some("CmdOrCtrl+Shift+I"))?)
+                .item(&action("chat", "Chat et agents", Some("CmdOrCtrl+J"))?)
+                .item(&action("focus", "Mode focus", Some("CmdOrCtrl+Shift+F"))?)
                 .build()?;
             let window_menu = SubmenuBuilder::new(app, "Fenêtre")
-                .minimize()
-                .fullscreen()
+                .minimize_with_text("Placer dans le Dock")
+                .fullscreen_with_text("Plein écran")
+                .build()?;
+            let help_menu = SubmenuBuilder::new(app, "Aide")
+                .item(&action("tour", "Visite guidée", None)?)
                 .build()?;
             let menu = MenuBuilder::new(app)
-                .items(&[&app_menu, &edit_menu, &window_menu])
+                .items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &window_menu, &help_menu])
                 .build()?;
+            app.on_menu_event(|app, event| match event.id().as_ref().strip_prefix(MENU_ACTION) {
+                Some("capture") => show_capture(app),
+                Some(action) => {
+                    show_main(app);
+                    let _ = app.emit("menu-action", action);
+                }
+                None => {}
+            });
             app.set_menu(menu)?;
 
             use tauri_plugin_global_shortcut::{
@@ -2646,6 +2699,7 @@ pub fn run() {
             empty_trash,
             list_boards,
             create_board,
+            rename_board,
             delete_board,
             discard_blank_note,
             index_item,
@@ -2690,6 +2744,7 @@ pub fn run() {
             detect_chat_backends,
             set_private,
             due_for_review,
+            set_review,
             mark_reviewed,
             list_revisions,
             restore_revision,

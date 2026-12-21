@@ -35,13 +35,91 @@ const refreshLinks = StateEffect.define();
 const refreshBlocks = StateEffect.define();
 const FENCE_OPEN = /^```\s*(mermaid|drawing)\s*$/;
 const FENCE_CLOSE = /^```\s*$/;
+const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_RULE = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
+// A `|` neither escaped nor inside a [[title|alias]] link.
+const CELL_BREAK = /(?<!\\)\|(?![^\[\]]*\]\])/;
+const CELL_INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*|\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]|\[([^\]]+)\]\([^)\s]+\)/g;
 
-// Fenced ```mermaid and ```drawing blocks: rendered as widgets by the host app.
+function tableCells(row) {
+  return row
+    .trim()
+    .slice(1, -1)
+    .split(CELL_BREAK)
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
+}
+
+function inlineNodes(text, isResolved) {
+  const nodes = [];
+  const wrapIn = (tag, content) => {
+    const node = document.createElement(tag);
+    node.textContent = content;
+    nodes.push(node);
+    return node;
+  };
+  let last = 0;
+  for (const match of text.matchAll(CELL_INLINE)) {
+    const [whole, code, strong, strike, emphasis, title, alias, label] = match;
+    nodes.push(text.slice(last, match.index));
+    last = match.index + whole.length;
+    if (code) wrapIn("code", code);
+    else if (strong) wrapIn("strong", strong);
+    else if (strike) wrapIn("s", strike);
+    else if (emphasis) wrapIn("em", emphasis);
+    else if (label) nodes.push(label);
+    else {
+      const link = wrapIn("span", alias ?? title);
+      link.className = isResolved(title.trim()) ? "cm-wikilink" : "cm-wikilink is-missing";
+      link.dataset.title = title.trim();
+    }
+  }
+  nodes.push(text.slice(last));
+  return nodes;
+}
+
+function linkStates(content, isResolved) {
+  return [...content.matchAll(WIKI_LINK)].map((match) => Number(isResolved(match[1].trim()))).join("");
+}
+
+function renderTable(content, isResolved) {
+  const [head, rule, ...rows] = content.split("\n");
+  const aligns = tableCells(rule).map((cell) => (cell.endsWith(":") ? (cell.startsWith(":") ? "center" : "right") : ""));
+  const table = document.createElement("table");
+  const addRow = (parent, source, tag, lineOffset) => {
+    const row = parent.insertRow();
+    row.dataset.line = lineOffset;
+    const cells = tableCells(source);
+    aligns.forEach((align, index) => {
+      const cell = document.createElement(tag);
+      cell.style.textAlign = align;
+      cell.append(...inlineNodes(cells[index] ?? "", isResolved));
+      row.append(cell);
+    });
+  };
+  addRow(table.createTHead(), head, "th", 0);
+  const body = table.createTBody();
+  rows.forEach((row, index) => addRow(body, row, "td", index + 2));
+  return table;
+}
+
+// Fenced ```mermaid and ```drawing blocks, rendered as widgets by the host app, and tables.
 function findBlocks(doc) {
   const blocks = [];
   for (let n = 1; n <= doc.lines; n++) {
     const line = doc.line(n);
     const open = FENCE_OPEN.exec(line.text);
+    if (!open && /^\s*```/.test(line.text)) {
+      while (n < doc.lines && !FENCE_CLOSE.test(doc.line(n + 1).text)) n++;
+      n++;
+      continue;
+    }
+    if (TABLE_ROW.test(line.text) && n < doc.lines && TABLE_RULE.test(doc.line(n + 1).text)) {
+      n++;
+      while (n < doc.lines && TABLE_ROW.test(doc.line(n + 1).text)) n++;
+      const { to } = doc.line(n);
+      blocks.push({ kind: "table", from: line.from, to, content: doc.sliceString(line.from, to) });
+      continue;
+    }
     if (!open) continue;
     for (let m = n + 1; m <= doc.lines; m++) {
       const end = doc.line(m);
@@ -60,7 +138,7 @@ class BlockWidget extends WidgetType {
     super();
     this.block = block;
     this.hooks = hooks;
-    this.version = hooks.version();
+    this.version = block.kind === "table" ? linkStates(block.content, hooks.isResolved) : hooks.version();
   }
   eq(other) {
     return other.block.kind === this.block.kind && other.block.content === this.block.content && other.version === this.version;
@@ -74,10 +152,20 @@ class BlockWidget extends WidgetType {
     tools.className = "cm-block-tools";
     dom.append(body, tools);
     const position = () => view.posAtDOM(dom);
-    this.hooks.renderBlock(this.block, body, tools, position);
+    if (this.block.kind === "table") body.append(renderTable(this.block.content, this.hooks.isResolved));
+    else this.hooks.renderBlock(this.block, body, tools, position);
     dom.addEventListener("mousedown", (event) => {
       if (event.target.closest(".cm-block-tools")) return;
       event.preventDefault();
+      const link = event.target.closest(".cm-wikilink");
+      if (link && (event.metaKey || event.ctrlKey)) return this.hooks.onOpenLink(link.dataset.title);
+      if (this.block.kind === "table") {
+        const first = view.state.doc.lineAt(position()).number;
+        const offset = Number(event.target.closest("tr")?.dataset.line ?? 0);
+        view.dispatch({ selection: { anchor: view.state.doc.line(first + offset).to - 1 } });
+        view.focus();
+        return;
+      }
       if (this.hooks.onBlockClick?.(this.block, position())) return;
       const line = view.state.doc.lineAt(position());
       const target = line.number < view.state.doc.lines ? view.state.doc.line(line.number + 1).from : line.from;
@@ -105,7 +193,7 @@ function blockField(hooks) {
   };
   return StateField.define({
     create: build,
-    update: (value, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refreshBlocks)) ? build(tr.state) : value),
+    update: (value, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refreshBlocks) || e.is(refreshLinks)) ? build(tr.state) : value),
     provide: (field) => EditorView.decorations.from(field),
   });
 }
@@ -810,7 +898,7 @@ export function create(parent, options = {}) {
     onBlockClick = () => false,
     blockVersion = () => 0,
   } = options;
-  const hooks = { renderBlock, onBlockClick, version: blockVersion };
+  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, version: blockVersion };
 
   const extensions = () => [
     history(),

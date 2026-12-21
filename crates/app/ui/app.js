@@ -14,6 +14,7 @@ const state = {
   items: [],
   outline: [],
   ai: { linked: [], related: [] },
+  backlinks: [],
   allItems: [],
   layout: "list",
   selected: new Set(),
@@ -24,7 +25,7 @@ const state = {
   indexedText: {},
   seenHeads: {},
   explore: null,
-  scopeAll: false,
+  scopeAll: true,
   theme: "system",
   settings: { has_key: false, model: "" },
 };
@@ -46,10 +47,13 @@ const EXTRA_SLASH = [
 ];
 let focusTimer = null;
 let headsTimer = null;
+let shownLinks = "";
+let savedTheme = "system";
 
 const STATUS_ORDER = [null, "active", "on_hold", "done", "dropped"];
 const STATUS_LABELS = { active: "Actif", on_hold: "En pause", done: "Terminé", dropped: "Abandonné" };
 const statusLabel = (status) => STATUS_LABELS[status] ?? "Sans statut";
+const NOTE_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]+)?\]\]/g;
 const TASK_LINE = /^(\s*[-*+] )\[( |x|X)\] (.*)$/;
 const INDEX_MIN_CHANGE = 40;
 const HEADS_MIN_SCORE = 0.6;
@@ -266,7 +270,7 @@ function renderSidebar() {
   const activeBoard = state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null;
   const loose = state.allItems.filter((item) => !item.board_id).length;
   const looseActive = state.view === "loose" || (state.view === "note" && !state.note?.board_id);
-  $("#board-list").replaceChildren(
+  const boardRows = [
     el(
       "li",
       { hidden: state.boards.length === 0 && state.view !== "loose" },
@@ -280,7 +284,7 @@ function renderSidebar() {
     ...state.boards.map((board) =>
       el(
         "li",
-        { class: "board-row" },
+        { class: "board-row", "data-board": board.id },
         el(
           "button",
           {
@@ -290,28 +294,20 @@ function renderSidebar() {
           el("span", { class: "nav-label", text: board.name }),
           el("span", { class: "nav-count", text: board.item_count || "" }),
         ),
-        armable(
-          el(
-            "button",
-            {
-              class: "icon-btn icon-btn-sm board-delete",
-              "aria-label": `Supprimer le board ${board.name}`,
-              title: "Supprimer le board (les notes restent)",
-            },
-            icon("x"),
-          ),
-          async () => {
-            await call("delete_board", { id: board.id });
-            toast(`Board « ${board.name} » supprimé, ses notes sont dans l'accueil`);
-            if (state.view === "board" && state.boardId === board.id) await go("home");
-            await refreshBoards();
-            if (state.view === "note") await loadOutline();
-            else await loadFeed();
+        el(
+          "button",
+          {
+            class: "icon-btn icon-btn-sm board-more",
+            "aria-label": `Actions du board ${board.name}`,
+            title: "Renommer ou supprimer",
+            onclick: (event) => openBoardActions(event.currentTarget, board),
           },
+          icon("more"),
         ),
       ),
     ),
-  );
+  ];
+  if (!$("#board-list .board-rename")) $("#board-list").replaceChildren(...boardRows);
   $("#boards-empty").hidden = state.boards.length > 0;
 
   $("#outline-section").hidden = state.view !== "note";
@@ -337,6 +333,74 @@ function renderSidebar() {
   }
 }
 
+function openBoardActions(anchor, board) {
+  openMenu(
+    anchor,
+    [
+      { value: "rename", label: "Renommer", icon: "pencil" },
+      { value: "delete", label: "Supprimer le board", icon: "trash" },
+    ],
+    null,
+    (action) => (action === "rename" ? renameBoard(board) : confirmBoardDeletion(anchor, board)),
+  );
+}
+
+function confirmBoardDeletion(anchor, board) {
+  openMenu(
+    anchor,
+    [
+      { value: true, label: "Confirmer la suppression", icon: "trash" },
+      { value: false, label: "Garder le board", icon: "x" },
+    ],
+    null,
+    (confirmed) => confirmed && deleteBoard(board),
+    el("p", { class: "pop-text", text: "Ses notes restent dans l'accueil." }),
+  );
+}
+
+async function deleteBoard(board) {
+  await call("delete_board", { id: board.id });
+  toast(`Board « ${board.name} » supprimé, ses notes sont dans l'accueil`);
+  if (state.view === "board" && state.boardId === board.id) await go("home");
+  await refreshBoards();
+  if (state.view === "note") await loadOutline();
+  else await loadFeed();
+}
+
+async function renameBoard(board) {
+  await flushSave();
+  const row = $(`#board-list [data-board="${board.id}"]`);
+  if (!row) return;
+  const input = el("input", { class: "input input-sm board-rename", "aria-label": "Nouveau nom du board", autocomplete: "off" });
+  input.value = board.name;
+  let closed = false;
+  const close = async (save) => {
+    if (closed) return;
+    closed = true;
+    const name = input.value.trim();
+    input.remove();
+    if (save && name && name !== board.name) {
+      await call("rename_board", { id: board.id, name });
+      window.BrainSync?.scheduleAutoSync?.();
+    }
+    await refreshBoards();
+    if (state.view === "note") {
+      renderNoteChrome();
+      renderInspector();
+    } else if ($("#canvas-view").hidden) renderFeed();
+    else $("#canvas-title").textContent = boardName(state.boardId);
+  };
+  input.addEventListener("blur", () => close(true));
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    close(event.key === "Enter");
+  });
+  row.replaceChildren(input);
+  input.focus();
+  input.select();
+}
+
 function showBoardForm() {
   $("#board-form").hidden = false;
   $("#board-name").value = "";
@@ -359,7 +423,6 @@ function showView(name) {
   $("#note-view").hidden = name !== "note";
   $("#feed-view").hidden = name !== "feed";
   $("#canvas-view").hidden = name !== "canvas";
-  $("#dock").hidden = name !== "feed";
   syncMobileViewClasses();
 }
 
@@ -514,6 +577,7 @@ function renderKanban() {
             "button",
             {
               type: "button",
+              tabindex: "0",
               class: "kanban-status-btn",
               "data-status": status ?? "",
               onclick: (event) => {
@@ -539,7 +603,7 @@ function renderKanban() {
               },
               ondragend: () => card.classList.remove("is-dragging"),
             },
-            el("div", { class: "kanban-card-title", text: item.title || UNTITLED }),
+            el("button", { type: "button", tabindex: "0", class: "kanban-card-title", text: item.title || UNTITLED }),
             plainText(item.body) ? el("div", { class: "kanban-card-body", text: plainText(item.body) }) : null,
             el("div", { class: "kanban-card-foot" }, statusBtn),
           );
@@ -651,7 +715,6 @@ function selectEntry(id, range) {
 function renderBulk() {
   const count = state.selected.size;
   $("#bulkbar").hidden = count === 0;
-  $("#dock").hidden = count > 0 || $("#feed-view").hidden;
   $("#bulk-count").textContent = `${count} sélectionnée${count > 1 ? "s" : ""}`;
 }
 
@@ -784,9 +847,9 @@ function entryNode(item) {
   const entry = el("li", { class: classes.filter(Boolean).join(" "), "data-id": item.id }, main, actions);
   if (!trash) {
     entry.addEventListener("click", (event) => {
-      if (event.metaKey || event.ctrlKey || event.shiftKey) selectEntry(item.id, event.shiftKey);
-      else if (state.selected.size) selectEntry(item.id, false);
-      else openNote(item.id, { newTab: event.altKey });
+      if (event.metaKey || event.ctrlKey) openNote(item.id, { newTab: true });
+      else if (event.shiftKey || event.altKey || state.selected.size) selectEntry(item.id, event.shiftKey);
+      else openNote(item.id);
     });
     entry.addEventListener("auxclick", (event) => {
       if (event.button === 1) openNote(item.id, { newTab: true });
@@ -902,6 +965,7 @@ async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   state.view = "note";
   state.note = note;
   state.ai = { linked: [], related: [] };
+  state.backlinks = [];
   state.indexedText[id] ??= `${note.title}\n\n${note.body}`;
   $("#ai-heads").hidden = true;
 
@@ -987,15 +1051,43 @@ function renderNoteChrome() {
   $("#word-count").textContent = `${words} mot${words > 1 ? "s" : ""}`;
   $("#note-status").dataset.status = note.status ?? "";
   $("#note-status-name").textContent = statusLabel(note.status);
-  $("#pin-note").classList.toggle("is-active", Boolean(note.pinned_at));
-  $("#pin-note").title = note.pinned_at ? "Désépingler" : "Épingler";
-  const privBtn = $("#private-note");
-  if (privBtn) {
-    privBtn.classList.toggle("is-active", Boolean(note.private));
-    privBtn.title = note.private ? "Note privée (exclue de l'IA cloud)" : "Marquer comme privée";
-  }
+  $("#pin-note").hidden = !note.pinned_at;
+  $("#private-note").hidden = !note.private;
   window.BrainReminders?.updateNoteBell?.(note);
   window.BrainChat?.onContextChange();
+}
+
+function reminderAnchor() {
+  const bell = $("#remind-note");
+  return bell.offsetParent ? bell : $("#note-more");
+}
+
+function openNoteMenu(anchor) {
+  const note = state.note;
+  const actions = {
+    remind: () => window.BrainReminders?.openNoteReminderPicker(anchor, note),
+    pin: toggleNotePin,
+    private: toggleNotePrivate,
+    review: toggleNoteReview,
+    copy: () => copyMarkdown({ title: $("#title").value, body: editor.getDoc() }),
+    focus: () => toggleFocus(true),
+    trash: () => trashNote(note.id),
+  };
+  openMenu(
+    anchor,
+    [
+      ...(reminderAnchor() === anchor ? [{ value: "remind", label: "Programmer un rappel", icon: "bell" }] : []),
+      { value: "pin", label: note.pinned_at ? "Désépingler" : "Épingler", icon: "pin" },
+      { value: "private", label: note.private ? "Rendre accessible à l'IA" : "Marquer comme privée", icon: "lock" },
+      { value: "review", label: note.next_review_at ? "Retirer des révisions" : "Ajouter aux révisions", icon: "restore" },
+      { value: "copy", label: "Copier en Markdown", icon: "copy" },
+      { value: "focus", label: "Mode focus", icon: "maximize" },
+      { separator: true },
+      { value: "trash", label: "Mettre à la corbeille", icon: "trash" },
+    ],
+    null,
+    (action) => actions[action](),
+  );
 }
 
 function openStatusMenu(anchor, current, onPick) {
@@ -1030,6 +1122,17 @@ async function toggleNotePrivate() {
   state.note.private = next;
   toast(next ? "Note marquée privée : exclue de l'IA cloud" : "Note accessible aux agents IA");
   renderNoteChrome();
+  renderInspector();
+  await refreshBoards();
+}
+
+async function toggleNoteReview() {
+  const note = state.note;
+  const enabled = !note.next_review_at;
+  const updated = await call("set_review", { id: note.id, enabled });
+  Object.assign(note, { next_review_at: updated.next_review_at, review_count: updated.review_count });
+  toast(enabled ? "Ajoutée aux révisions, première demain" : "Retirée des révisions");
+  window.BrainSync?.scheduleAutoSync?.();
   renderInspector();
   await refreshBoards();
 }
@@ -1157,6 +1260,8 @@ async function refreshNoteLinks() {
   ]);
   if (state.note?.id !== note.id) return;
   const title = note.title.trim();
+  state.backlinks = backlinks;
+  if (linksKey() !== shownLinks) renderInspector();
 
   $("#backlinks").replaceChildren(...backlinks.map((item) => linkRow(item, title)));
   $("#backlinks-count").textContent = backlinks.length;
@@ -1204,6 +1309,18 @@ async function onTitleCommit() {
       await refreshNoteLinks();
     },
   });
+}
+
+/** Notes linked by a `[[link]]`, in either direction, without the ones linked by hand. */
+function textLinks() {
+  const manual = state.ai.linked.map((item) => item.id);
+  const cited = [...editor.getDoc().matchAll(NOTE_LINK)].map((match) => findByTitle(match[1]));
+  const found = new Map([...cited, ...state.backlinks].filter(Boolean).map((item) => [item.id, item]));
+  return [...found.values()].filter((item) => item.id !== state.note.id && !manual.includes(item.id));
+}
+
+function linksKey() {
+  return [...state.ai.linked, ...textLinks()].map((item) => `${item.id}:${item.title}`).join();
 }
 
 function hidePreview() {
@@ -1293,17 +1410,16 @@ function popRow(item, label, action, score, terms) {
       terms?.length ? el("span", { class: "pop-row-terms", text: suggestionTerms(terms) }) : null,
     ),
     score === undefined ? null : el("span", { class: "pop-row-score", text: `${Math.round(score * 100)} %` }),
-    el(
-      "button",
-      {
-        class: "pop-row-btn",
-        text: label,
-        onclick: async () => {
-          await action();
-          await refreshAi();
-        },
-      },
-    ),
+    label
+      ? el("button", {
+          class: "pop-row-btn",
+          text: label,
+          onclick: async () => {
+            await action();
+            await refreshAi();
+          },
+        })
+      : null,
     score === undefined
       ? null
       : el(
@@ -1330,14 +1446,15 @@ function renderAiPop() {
     return;
   }
   const { related, linked } = state.ai;
+  const cited = textLinks();
   body.replaceChildren(
     el("div", { class: "pop-label", text: "Notes proches" }),
     ...(related.length
       ? related.map(({ item, score, terms }) => popRow(item, "Lier", () => call("link", { a: id, b: item.id }), score, terms))
       : [el("p", { class: "pop-text", text: "Rien de proche pour l'instant. Écris un peu plus ou ajoute d'autres notes." })]),
     el("div", { class: "pop-label", text: "Liées" }),
-    ...(linked.length
-      ? linked.map((item) => popRow(item, "Retirer", () => call("unlink", { a: id, b: item.id })))
+    ...(linked.length || cited.length
+      ? [...linked.map((item) => popRow(item, "Retirer", () => call("unlink", { a: id, b: item.id }))), ...cited.map((item) => popRow(item))]
       : [el("p", { class: "pop-text", text: "Aucun lien pour l'instant." })]),
     el("button", { class: "pop-action", onclick: () => openExplore(id) }, icon("compass"), "Explorer à partir de cette note"),
   );
@@ -1399,6 +1516,12 @@ function openMenu(anchor, options, currentValue, onPick, footer) {
   );
   if (footer) menu.append(footer);
   placeBelow(menu, anchor, "start");
+}
+
+function moveMenuFocus(step) {
+  const items = [...document.querySelectorAll("#board-menu .menu-item")];
+  const index = items.indexOf(document.activeElement);
+  items[index < 0 && step < 0 ? items.length - 1 : (index + step + items.length) % items.length]?.focus();
 }
 
 function openBoardMenu(anchor, currentId, onPick) {
@@ -1466,6 +1589,8 @@ function renderInspector() {
   const day = new Intl.DateTimeFormat("fr", { day: "numeric", month: "long", year: "numeric" });
 
   const { related, linked } = state.ai;
+  const cited = textLinks();
+  shownLinks = linksKey();
   const btn = (label, run) => el("button", { class: "btn btn-secondary btn-sm", text: label, onclick: run });
   const aiBody = !state.settings.has_key
     ? [
@@ -1525,6 +1650,7 @@ function renderInspector() {
       prop("Statut", statusButton),
       prop("Épinglée", el("button", { class: "prop-value", text: note.pinned_at ? "Oui" : "Non", onclick: toggleNotePin })),
       prop("Privée (hors IA)", el("button", { class: "prop-value", text: note.private ? "Oui" : "Non", onclick: toggleNotePrivate })),
+      prop("À réviser", el("button", { class: "prop-value", text: note.next_review_at ? "Oui" : "Non", onclick: toggleNoteReview })),
       prop("Créée", el("span", { class: "prop-value", text: day.format(new Date(note.created_at)) })),
       prop("Modifiée", el("span", { class: "prop-value", text: ago(note.updated_at) })),
     ),
@@ -1534,15 +1660,18 @@ function renderInspector() {
       "section",
       {},
       el("h2", { class: "inspector-title" }, icon("link"), "Liées"),
-      ...(linked.length
-        ? linked.map((item) =>
-            suggestionNode(item, undefined, null, [
-              btn("Retirer", async () => {
-                await call("unlink", { a: note.id, b: item.id });
-                await refreshAi();
-              }),
-            ]),
-          )
+      ...(linked.length || cited.length
+        ? [
+            ...linked.map((item) =>
+              suggestionNode(item, undefined, null, [
+                btn("Retirer", async () => {
+                  await call("unlink", { a: note.id, b: item.id });
+                  await refreshAi();
+                }),
+              ]),
+            ),
+            ...cited.map((item) => suggestionNode(item, undefined, null, [])),
+          ]
         : [el("p", { class: "sidebar-hint", text: "Aucun lien pour l'instant." })]),
     ),
     revisionsHost,
@@ -1617,15 +1746,16 @@ function applyTheme(id) {
   if (typeof onThemeChanged === "function") onThemeChanged();
 }
 
-async function chooseTheme(id) {
-  applyTheme(id);
+async function saveTheme(id) {
+  savedTheme = id;
   await call("set_pref", { key: "theme", value: id });
 }
 
 function cycleTheme() {
   const index = THEMES.findIndex((t) => t.id === state.theme);
   const next = THEMES[(index + 1) % THEMES.length];
-  chooseTheme(next.id);
+  applyTheme(next.id);
+  saveTheme(next.id);
   toast(`Thème : ${next.label}`);
 }
 
@@ -1639,7 +1769,7 @@ function renderThemePicker() {
           role: "radio",
           "aria-checked": String(theme.id === state.theme),
           class: theme.id === state.theme ? "theme-option is-active" : "theme-option",
-          onclick: () => chooseTheme(theme.id),
+          onclick: () => applyTheme(theme.id),
         },
         el("span", { class: "theme-swatch" }, ...theme.colors.map((c) => el("span", { style: `background:${c}` }))),
         theme.label,
@@ -1684,6 +1814,7 @@ function moveFeedFocus(delta) {
 async function openPalette() {
   await flushSave();
   closeFloating();
+  state.scopeAll = true;
   $("#palette-input").value = "";
   $("#palette").showModal();
   await updatePalette();
@@ -1694,10 +1825,11 @@ const ACTIONS = [
   { label: "Nouvelle note", icon: "plus", kbd: "⌘ N", run: () => newNote() },
   { label: "Note du jour", icon: "calendar", kbd: "⌘ D", run: () => openDaily() },
   { label: "Préparer demain", icon: "sunrise", run: () => window.BrainReminders?.prepareTomorrow({ carryOver: true }) },
-  { label: "Rappel sur cette note", icon: "bell", when: () => state.view === "note", run: () => window.BrainReminders?.openNoteReminderPicker($("#remind-note"), state.note) },
+  { label: "Rappel sur cette note", icon: "bell", when: () => state.view === "note", run: () => window.BrainReminders?.openNoteReminderPicker(reminderAnchor(), state.note) },
   { label: "Nouveau board", icon: "folder", run: () => showBoardForm() },
   { label: "Déplacer vers...", icon: "folder", when: () => state.view === "note", run: () => $("#note-board").click() },
   { label: "Basculer note privée", icon: "lock", when: () => state.view === "note", run: () => toggleNotePrivate() },
+  { label: "Ajouter ou retirer des révisions", icon: "restore", when: () => state.view === "note", run: () => toggleNoteReview() },
   { label: "Tâches", icon: "square-check", kbd: "⌘ 3", run: () => go("tasks") },
   { label: "Synchroniser maintenant", icon: "cloud", run: () => window.BrainSync?.syncNow() },
   { label: "Basculer la barre latérale", icon: "panel-left", kbd: "⌘ \\", run: () => toggleSidebar() },
@@ -1919,7 +2051,11 @@ async function openSettings(section) {
 }
 
 async function onSettingsClose() {
-  if ($("#settings").returnValue !== "save") return;
+  if ($("#settings").returnValue !== "save") {
+    if (state.theme !== savedTheme) applyTheme(savedTheme);
+    return;
+  }
+  if (state.theme !== savedTheme) await saveTheme(state.theme);
   const key = $("#api-key").value.trim();
   await call("save_settings", {
     apiKey: key || null,
@@ -1980,7 +2116,7 @@ async function checkUpdate({ manual = false } = {}) {
 
 const TOUR = [
   {
-    target: "#dock-new",
+    target: "#feed-new",
     title: "Capture une idée",
     text: "Une note par idée. Elle s'enregistre toute seule pendant que tu écris.",
   },
@@ -2002,7 +2138,7 @@ const TOUR = [
 ];
 
 async function startTour() {
-  if (state.view === "note") await back();
+  if (state.view !== "home") await go("home");
   tourStep = 0;
   showTourStep();
 }
@@ -2022,7 +2158,7 @@ function showTourStep() {
 
   const rect = target.getBoundingClientRect();
   const { offsetWidth: width, offsetHeight: height } = card;
-  card.classList.remove("arrow-left", "arrow-down");
+  card.classList.remove("arrow-left", "arrow-up");
   if (target.closest(".sidebar")) {
     const top = Math.max(12, Math.min(rect.top + rect.height / 2 - 28, window.innerHeight - height - 12));
     card.style.left = `${rect.right + 16}px`;
@@ -2032,9 +2168,9 @@ function showTourStep() {
   } else {
     const left = Math.max(12, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 12));
     card.style.left = `${left}px`;
-    card.style.top = `${rect.top - height - 16}px`;
+    card.style.top = `${rect.bottom + 16}px`;
     card.style.setProperty("--arrow-x", `${rect.left + rect.width / 2 - left}px`);
-    card.classList.add("arrow-down");
+    card.classList.add("arrow-up");
   }
   $("#tour-next").focus();
 }
@@ -2064,7 +2200,13 @@ $("#prepare-tomorrow-btn")?.addEventListener("click", () => window.BrainReminder
 $("#private-note")?.addEventListener("click", toggleNotePrivate);
 $("#chat-note")?.addEventListener("click", () => window.BrainChat?.toggle());
 $("#nav-chat")?.addEventListener("click", () => window.BrainChat?.toggle());
-$("#focus-note").addEventListener("click", () => toggleFocus(true));
+let titleWidth = 0;
+new ResizeObserver(([{ contentRect }]) => {
+  if (contentRect.width === titleWidth) return;
+  titleWidth = contentRect.width;
+  autosize($("#title"));
+}).observe($("#title"));
+$("#note-more").addEventListener("click", (event) => openNoteMenu(event.currentTarget));
 $("#focus-exit").addEventListener("click", () => toggleFocus(false));
 $("#inspector-toggle").addEventListener("click", () => setInspector(!state.inspector));
 $("#ai-heads").addEventListener("click", () => {
@@ -2104,7 +2246,6 @@ $("#bulk-trash").addEventListener("click", async () => {
 });
 $("#nav-trash").addEventListener("click", () => go("trash"));
 $("#nav-search").addEventListener("click", openPalette);
-$("#dock-search").addEventListener("click", openPalette);
 $("#add-board").addEventListener("click", showBoardForm);
 $("#board-form").addEventListener("submit", submitBoardForm);
 $("#board-name").addEventListener("blur", () => ($("#board-form").hidden = true));
@@ -2112,7 +2253,6 @@ $("#board-name").addEventListener("keydown", (e) => {
   if (e.key === "Escape") $("#board-form").hidden = true;
 });
 $("#open-settings").addEventListener("click", () => openSettings());
-$("#dock-settings").addEventListener("click", () => openSettings());
 $("#settings-close")?.addEventListener("click", () => $("#settings").close("cancel"));
 $("#chat-backend")?.addEventListener("change", updateChatBackendFields);
 document.querySelectorAll(".settings-tab").forEach((btn) =>
@@ -2129,7 +2269,6 @@ $("#tour-next").addEventListener("click", () => {
 });
 
 $("#feed-new").addEventListener("click", newNote);
-$("#dock-new").addEventListener("click", newNote);
 $("#empty-action").addEventListener("click", newNote);
 $("#sort").addEventListener("change", renderFeed);
 armable($("#empty-trash"), async () => {
@@ -2156,8 +2295,6 @@ $("#note-board").addEventListener("click", (event) => {
     await Promise.all([refreshBoards(), loadOutline()]);
   });
 });
-$("#copy-note").addEventListener("click", () => copyMarkdown({ title: $("#title").value, body: editor.getDoc() }));
-$("#trash-note").addEventListener("click", () => trashNote(state.note.id));
 $("#ai-toggle").addEventListener("click", toggleAi);
 $("#ai-dots").addEventListener("click", toggleAi);
 
@@ -2182,6 +2319,8 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Meta" || event.key === "Control") document.body.classList.add("mod-down");
   if (event.defaultPrevented) return;
   const mod = event.metaKey || event.ctrlKey;
+  // On AZERTY the digits need Shift, so the key pressed reads "&" or "é" instead of "1" or "2".
+  const digit = /^(?:Digit|Numpad)([1-4])$/.exec(event.code)?.[1];
   if (mod && event.shiftKey && event.key.toLowerCase() === "f") {
     event.preventDefault();
     toggleFocus();
@@ -2213,15 +2352,26 @@ document.addEventListener("keydown", (event) => {
   } else if (mod && event.key === "\\") {
     event.preventDefault();
     toggleSidebar();
-  } else if (mod && !event.shiftKey && ["1", "2", "3", "4"].includes(event.key)) {
+  } else if (mod && !event.shiftKey && digit) {
     event.preventDefault();
     if ($("#palette").open) $("#palette").close();
-    if (event.key === "1") openDaily();
-    else if (event.key === "2") go("home");
-    else if (event.key === "3") go("tasks");
-    else if (event.key === "4") go("trash");
+    if (digit === "1") openDaily();
+    else if (digit === "2") go("home");
+    else if (digit === "3") go("tasks");
+    else if (digit === "4") go("trash");
+  } else if (!mod && !$("#board-menu").hidden && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    event.preventDefault();
+    moveMenuFocus(event.key === "ArrowDown" ? 1 : -1);
+  } else if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
+    if (tourStep >= 0) endTour();
+    else if (!$("#ai-pop").hidden || !$("#board-menu").hidden) closeFloating();
+    else if (window.BrainChat?.isOpen()) window.BrainChat.close();
+    else if (document.body.classList.contains("focus-mode")) toggleFocus(false);
+    else if (state.selected.size) clearSelection();
+    else if (state.view === "note") back();
   } else if (
     !mod &&
+    $("#board-menu").hidden &&
     !document.querySelector("dialog[open]") &&
     !event.target.closest("input, textarea, select, [contenteditable], .cm-editor") &&
     !$("#feed-view").hidden &&
@@ -2240,13 +2390,6 @@ document.addEventListener("keydown", (event) => {
         focused.click();
       }
     }
-  } else if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
-    if (tourStep >= 0) endTour();
-    else if (!$("#ai-pop").hidden || !$("#board-menu").hidden) closeFloating();
-    else if (window.BrainChat?.isOpen()) window.BrainChat.close();
-    else if (document.body.classList.contains("focus-mode")) toggleFocus(false);
-    else if (state.selected.size) clearSelection();
-    else if (state.view === "note") back();
   }
 });
 
@@ -2263,6 +2406,27 @@ window.addEventListener("beforeunload", () => flushSave());
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) flushSave();
   else window.BrainReminders?.refresh?.();
+});
+
+const MENU_ACTIONS = {
+  settings: () => openSettings(),
+  "new-note": () => newNote(),
+  today: () => openDaily(),
+  "close-tab": () => state.view === "note" && closeTab(state.tabIndex),
+  search: () => openPalette(),
+  home: () => go("home"),
+  tasks: () => go("tasks"),
+  trash: () => go("trash"),
+  sidebar: () => toggleSidebar(),
+  inspector: () => setInspector(!state.inspector),
+  chat: () => window.BrainChat?.toggle(),
+  focus: () => toggleFocus(),
+  tour: () => startTour(),
+};
+
+window.__TAURI__.event?.listen("menu-action", ({ payload }) => {
+  if ($("#palette").open) $("#palette").close();
+  if (!document.querySelector("dialog[open]")) MENU_ACTIONS[payload]?.();
 });
 
 window.__TAURI__.event?.listen("capture-saved", async ({ payload: [item, line] }) => {
@@ -2289,6 +2453,7 @@ function syncMobileViewClasses() {
   $("#mnav-home")?.classList.toggle("is-active", state.view === "home");
   $("#mnav-today")?.classList.toggle("is-active", Boolean(state.view === "note" && state.note?.daily_date));
   $("#mnav-chat")?.classList.toggle("is-active", Boolean(window.BrainChat?.isOpen?.()));
+  document.querySelectorAll(".mobile-nav-item").forEach((item) => item.setAttribute("aria-current", item.classList.contains("is-active") ? "page" : "false"));
 }
 
 function applyMobilePlatformCopy(mobile) {
@@ -2483,7 +2648,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   document.body.classList.toggle("is-mobile", Boolean(platform?.mobile));
   applyMobilePlatformCopy(Boolean(platform?.mobile));
   state.settings = settings;
-  applyTheme(theme ?? "system");
+  savedTheme = theme ?? "system";
+  applyTheme(savedTheme);
   // The app can be killed while an empty note is open, which happens often on iOS.
   const staleDraft = localStorage.getItem(DRAFT_KEY);
   if (staleDraft) {

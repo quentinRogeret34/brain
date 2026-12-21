@@ -1224,8 +1224,8 @@
   function renderReviewsDom() {
     const host = syncState.reviewHost;
     if (!host) return;
-    // On a phone the open list would push the notes below the fold.
-    syncState.reviewsCollapsed ??= Boolean(state.platform?.mobile);
+    // Open, the list would push the notes below the fold.
+    syncState.reviewsCollapsed ??= true;
     const items = syncState.dueItems;
     if (!items.length) {
       host.hidden = true;
@@ -1303,6 +1303,22 @@
                   ratingButton(item, "again", "À revoir"),
                   ratingButton(item, "good", "Bien"),
                   ratingButton(item, "easy", "Facile"),
+                ),
+                el(
+                  "button",
+                  {
+                    type: "button",
+                    class: "icon-btn icon-btn-sm",
+                    title: "Retirer des révisions",
+                    "aria-label": `Retirer ${item.title || UNTITLED} des révisions`,
+                    onclick: async () => {
+                      await call("set_review", { id: item.id, enabled: false });
+                      syncState.dueItems = syncState.dueItems.filter((i) => i.id !== item.id);
+                      renderReviewsDom();
+                      toast("Retirée des révisions");
+                    },
+                  },
+                  uiIcon("x"),
                 ),
               ),
             );

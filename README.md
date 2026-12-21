@@ -31,7 +31,7 @@
 **Écrire**
 - Éditeur Markdown (CodeMirror 6) : titres stylés, commandes `/`, barre de format à la sélection, cases à cocher cliquables.
 - Liens `[[Titre]]` avec autocomplétion, création de la note au ⌘ clic, aperçu au survol, rétroliens et mentions non liées.
-- Note du jour (⌘D) et capture rapide depuis n'importe où (⌘⇧Espace).
+- Note du jour (⌘D) et capture rapide depuis n'importe où (⌘⇧Espace), qui comprend « rappelle-moi demain 9h de... ».
 - Historique des versions, notes privées, mode focus avec minuteur.
 
 **Illustrer**
@@ -47,7 +47,7 @@
 **Relier avec l'IA**
 - Embeddings via OpenRouter : notes proches avec les mots en commun, suggestions à lier ou ignorer, exploration de proche en proche, liens proposés en pointillés sur le canvas.
 - Chat & Agents (⌘J) : chat sur tes notes avec citations, rédacteur, recherche web, Mermaid, classifieur, coach cognitif. Les modifications proposées s'appliquent après validation.
-- Révision espacée des notes depuis l'accueil.
+- Révision espacée, depuis l'accueil, des notes que tu choisis.
 
 **Connecter**
 - Serveur MCP `brain-mcp` : Claude Code, Claude Desktop ou tout agent MCP peut chercher, lire, créer et relier tes notes.
@@ -193,10 +193,13 @@ Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentiel
 | ⌘N | Nouvelle note |
 | ⌘D | Note du jour |
 | ⌘⇧Espace | Capture rapide (partout dans macOS) |
-| ⌘⇧I | Panneau latéral |
+| ⌘⇧I | Panneau de la note |
+| ⌃⌘S | Barre latérale |
 | ⌘⇧F | Mode focus |
 | ⌘W | Fermer l'onglet |
 | ⌘, | Réglages |
+| ⌘ clic | Ouvrir une note dans un nouvel onglet |
+| ⌥ clic, ⇧ clic | Sélectionner des notes |
 | `/` | Insérer un bloc, un diagramme ou un dessin |
 | `[[` | Lier une note |
 

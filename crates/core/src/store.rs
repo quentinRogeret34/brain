@@ -180,6 +180,8 @@ CREATE TABLE reminders (
 );
 CREATE INDEX reminders_due ON reminders(status, remind_at);
 CREATE INDEX reminders_item ON reminders(item_id);
+", "
+ALTER TABLE boards ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
 "];
 
 pub const STATUSES: &[&str] = &["active", "on_hold", "done", "dropped"];
@@ -333,6 +335,9 @@ pub struct Board {
     pub id: String,
     pub name: String,
     pub created_at: i64,
+    /// Last rename, 0 when never renamed or exported by a version that did not record it.
+    #[serde(default)]
+    pub updated_at: i64,
     #[serde(default)]
     pub item_count: i64,
 }
@@ -894,6 +899,7 @@ impl Store {
             id: uuid::Uuid::new_v4().to_string(),
             name: name.into(),
             created_at: now_ms(),
+            updated_at: 0,
             item_count: 0,
         };
         self.conn.execute(
@@ -905,7 +911,7 @@ impl Store {
 
     pub fn list_boards(&self) -> Result<Vec<Board>> {
         let mut stmt = self.conn.prepare(
-            "SELECT boards.id, boards.name, boards.created_at,
+            "SELECT boards.id, boards.name, boards.created_at, boards.updated_at,
                     (SELECT COUNT(*) FROM items WHERE items.board_id = boards.id AND items.deleted_at IS NULL)
              FROM boards ORDER BY boards.name COLLATE NOCASE",
         )?;
@@ -915,11 +921,27 @@ impl Store {
                     id: row.get(0)?,
                     name: row.get(1)?,
                     created_at: row.get(2)?,
-                    item_count: row.get(3)?,
+                    updated_at: row.get(3)?,
+                    item_count: row.get(4)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
         Ok(boards)
+    }
+
+    pub fn rename_board(&self, id: &str, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            bail!("le nom du board est vide");
+        }
+        let changed = self.conn.execute(
+            "UPDATE boards SET name = ?2, updated_at = MAX(updated_at + 1, ?3) WHERE id = ?1",
+            params![id, name, now_ms()],
+        )?;
+        if changed == 0 {
+            bail!("board introuvable : {id}");
+        }
+        Ok(())
     }
 
     /// Deletes the board only; its notes stay, without a board.
@@ -928,6 +950,7 @@ impl Store {
         Ok(())
     }
 
+    /// Notes whose title holds every searched word come first, then the full-text rank.
     pub fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Item>> {
         let query = fts_query(query);
         if query.is_empty() {
@@ -936,10 +959,12 @@ impl Store {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {ITEM_COLUMNS} FROM items_fts
              JOIN items ON items.rowid = items_fts.rowid
-             WHERE items_fts MATCH ?1 AND items.deleted_at IS NULL ORDER BY rank LIMIT ?2"
+             WHERE items_fts MATCH ?1 AND items.deleted_at IS NULL
+             ORDER BY items_fts.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?3) DESC, rank
+             LIMIT ?2"
         ))?;
         let items = stmt
-            .query_map(params![query, limit as i64], row_to_item)?
+            .query_map(params![query, limit as i64, format!("title : ({query})")], row_to_item)?
             .collect::<Result<_, _>>()?;
         Ok(items)
     }
@@ -1266,22 +1291,30 @@ impl Store {
         Ok(())
     }
 
-    /// Non-deleted notes that are due for spaced-repetition review, oldest due first.
+    /// Adds the note to spaced repetition, first due the next day, or takes it out.
+    pub fn set_review(&self, id: &str, enabled: bool) -> Result<Item> {
+        let next = enabled.then(|| now_ms() + DAY_MS);
+        self.conn.execute(
+            "UPDATE items SET review_count = 0, next_review_at = ?2 WHERE id = ?1",
+            params![id, next],
+        )?;
+        self.touch_item(id)?;
+        match self.get_item(id)? {
+            Some(item) => Ok(item),
+            None => bail!("note introuvable : {id}"),
+        }
+    }
+
+    /// Notes the user put in spaced repetition that are due, oldest due first.
     pub fn due_for_review(&self, limit: usize) -> Result<Vec<Item>> {
-        let now = now_ms();
-        let cutoff = now - DAY_MS;
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {ITEM_COLUMNS} FROM items
-             WHERE deleted_at IS NULL
-               AND (
-                   (next_review_at IS NOT NULL AND next_review_at <= ?1)
-                   OR (next_review_at IS NULL AND updated_at <= ?2 AND TRIM(body) != '')
-               )
-             ORDER BY COALESCE(next_review_at, updated_at + {DAY_MS}) ASC
-             LIMIT ?3"
+             WHERE deleted_at IS NULL AND next_review_at <= ?1
+             ORDER BY next_review_at ASC
+             LIMIT ?2"
         ))?;
         let items = stmt
-            .query_map(params![now, cutoff, limit as i64], row_to_item)?
+            .query_map(params![now_ms(), limit as i64], row_to_item)?
             .collect::<Result<_, _>>()?;
         Ok(items)
     }
@@ -1686,12 +1719,14 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         let mut report = MergeReport::default();
 
-        // 1. Boards: insert if missing.
+        // 1. Boards: insert if missing, or rename if the remote rename is newer.
         for board in &remote.boards {
             let changed = tx.execute(
-                "INSERT OR IGNORE INTO boards (id, workspace_id, name, created_at)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![board.id, LOCAL_WORKSPACE, board.name, board.created_at],
+                "INSERT INTO boards (id, workspace_id, name, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at
+                 WHERE excluded.updated_at > boards.updated_at",
+                params![board.id, LOCAL_WORKSPACE, board.name, board.created_at, board.updated_at],
             )?;
             if changed > 0 {
                 report.boards_merged += 1;
@@ -2707,6 +2742,7 @@ mod tests {
                      ALTER TABLE items DROP COLUMN status;
                      ALTER TABLE items DROP COLUMN private; ALTER TABLE items DROP COLUMN review_count;
                      ALTER TABLE items DROP COLUMN next_review_at;
+                     ALTER TABLE boards DROP COLUMN updated_at;
                      ALTER TABLE embeddings DROP COLUMN source_updated_at;
                      DROP TABLE dismissed_suggestions; DROP TABLE board_nodes; DROP TABLE drawings;
                      DROP TABLE chat_messages; DROP TABLE chat_threads; DROP TABLE note_revisions;
@@ -2937,28 +2973,69 @@ mod tests {
     }
 
     #[test]
+    fn review_is_opt_in() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store.create_note("n", "texte", None).unwrap();
+        let before = now_ms();
+        let added = store.set_review(&note.id, true).unwrap();
+        assert!(added.next_review_at.unwrap() >= before + DAY_MS);
+        assert!(added.updated_at > note.updated_at);
+        store.mark_reviewed(&note.id, "good").unwrap();
+        let removed = store.set_review(&note.id, false).unwrap();
+        assert_eq!((removed.next_review_at, removed.review_count), (None, 0));
+        assert!(store.set_review("absent", true).is_err());
+    }
+
+    #[test]
+    fn search_ranks_title_matches_first() {
+        let store = Store::open_in_memory().unwrap();
+        store.create_note("Entretien Yanis", "plan plan plan", None).unwrap();
+        let wanted = store
+            .create_note("Plan de lancement de la version 1.0", &"une phrase sans rapport. ".repeat(40), None)
+            .unwrap();
+        assert_eq!(store.search_text("plan", 10).unwrap()[0].id, wanted.id);
+    }
+
+    #[test]
+    fn board_renames_sync_and_the_latest_wins() {
+        let a = Store::open_in_memory().unwrap();
+        let b = Store::open_in_memory().unwrap();
+        let board = a.create_board("Projet").unwrap();
+        b.merge_snapshot(&a.export_snapshot("a").unwrap()).unwrap();
+        let old = b.export_snapshot("b").unwrap();
+
+        assert!(a.rename_board(&board.id, "  ").is_err());
+        assert!(a.rename_board("absent", "x").is_err());
+        a.rename_board(&board.id, " Produit ").unwrap();
+        assert_eq!(a.merge_snapshot(&old).unwrap().boards_merged, 0);
+        assert_eq!(b.merge_snapshot(&a.export_snapshot("a").unwrap()).unwrap().boards_merged, 1);
+        assert_eq!(b.list_boards().unwrap()[0].name, "Produit");
+        assert_eq!(a.list_boards().unwrap()[0].name, "Produit");
+    }
+
+    #[test]
     fn spaced_repetition_due_order_and_intervals() {
         let store = Store::open_in_memory().unwrap();
         let now = now_ms();
 
-        // Fresh note (< 24h old): not due
+        // Note just added to review: due tomorrow
         let fresh = store.create_note("Fresh", "some content", None).unwrap();
-        // Old note with empty body: not due
-        let empty_old = store.create_note("Empty", "   ", None).unwrap();
+        // Old note that nobody asked to review: not due
+        let unasked = store.create_note("Unasked", "body text", None).unwrap();
         store
             .conn
             .execute(
                 "UPDATE items SET updated_at = ?2 WHERE id = ?1",
-                params![empty_old.id, now - 5 * DAY_MS],
+                params![unasked.id, now - 5 * DAY_MS],
             )
             .unwrap();
-        // Old note with body (> 24h old, never reviewed): due at updated_at + 1d = now - 2d
+        // Old note put in review, never reviewed yet: due now - 2d
         let unreviewed = store.create_note("Unreviewed", "body text", None).unwrap();
         store
             .conn
             .execute(
-                "UPDATE items SET updated_at = ?2 WHERE id = ?1",
-                params![unreviewed.id, now - 3 * DAY_MS],
+                "UPDATE items SET next_review_at = ?2 WHERE id = ?1",
+                params![unreviewed.id, now - 2 * DAY_MS],
             )
             .unwrap();
         // Overdue scheduled note: due at now - 4d (oldest due)

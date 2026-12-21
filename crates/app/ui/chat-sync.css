@@ -1270,6 +1270,15 @@ body.is-resizing-chat .chat-resizer::after {
   color: var(--text);
 }
 
+.review-note-btn .chip {
+  display: block;
+  flex-shrink: 100;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: var(--space-5);
+}
+
 .review-note-btn:hover .review-note-title {
   color: var(--accent-ink);
 }
