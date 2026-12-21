@@ -56,6 +56,7 @@
     lastSync: null,
     autoSync: true,
     detected: [],
+    googleBuiltin: false,
     stats: { notes: 0, boards: 0, reminders: 0 },
     syncing: false,
     testing: false,
@@ -219,6 +220,35 @@
         text: status?.message ? `${target.label} activé · ${status.message}` : `${target.label} activé · ${msg}`,
       };
       toast(`${target.label} connecté et synchronisé`);
+      startAutoSyncLoops();
+    } catch (err) {
+      syncState.feedback = { ok: false, text: String(err) };
+    } finally {
+      syncState.activatingId = null;
+      await refreshStatus();
+      renderSettingsDom();
+    }
+  }
+
+  function googleReady() {
+    return syncState.googleBuiltin || (hasSecret("gdrive_client_id") && hasSecret("gdrive_client_secret"));
+  }
+
+  async function connectGoogle({ clientId = null, clientSecret = null } = {}) {
+    if (syncState.activatingId) return;
+    syncState.activatingId = "google_drive";
+    syncState.feedback = { ok: true, text: "Termine la connexion dans ton navigateur…" };
+    renderSettingsDom();
+
+    try {
+      await invoke("google_drive_connect", { clientId, clientSecret });
+      applyConfigPayload(await invoke("get_sync_config"));
+      const status = await syncNow({ silent: true });
+      syncState.feedback = {
+        ok: true,
+        text: status?.message ? `Google Drive connecté · ${status.message}` : "Google Drive connecté",
+      };
+      toast("Google Drive connecté et synchronisé");
       startAutoSyncLoops();
     } catch (err) {
       syncState.feedback = { ok: false, text: String(err) };
@@ -548,17 +578,56 @@
         placeholder: hasSecret("gdrive_client_secret") ? "Enregistrée" : "Optionnel",
       });
 
+      const connected = hasSecret("gdrive_refresh_token");
+      const busy = syncState.activatingId === "google_drive";
+      const connectBtn = el(
+        "button",
+        {
+          type: "button",
+          class: "btn btn-primary btn-sm",
+          disabled: Boolean(syncState.activatingId),
+          onclick: () =>
+            connectGoogle({
+              clientId: refs.gdriveClientId.value.trim() || null,
+              clientSecret: refs.gdriveClientSecret.value.trim() || null,
+            }),
+        },
+        uiIcon("cloud"),
+        el("span", { text: busy ? "Connexion…" : connected ? "Reconnecter Google" : "Se connecter avec Google" }),
+      );
+      const clientFields = el(
+        "div",
+        { class: "sync-grid" },
+        buildField("Client ID", refs.gdriveClientId),
+        buildField("Client Secret", refs.gdriveClientSecret),
+      );
+
       return el(
         "div",
         { class: "sync-fields" },
-        buildField("Access Token OAuth", refs.gdriveAccessToken, "Astuce : si Google Drive Bureau est installé sur ton Mac, utilise plutôt la carte 1 clic ci-dessus !"),
+        el(
+          "div",
+          { class: connected ? "sync-auth-pill is-ready" : "sync-auth-pill" },
+          uiIcon(connected ? "check-circle" : "cloud"),
+          el("span", {
+            text: connected
+              ? "Compte Google connecté. Le jeton se renouvelle tout seul."
+              : "Brain ouvre ton navigateur, tu autorises l'accès, c'est tout.",
+          }),
+        ),
+        syncState.googleBuiltin
+          ? null
+          : el("span", { class: "field-hint", text: "Une seule fois : colle l'ID client et le secret de ton projet Google Cloud (fichier JSON téléchargé)." }),
+        syncState.googleBuiltin ? null : clientFields,
+        el("div", { class: "sync-backup-actions" }, connectBtn),
         el(
           "details",
           { class: "sync-advanced" },
-          el("summary", { class: "sync-advanced-toggle", text: "Dossier, fichier et renouvellement automatique" }),
+          el("summary", { class: "sync-advanced-toggle", text: "Dossier, fichier et jetons manuels" }),
           el("div", { class: "sync-grid" }, buildField("Nom du fichier", refs.gdriveFileName), buildField("ID de dossier (optionnel)", refs.gdriveFolderId)),
+          buildField("Access Token OAuth", refs.gdriveAccessToken),
           buildField("Refresh Token", refs.gdriveRefreshToken),
-          el("div", { class: "sync-grid" }, buildField("Client ID", refs.gdriveClientId), buildField("Client Secret", refs.gdriveClientSecret)),
+          syncState.googleBuiltin ? clientFields : null,
         ),
       );
     }
@@ -637,8 +706,33 @@
     );
   }
 
+  function renderGoogleQuickCard() {
+    const active = syncState.config.provider === "google_drive" && hasSecret("gdrive_refresh_token");
+    const busy = syncState.activatingId === "google_drive";
+    return el(
+      "button",
+      {
+        type: "button",
+        class: active ? "sync-quick-card is-active" : "sync-quick-card",
+        disabled: Boolean(syncState.activatingId),
+        onclick: () => connectGoogle(),
+      },
+      el(
+        "div",
+        { class: "sync-quick-top" },
+        el("span", { class: "sync-quick-name" }, uiIcon("cloud"), "Google Drive"),
+        el("span", {
+          class: active ? "sync-quick-badge is-active" : "sync-quick-badge",
+          text: busy ? "Connexion…" : active ? "Actif" : "1 clic · compte Google",
+        }),
+      ),
+      el("span", { class: "sync-quick-detail", text: "Connexion dans ton navigateur · aucun jeton à copier" }),
+    );
+  }
+
   function renderDetectedTargets() {
-    if (!syncState.detected.length) return null;
+    const showGoogle = googleReady();
+    if (!syncState.detected.length && !showGoogle) return null;
     return el(
       "div",
       { class: "settings-card" },
@@ -674,6 +768,7 @@
             el("span", { class: "sync-quick-detail", text: t.detail }),
           );
         }),
+        showGoogle ? renderGoogleQuickCard() : null,
       ),
     );
   }
@@ -840,6 +935,7 @@
       applyConfigPayload(cfgRes);
       if (envRes) {
         syncState.detected = envRes.targets || [];
+        syncState.googleBuiltin = Boolean(envRes.google_builtin);
         syncState.stats = envRes.stats || syncState.stats;
         if (typeof envRes.auto_sync === "boolean") syncState.autoSync = envRes.auto_sync;
       }

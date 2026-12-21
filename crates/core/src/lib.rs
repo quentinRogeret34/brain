@@ -2,6 +2,7 @@ mod agent;
 mod cli_agent;
 pub mod connectors;
 mod embed;
+mod google_oauth;
 pub mod reminders;
 mod store;
 mod sync;
@@ -19,6 +20,7 @@ pub use connectors::{
     ExternalResource,
 };
 pub use embed::OpenRouter;
+pub use google_oauth::{GOOGLE_DRIVE_APPDATA_SCOPE, GOOGLE_DRIVE_SCOPE, GoogleAuthRequest, GoogleTokens};
 pub use reminders::{
     DailyRitualConfig, ParsedReminderTag, RECURRENCES, Reminder, SyncReminder,
     check_task_line_in_body, extract_open_tasks, format_canonical_tag, french_daily_title,

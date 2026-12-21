@@ -34,6 +34,8 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          BRAIN_GOOGLE_CLIENT_ID: ${{ secrets.BRAIN_GOOGLE_CLIENT_ID }}
+          BRAIN_GOOGLE_CLIENT_SECRET: ${{ secrets.BRAIN_GOOGLE_CLIENT_SECRET }}
         run: npx -y @tauri-apps/cli@2 build --bundles app,dmg --config '{"bundle":{"externalBin":["binaries/brain-mcp"]}}'
 
       - name: Collect artifacts
