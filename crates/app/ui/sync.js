@@ -920,6 +920,92 @@
         ),
         el("div", { class: "sync-backup-actions" }, exportBtn, importBtn),
       ),
+      renderTransferRow(),
+    );
+  }
+
+  function renderTransferRow() {
+    const mobile = Boolean(state.platform?.mobile);
+    if (!mobile) {
+      return el(
+        "div",
+        { class: "settings-row" },
+        el(
+          "div",
+          { class: "settings-row-text" },
+          el("span", { class: "field-label", text: "Connecter un autre appareil" }),
+          el("span", { class: "field-hint", text: "Copie la connexion puis colle-la dans Brain sur ton iPhone. Le code contient tes accès : ne le partage pas." }),
+        ),
+        el(
+          "div",
+          { class: "sync-backup-actions" },
+          el(
+            "button",
+            {
+              type: "button",
+              class: "btn btn-secondary btn-sm",
+              onclick: async () => {
+                try {
+                  await navigator.clipboard.writeText(await invoke("export_sync_transfer"));
+                  toast("Connexion copiée : colle-la dans Brain sur ton iPhone");
+                } catch (err) {
+                  toast(String(err), { error: true });
+                }
+              },
+            },
+            uiIcon("copy"),
+            el("span", { text: "Copier la connexion" }),
+          ),
+        ),
+      );
+    }
+
+    const codeInput = el("input", {
+      class: "input",
+      type: "password",
+      autocomplete: "off",
+      placeholder: "brain-sync:...",
+    });
+    return el(
+      "div",
+      { class: "settings-row" },
+      el(
+        "div",
+        { class: "settings-row-text" },
+        el("span", { class: "field-label", text: "Connexion depuis le Mac" }),
+        el("span", { class: "field-hint", text: "Sur le Mac : Réglages, Synchronisation, Copier la connexion. Puis colle le code ici." }),
+        codeInput,
+      ),
+      el(
+        "div",
+        { class: "sync-backup-actions" },
+        el(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-primary btn-sm",
+            onclick: async () => {
+              try {
+                let code = codeInput.value.trim();
+                if (!code) code = (await navigator.clipboard.readText()).trim();
+                await invoke("import_sync_transfer", { code });
+                applyConfigPayload(await invoke("get_sync_config"));
+                const status = await syncNow({ silent: true });
+                syncState.feedback = { ok: true, text: status?.message ? `Connecté · ${status.message}` : "Connecté" };
+                toast("Connexion importée et synchronisée");
+                startAutoSyncLoops();
+              } catch (err) {
+                syncState.feedback = { ok: false, text: String(err) };
+                toast(String(err), { error: true });
+              }
+              await refreshStatus();
+              renderSettingsDom();
+            },
+          },
+          uiIcon("cloud"),
+          el("span", { text: "Coller la connexion" }),
+        ),
+      ),
     );
   }
 

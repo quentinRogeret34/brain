@@ -1822,6 +1822,9 @@ async function openSettings(section) {
   setSettingsTab(typeof section === "string" ? section : activeSettingsTab);
   $("#settings").returnValue = "";
   $("#settings").showModal();
+  const activeTab = document.querySelector(".settings-tab.is-active");
+  activeTab?.focus({ preventScroll: true });
+  activeTab?.scrollIntoView({ block: "nearest", inline: "center" });
 }
 
 async function onSettingsClose() {

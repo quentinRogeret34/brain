@@ -8,6 +8,7 @@ name = "brain_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
+base64 = "0.22"
 brain-core = { path = "../core" }
 chrono = { version = "0.4", features = ["clock"] }
 keyring = { version = "3", features = ["apple-native"] }

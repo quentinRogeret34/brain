@@ -15,7 +15,9 @@ use brain_core::{
     detect_cli_backends, pick_auto_backend, run_cli_agent,
 };
 use chrono::{Duration as ChronoDuration, Local};
-use serde::Serialize;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -1774,6 +1776,44 @@ fn save_sync_config(state: State<AppState>, config: SyncConfig, secrets: SyncSec
         .map_err(err)
 }
 
+const SYNC_TRANSFER_PREFIX: &str = "brain-sync:";
+
+#[derive(Serialize, Deserialize)]
+struct SyncTransfer {
+    config: SyncConfig,
+    secrets: SyncSecrets,
+}
+
+#[tauri::command]
+fn export_sync_transfer(state: State<AppState>) -> CmdResult<String> {
+    let config = load_sync_config(&state.store.lock().unwrap());
+    if matches!(config, SyncConfig::None | SyncConfig::LocalFolder { .. }) {
+        return Err("Connecte d'abord un stockage en ligne (Google Drive, S3, WebDAV ou Gist).".into());
+    }
+    let raw = serde_json::to_vec(&SyncTransfer { config, secrets: load_sync_secrets() }).map_err(err)?;
+    Ok(format!("{SYNC_TRANSFER_PREFIX}{}", URL_SAFE_NO_PAD.encode(raw)))
+}
+
+#[tauri::command]
+fn import_sync_transfer(state: State<AppState>, code: String) -> CmdResult<()> {
+    apply_sync_transfer(&state.store.lock().unwrap(), &code)
+}
+
+fn apply_sync_transfer(store: &Store, code: &str) -> CmdResult<()> {
+    let payload = code
+        .trim()
+        .strip_prefix(SYNC_TRANSFER_PREFIX)
+        .ok_or("Code de connexion invalide : il doit commencer par brain-sync:")?;
+    let bytes = URL_SAFE_NO_PAD.decode(payload.trim()).map_err(|_| "Code de connexion incomplet ou corrompu.")?;
+    let transfer: SyncTransfer = serde_json::from_slice(&bytes).map_err(err)?;
+    if matches!(transfer.config, SyncConfig::None | SyncConfig::LocalFolder { .. }) {
+        return Err("Ce code ne contient pas de stockage en ligne.".into());
+    }
+    save_sync_secrets(&merge_secrets(load_sync_secrets(), transfer.secrets))?;
+    let raw = serde_json::to_string(&transfer.config).map_err(err)?;
+    store.set_setting(SYNC_CONFIG_SETTING, &raw).map_err(err)
+}
+
 fn builtin_google_client() -> Option<(String, String)> {
     let id = option_env!("BRAIN_GOOGLE_CLIENT_ID")?.trim();
     let secret = option_env!("BRAIN_GOOGLE_CLIENT_SECRET")?.trim();
@@ -1804,7 +1844,7 @@ async fn google_drive_connect(
     #[cfg(mobile)]
     {
         let _ = (state, client_id, client_secret);
-        Err("La connexion OAuth Google Drive automatique n'est pas encore active sur iOS. Utilise la sync S3/R2 ou WebDAV (fonctionnelle immédiatement sur iPhone).".into())
+        Err("Connexion Google directe pas encore disponible sur iPhone. Sur le Mac : Réglages, Synchronisation, Copier la connexion, puis Coller la connexion ici.".into())
     }
     #[cfg(desktop)]
     {
@@ -2436,6 +2476,14 @@ pub fn run() {
         let dir = app.path().app_data_dir()?;
         std::fs::create_dir_all(&dir)?;
         let store = Arc::new(Mutex::new(Store::open(dir.join("brain.db"))?));
+        // Lets a Mac push its sync connection into the iOS container with `devicectl device copy to`.
+        let transfer_file = dir.join("sync-transfer.txt");
+        if let Ok(code) = std::fs::read_to_string(&transfer_file) {
+            if let Err(e) = apply_sync_transfer(&store.lock().unwrap(), &code) {
+                eprintln!("sync transfer import failed: {e}");
+            }
+            let _ = std::fs::remove_file(&transfer_file);
+        }
         let api_key = keyring_entry().and_then(|e| e.get_password()).ok();
         app.manage(AppState {
             store: Arc::clone(&store),
@@ -2626,6 +2674,8 @@ pub fn run() {
             get_sync_config,
             save_sync_config,
             google_drive_connect,
+            export_sync_transfer,
+            import_sync_transfer,
             sync_test,
             sync_now,
             sync_environment,

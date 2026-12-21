@@ -2478,7 +2478,7 @@ body.is-resizing-chat .chat-resizer::after {
     display: none;
   }
 
-  dialog.settings-dialog {
+  .dialog.settings-dialog {
     width: 100vw;
     height: 100dvh;
     max-width: none;
