@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 - 2026-12-21
+
+Connexion Google Drive en 1 clic et site officiel.
+
+- **Google Drive en 1 clic** : dans Réglages > Synchronisation, la carte « Google Drive » et le bouton « Se connecter avec Google » ouvrent le navigateur, tu autorises l'accès et Brain enregistre le jeton dans le trousseau, renouvelé automatiquement (OAuth avec PKCE sur `127.0.0.1`). Plus besoin d'OAuth Playground ni de copier un jeton à la main. Accès limité au dossier caché de Brain (`drive.appdata`).
+- **Site brain.qrogeret.xyz** : page d'accueil avec les captures de l'app et politique de confidentialité, qui détaille notamment l'usage de Google Drive.
+
 ## 0.3.0 - 2026-12-21
 
 Rappels avec notifications macOS, rituel « Préparer demain », nouveaux Réglages en sections et Synchronisation interactive 1-clic.
