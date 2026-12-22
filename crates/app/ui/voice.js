@@ -2,10 +2,63 @@
 (() => {
   const TITLE_MAX = 60;
 
+  const WAVE_BARS = 40;
+  const WAVE_STEP = 70;
+
   let phase = "idle";
+  let meter = null;
   let text = "";
 
   const dialog = () => $("#voice-dialog");
+
+  /** The voice as a moving wave, and how long it has been going. */
+  function createMeter() {
+    const bars = Array.from({ length: WAVE_BARS }, () => el("span"));
+    const levels = new Array(WAVE_BARS).fill(0);
+    const clock = el("p", { class: "voice-time", role: "timer", hidden: true });
+    const node = el("div", { class: "voice-meter" }, el("div", { class: "voice-wave", "aria-hidden": "true" }, ...bars), clock);
+    let peak = 0;
+    let shownAt = 0;
+    let ticking = null;
+    const draw = () => bars.forEach((bar, i) => (bar.style.transform = `scaleY(${Math.max(0.08, levels[i]).toFixed(2)})`));
+
+    function push(level) {
+      peak = Math.max(peak, level);
+      const now = performance.now();
+      if (now - shownAt < WAVE_STEP) return;
+      shownAt = now;
+      levels.shift();
+      levels.push(peak);
+      peak = 0;
+      draw();
+    }
+
+    function flatten() {
+      levels.fill(0);
+      draw();
+    }
+
+    function startClock() {
+      stopClock();
+      const startedAt = Date.now();
+      const tick = () => {
+        if (!node.isConnected) return stopClock();
+        const seconds = Math.floor((Date.now() - startedAt) / 1000);
+        clock.textContent = `${Math.floor(seconds / 60)}:${pad2(seconds % 60)}`;
+      };
+      clock.hidden = false;
+      tick();
+      ticking = setInterval(tick, 250);
+    }
+
+    function stopClock() {
+      clearInterval(ticking);
+      ticking = null;
+    }
+
+    draw();
+    return { node, clock, push, flatten, startClock, stopClock };
+  }
 
   function setPhase(next) {
     phase = next;
@@ -24,6 +77,7 @@
       await invoke("voice_start");
       if (phase !== "starting") return invoke("voice_cancel");
       setPhase("listening");
+      meter.startClock();
       $("#voice-hint").textContent = "Je t'écoute...";
     } catch (error) {
       if (phase === "starting") renderError(String(error));
@@ -40,14 +94,19 @@
   function stop() {
     if (phase !== "listening") return;
     setPhase("finishing");
+    meter.stopClock();
+    meter.flatten();
     $("#voice-hint").textContent = "Un instant...";
     invoke("voice_stop").catch((error) => renderError(String(error)));
   }
 
   function renderListening() {
+    meter?.stopClock();
+    meter = createMeter();
     dialog().replaceChildren(
       el("p", { class: "voice-hint", id: "voice-hint", role: "status", text: "Préparation du micro..." }),
       el("p", { class: "voice-text is-empty", id: "voice-text", text: "« Rappelle-moi demain à 9 h d'appeler Paul »" }),
+      meter.node,
       el("button", { type: "button", class: "voice-orb", id: "voice-orb", "aria-label": "Terminer la dictée", onclick: stop }, icon("mic")),
       el(
         "div",
@@ -239,7 +298,11 @@
       target.classList.remove("is-empty");
       target.scrollTop = target.scrollHeight;
     });
-    listen("voice-level", ({ payload }) => $("#voice-orb")?.style.setProperty("--level", payload.toFixed(2)));
+    listen("voice-level", ({ payload }) => {
+      if (phase !== "listening") return;
+      $("#voice-orb")?.style.setProperty("--level", payload.toFixed(2));
+      meter.push(payload);
+    });
     listen("voice-end", ({ payload }) => {
       if (phase !== "listening" && phase !== "finishing" && phase !== "starting") return;
       const spoken = (payload.text || text).trim();
@@ -248,5 +311,5 @@
     });
   }
 
-  window.BrainVoice = { bind, start, splitTitle, tomorrowMorning };
+  window.BrainVoice = { bind, start, createMeter, splitTitle, tomorrowMorning };
 })();

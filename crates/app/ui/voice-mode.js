@@ -22,6 +22,7 @@
   let phase = "closed";
   /** Null unless a note is being dictated over several utterances. */
   let draft = null;
+  let meter = null;
   let lastSaved = null;
   let threadId = null;
   let answer = null;
@@ -41,7 +42,14 @@
     const hint = $("#vm-hint");
     if (hint) hint.textContent = PHASE_HINTS[next === "listening" && draft !== null ? "dictating" : next] ?? "";
     $("#vm-orb")?.setAttribute("aria-label", next === "listening" ? "Mettre en pause" : next === "paused" ? "Reprendre" : "Interrompre");
-    if (next !== "listening") $("#vm-orb")?.style.setProperty("--level", "0");
+    if (next !== "listening") {
+      $("#vm-orb")?.style.setProperty("--level", "0");
+      meter?.flatten();
+    }
+    if (draft === null && meter) {
+      meter.stopClock();
+      meter.clock.hidden = true;
+    }
   }
 
   const mute = (muted) => invoke("voice_session_mute", { muted }).catch(() => {});
@@ -157,9 +165,11 @@
   }
 
   function renderConversation() {
+    meter = window.BrainVoice.createMeter();
     dialog().replaceChildren(
       head(),
       el("ul", { class: "vm-log", id: "vm-log", "aria-live": "polite" }, ...EXAMPLES.map((text) => el("li", { class: "vm-example", text }))),
+      meter.node,
       el("button", { type: "button", class: "voice-orb", id: "vm-orb", onclick: orbAction }, icon("mic")),
       el("p", { class: "voice-hint", id: "vm-hint", role: "status" }),
     );
@@ -273,6 +283,7 @@
     async start_note() {
       draft = "";
       await say("Je t'écoute.");
+      meter.startClock();
     },
     async note(text) {
       await confirmNote(text);
@@ -436,7 +447,9 @@
     const listen = window.__TAURI__.event.listen;
     listen("voice-heard", ({ payload }) => onHeard(payload));
     listen("voice-level", ({ payload }) => {
-      if (phase === "listening") $("#vm-orb")?.style.setProperty("--level", payload.toFixed(2));
+      if (phase !== "listening") return;
+      $("#vm-orb")?.style.setProperty("--level", payload.toFixed(2));
+      meter.push(payload);
     });
     listen("voice-speaking", ({ payload }) => {
       if (phase === "listening") $("#vm-hint").textContent = payload ? "..." : "Un instant...";

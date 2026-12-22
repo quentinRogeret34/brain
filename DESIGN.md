@@ -27,7 +27,7 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 - Two-step destructive buttons: `armable()` in `app.js` swaps the content for "Confirmer" with `.is-armed` for 3 s. No native `confirm()`.
 - `.chip` (board label), `.chip-quiet` (Beta badge), `.kbd`, `.input`, `.select`.
 - Sidebar: `.brand`, `.nav-item` (pill, `.is-active`), `.section-head`, `.nav-list`, `.board-row` (count swaps for a "..." button on hover: rename, delete), `.outline` (notes of the open note's board).
-- Feed: `.page-head` + serif `.page-title`, `.entry` (title, `.entry-meta` with dots and chip, 3-line `.entry-body`, hover `.entry-actions`), `.empty-state`.
+- Feed: `.page-head` + serif `.page-title`, `.entry` (title, `.entry-meta` with dots and chip, 1-line `.entry-body` without the repeated title, `.feed-filters` of `.filter-pill` on phones, hover `.entry-actions`), `.empty-state`.
 - Editor: `.note-bar` (back, board crumb picker, title, word count, tools; rare actions live in the "..." menu, and the bar is a container that drops its least useful parts when narrow), `.note-doc` (700 px reading column, serif autosized title, body with contextual Bear-style Markdown hiding and Focus mode dimming/typewriter scrolling), `.ai-dots` indicator.
 - Floating layers: `.menu` (light), `.popover-inverse` (dark, with arrow via `--arrow-x` / `--arrow-y`), `.tour` (progress segments, Passer / Suivant), `.palette` (⌘K), `.dialog`, `.toast` (with optional action, e.g. Annuler).
 
@@ -40,6 +40,8 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 
 - Tables: `.cm-block-table`, rendered in the editor, back to Markdown when the cursor enters.
 - Diagrams and drawings: `.cm-block` (rendered ```mermaid / ```drawing block in the editor, tools on hover), `.diagram-dialog` (code + live preview), `.drawing-dialog` (full-screen Excalidraw), `.canvas-node.is-drawing` and `.canvas-node-visual`. Mermaid colours come from the tokens (`initMermaid` in `diagrams.js`); drawings are inverted in dark themes like Excalidraw does.
+- Touch gestures (`entry-gestures.js`): left removes (`.swipe-action.is-trash`), right keeps (`.is-pin`), a long press opens the "..." menu. Every gesture also has a button; the first 24 px of the screen belong to the drawer and to "back".
+- Dictation: `.voice-meter` (`createMeter()` in `voice.js`) shows the level as a moving `.voice-wave`, with `.voice-time` while a note is dictated.
 - Voice mode: `.voice-mode` dialog (Mac and Linux), `.voice-orb` in accent while listening and in `--ai` while Brain thinks or talks, `.vm-log` of `.vm-turn` lines.
 - MCP: `.mcp-snippet` (copyable command), `.connectors` dialog with `.mcp-tool` rows and `.mcp-runner`.
 

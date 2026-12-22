@@ -1,5 +1,12 @@
 # Changelog
 
+## À venir
+
+- Listes de notes plus compactes : l'aperçu tient sur une ligne et ne répète plus le titre.
+- iPhone : glisse une note vers la gauche pour la mettre à la corbeille, vers la droite pour l'épingler ; un appui long ouvre ses actions. Dans une note, glisse depuis le bord gauche pour revenir.
+- iPhone : filtres en haut de l'accueil pour passer d'un board à l'autre, ou voir les notes épinglées.
+- Dictée et mode vocal : une onde suit ta voix, avec la durée de la note en cours.
+
 ## 0.6.0 - 2026-12-22
 
 **Mac et Linux**

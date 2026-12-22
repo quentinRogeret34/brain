@@ -240,6 +240,7 @@ async function refreshBoards() {
 }
 
 function renderSidebar() {
+  renderFilters();
   $("#nav-today").classList.toggle("is-active", state.view === "note" && state.note?.daily_date === dateKey(new Date()));
   $("#nav-home").classList.toggle("is-active", state.view === "home");
   $("#nav-trash").classList.toggle("is-active", state.view === "trash");
@@ -430,15 +431,16 @@ function showFeed() {
   showView("feed");
 }
 
-async function go(view, boardId = null) {
+async function go(view, boardId = null, { pinnedOnly = false } = {}) {
   await flushSave();
   closeFloating();
   toggleFocus(false);
   clearSelection();
   state.view = view;
   state.boardId = boardId;
+  state.pinnedOnly = pinnedOnly;
   state.note = null;
-  state.origin = { view, boardId };
+  state.origin = { view, boardId, pinnedOnly };
   await discardDraft();
   renderSidebar();
   window.BrainChat?.onContextChange();
@@ -458,7 +460,7 @@ async function setLayout(layout) {
 }
 
 function back() {
-  return go(state.origin.view, state.origin.boardId);
+  return go(state.origin.view, state.origin.boardId, { pinnedOnly: state.origin.pinnedOnly });
 }
 
 /* Feed */
@@ -494,7 +496,41 @@ const EMPTY = {
   tasks: ["Aucune tâche ouverte", "Écris « - [ ] » au début d'une ligne dans n'importe quelle note pour créer une tâche.", false],
 };
 
+/** Shown on phones only, where the boards are otherwise hidden in the drawer. */
+function renderFilters() {
+  const bar = $("#feed-filters");
+  bar.hidden = !["home", "board", "loose"].includes(state.view);
+  if (bar.hidden) return;
+  const pill = (label, active, onclick) =>
+    el("button", { type: "button", class: active ? "filter-pill is-active" : "filter-pill", "aria-pressed": String(active), text: label, onclick });
+  const home = state.view === "home";
+  bar.replaceChildren(
+    ...[
+      pill("Toutes", home && !state.pinnedOnly, () => go("home")),
+      state.allItems.some((item) => item.pinned_at) &&
+        pill("Épinglées", home && state.pinnedOnly, () => go("home", null, { pinnedOnly: true })),
+      ...state.boards.map((board) => pill(board.name, state.view === "board" && state.boardId === board.id, () => go("board", board.id))),
+      state.boards.length > 0 && pill("Sans board", state.view === "loose", () => go("loose")),
+    ].filter(Boolean),
+  );
+  bar.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/** On one line, without the heading that repeats the title. */
+function entryPreview(item) {
+  const lines = plainText(item.body)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines[0] && normalize(lines[0]) === normalize(item.title)) lines.shift();
+  return lines.join(" ").slice(0, 300);
+}
+
 function renderFeed() {
+  if (state.pinnedOnly && !state.items.some((item) => item.pinned_at)) {
+    state.pinnedOnly = false;
+    renderFilters();
+  }
   const trash = state.view === "trash";
   const tasks = state.view === "tasks";
   const board = state.view === "board";
@@ -536,7 +572,7 @@ function renderFeed() {
     renderKanban();
     count = state.items.length || 1;
   } else {
-    const items = sortedItems();
+    const items = sortedItems().filter((item) => !state.pinnedOnly || item.pinned_at);
     const pinned = state.view === "home" ? items.filter((i) => i.pinned_at) : [];
     const rest = pinned.length ? items.filter((i) => !i.pinned_at) : items;
     $("#feed").replaceChildren(
@@ -740,7 +776,7 @@ function entryNode(item) {
     disabled: trash,
   });
   const main = el("div", { class: "entry-main" }, title, meta);
-  const preview = plainText(item.body);
+  const preview = entryPreview(item);
   if (preview) main.append(el("p", { class: "entry-body", text: preview }));
 
   const actions = el("div", { class: "entry-actions" });
@@ -858,12 +894,14 @@ function entryNode(item) {
   return entry;
 }
 
+async function togglePin(item) {
+  await call("set_pinned", { id: item.id, pinned: !item.pinned_at });
+  await Promise.all([loadFeed(), refreshBoards()]);
+}
+
 function openEntryMenu(anchor, item) {
   const actions = {
-    pin: async () => {
-      await call("set_pinned", { id: item.id, pinned: !item.pinned_at });
-      await Promise.all([loadFeed(), refreshBoards()]);
-    },
+    pin: () => togglePin(item),
     copy: () => copyMarkdown(item),
     move: () =>
       openBoardMenu(anchor, item.board_id, async (boardId) => {
@@ -955,7 +993,7 @@ async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   clearSelection();
   const note = await call("get_item", { id });
   if (!note) return;
-  if (state.view !== "note") state.origin = { view: state.view, boardId: state.boardId };
+  if (state.view !== "note") state.origin = { view: state.view, boardId: state.boardId, pinnedOnly: state.pinnedOnly };
   const existing = state.tabs.indexOf(id);
   if (existing >= 0) state.tabIndex = existing;
   else if (newTab || !state.tabs.length) {
@@ -2578,7 +2616,10 @@ document.addEventListener(
     const dx = t.clientX - swipeStart.x;
     const dy = Math.abs(t.clientY - swipeStart.y);
     if (dy < 60) {
-      if (!swipeStart.drawerOpen && dx > 56) setMobileDrawer(true);
+      if (!swipeStart.drawerOpen && dx > 56) {
+        if (state.view === "note") back();
+        else setMobileDrawer(true);
+      }
       else if (swipeStart.drawerOpen && dx < -56) setMobileDrawer(false);
     }
     swipeStart = null;

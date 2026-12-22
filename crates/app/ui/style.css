@@ -529,7 +529,7 @@ ul {
 .feed-view {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
   container: feed / inline-size;
 }
 
@@ -578,12 +578,39 @@ ul {
   flex-direction: column;
 }
 
+.feed-filters {
+  display: none;
+}
+
+/* The transparent border widens the tap area to 44 px around a 36 px pill. */
+.filter-pill {
+  flex: none;
+  max-width: 60vw;
+  height: 44px;
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  border: solid transparent;
+  border-width: 4px 0;
+  border-radius: var(--radius-pill);
+  background: var(--chip-bg) padding-box;
+  color: var(--chip-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-pill.is-active {
+  background-color: var(--accent);
+  color: var(--on-accent);
+}
+
 .entry {
   position: relative;
   display: flex;
   gap: var(--space-4);
   margin: 0 calc(-1 * var(--space-4));
-  padding: var(--space-4);
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-lg);
   cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
@@ -623,7 +650,7 @@ ul {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
@@ -637,13 +664,13 @@ ul {
 
 .entry-body {
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
   color: var(--text-body);
-  line-height: 1.65;
-  white-space: pre-line;
+  font-size: var(--text-sm);
+  line-height: 1.45;
 }
 
 .entry-actions {
@@ -3135,7 +3162,55 @@ body.is-mobile .desktop-only {
   flex: none;
 }
 
+.swipe-action {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 0 var(--space-8);
+}
+
+.swipe-action.is-trash {
+  left: 100%;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.swipe-action.is-trash.is-armed {
+  background: var(--danger);
+  color: var(--surface);
+}
+
+.swipe-action.is-pin {
+  right: 100%;
+  flex-direction: row-reverse;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.swipe-action.is-pin.is-armed {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.entry.is-sliding {
+  transition: transform 180ms var(--ease-out);
+}
+
 @media (pointer: coarse) {
+  .entry:not(.is-static) {
+    touch-action: pan-y;
+    -webkit-touch-callout: none;
+  }
+
+  .entry:not(.is-static),
+  .entry:not(.is-static) .entry-body {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
   .entry-actions {
     opacity: 1;
   }
@@ -3382,6 +3457,22 @@ body.is-mobile .desktop-only {
     font-size: var(--text-xl);
   }
 
+  .feed-filters:not([hidden]) {
+    display: flex;
+    flex: 1 0 100%;
+    order: 1;
+    gap: var(--space-2);
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+    overflow-x: auto;
+    scroll-padding: 0 var(--space-4);
+    scrollbar-width: none;
+  }
+
+  .feed-filters::-webkit-scrollbar {
+    display: none;
+  }
+
   .sort-select {
     justify-content: center;
     width: 44px;
@@ -3425,7 +3516,7 @@ body.is-mobile .desktop-only {
 
   .entry {
     margin: 0;
-    padding: var(--space-3);
+    padding: var(--space-2) var(--space-3);
     gap: var(--space-2);
   }
 
@@ -3907,6 +3998,38 @@ body.mobile-keyboard-open .dialog.voice-dialog {
   color: var(--text-muted);
 }
 
+.voice-meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.voice-wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 48px;
+}
+
+.voice-wave span {
+  width: 3px;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transform: scaleY(0.08);
+}
+
+.voice-time {
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-time[hidden] {
+  display: none;
+}
+
 .voice-orb {
   align-self: center;
   display: grid;
@@ -4020,7 +4143,7 @@ body.mobile-keyboard-open .dialog.voice-dialog {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  height: 260px;
+  height: min(220px, 26vh);
   overflow-y: auto;
 }
 
