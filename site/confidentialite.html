@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Confidentialité — Brain</title>
-  <meta name="description" content="Ce que Brain stocke, ce qui quitte ton Mac et comment Brain utilise Google Drive.">
+  <meta name="description" content="Ce que Brain stocke, ce qui quitte ta machine et comment Brain utilise Google Drive.">
   <link rel="icon" type="image/png" href="img/favicon.png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/site.css?v=2">
+  <link rel="stylesheet" href="css/site.css?v=3">
 </head>
 <body>
   <header class="site-header">
@@ -29,15 +29,15 @@
       <h1>Confidentialité</h1>
       <p class="updated">Mise à jour le 21 décembre 2026</p>
 
-      <p>Brain est une application de bureau pour macOS, sans serveur ni compte Brain : tes notes ne passent par aucun service géré par l'auteur.</p>
+      <p>Brain est une application de bureau pour macOS et Linux, sans serveur ni compte Brain : tes notes ne passent par aucun service géré par l'auteur.</p>
 
       <h2>Ce que Brain stocke</h2>
       <ul>
-        <li>Tes notes, boards, dessins, rappels et conversations sont dans une base SQLite sur ton Mac, dans <code>~/Library/Application Support/app.brain.notes/</code>.</li>
-        <li>Ta clé OpenRouter, les jetons des connecteurs et les identifiants de synchronisation sont dans le trousseau macOS, jamais dans la base.</li>
+        <li>Tes notes, boards, dessins, rappels et conversations sont dans une base SQLite sur ta machine, dans <code>~/Library/Application Support/app.brain.notes/</code> sur Mac et <code>~/.local/share/app.brain.notes/</code> sur Linux.</li>
+        <li>Ta clé OpenRouter, les jetons des connecteurs et les identifiants de synchronisation sont dans le trousseau du système (Secret Service sur Linux), jamais dans la base.</li>
       </ul>
 
-      <h2>Ce qui quitte ton Mac</h2>
+      <h2>Ce qui quitte ta machine</h2>
       <p>Rien ne part sans une action ou un réglage de ta part. Selon ce que tu actives :</p>
       <ul>
         <li>Avec une clé OpenRouter, le texte des notes non privées est envoyé à OpenRouter pour calculer les liens entre notes, et les messages du chat partent vers le modèle que tu as choisi.</li>
@@ -52,12 +52,12 @@
       <h2>Google Drive</h2>
       <p>Si tu connectes Google Drive, Brain demande l'accès <code>drive.appdata</code> : un dossier caché, réservé à Brain, dans ton Drive. Brain y lit et y écrit un seul fichier, <code>brain-sync.json</code>, qui contient tes notes, boards et rappels. Avec cet accès, Brain ne voit aucun de tes autres fichiers.</p>
       <p>Si tu indiques un dossier Drive précis à la place, Brain demande l'accès à ton Drive pour pouvoir écrire dans ce dossier, et n'y lit ou n'écrit que son fichier de synchronisation.</p>
-      <p>Les jetons Google restent dans le trousseau de ton Mac. Les données de Google Drive ne circulent qu'entre ton Mac et Google : elles ne sont ni vendues, ni partagées, ni utilisées pour entraîner des modèles d'IA, ni lues par un humain.</p>
+      <p>Les jetons Google restent dans le trousseau de ta machine. Les données de Google Drive ne circulent qu'entre ta machine et Google : elles ne sont ni vendues, ni partagées, ni utilisées pour entraîner des modèles d'IA, ni lues par un humain.</p>
       <p>L'utilisation et le transfert vers d'autres applications des informations reçues des API Google respectent le <a href="https://developers.google.com/terms/api-services-user-data-policy">Règlement sur les données utilisateur des services d'API Google</a>, y compris les exigences d'utilisation limitée.</p>
       <p>Tu peux retirer l'accès à tout moment depuis <a href="https://myaccount.google.com/permissions">les autorisations de ton compte Google</a>, puis supprimer les jetons dans les réglages de synchronisation de Brain.</p>
 
       <h2>Ce site</h2>
-      <p>Ce site n'utilise ni cookie, ni outil de mesure d'audience, ni police ou script chargé depuis un autre domaine.</p>
+      <p>Ce site n'utilise ni cookie, ni outil de mesure d'audience, ni police ou script chargé depuis un autre domaine. Au clic sur « Télécharger pour Mac », il demande à GitHub l'adresse de la dernière version.</p>
 
       <h2>Contact</h2>
       <p>Pour une question ou une demande, ouvre un ticket sur <a href="https://github.com/quentinRogeret34/brain/issues">le dépôt GitHub de Brain</a>.</p>

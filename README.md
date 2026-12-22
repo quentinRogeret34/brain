@@ -10,6 +10,7 @@
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB)
 ![Rust](https://img.shields.io/badge/Rust-2024-B7410E)
 ![macOS](https://img.shields.io/badge/macOS-11%2B-111111)
+![Linux](https://img.shields.io/badge/Linux-x86__64-111111)
 
 <img src="docs/screenshots/note-diagrammes.png" alt="Une note avec un diagramme Mermaid et un dessin Excalidraw" width="860">
 
@@ -92,6 +93,8 @@
 
 ## Installation
 
+### Mac
+
 Télécharge le `.dmg` de la dernière [release](https://github.com/quentinRogeret34/brain/releases) (Mac Apple Silicon), puis glisse Brain dans Applications.
 
 L'app est signée ad-hoc mais pas notarisée par Apple. Au premier lancement, macOS la bloque : Réglages Système > Confidentialité et sécurité > Ouvrir quand même, ou lance une fois :
@@ -100,9 +103,21 @@ L'app est signée ad-hoc mais pas notarisée par Apple. Au premier lancement, ma
 xattr -cr /Applications/Brain.app
 ```
 
-Les versions suivantes s'installent depuis l'app : Brain propose la mise à jour au lancement (ou Réglages > Mises à jour), sans repasser par le `.dmg`.
+### Linux (x86_64)
 
-Pour les liens IA et les agents, ajoute ta clé [OpenRouter](https://openrouter.ai/keys) dans Réglages (⌘,). Elle est stockée dans le trousseau macOS.
+Télécharge [l'AppImage](https://github.com/quentinRogeret34/brain/releases/latest/download/Brain-linux-x86_64.AppImage), puis :
+
+```sh
+chmod +x Brain-linux-x86_64.AppImage && ./Brain-linux-x86_64.AppImage
+```
+
+Sur Debian ou Ubuntu, il y a aussi un [paquet `.deb`](https://github.com/quentinRogeret34/brain/releases/latest/download/Brain-linux-amd64.deb). Les secrets passent par Secret Service (GNOME Keyring, KWallet).
+
+### Ensuite
+
+Sur Mac et avec l'AppImage, les versions suivantes s'installent depuis l'app : Brain propose la mise à jour au lancement (ou Réglages > Mises à jour).
+
+Pour les liens IA et les agents, ajoute ta clé [OpenRouter](https://openrouter.ai/keys) dans Réglages (⌘,). Elle est stockée dans le trousseau du système.
 
 ## Brain et les agents (MCP)
 
