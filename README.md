@@ -145,7 +145,7 @@ Le serveur lit la même base que l'app (variable `BRAIN_DB` pour en utiliser une
 
 ### Brain comme client MCP
 
-Barre latérale > Connecteurs : ajoute un serveur en commande locale (`npx`, `uvx`, `docker`...) ou en HTTP (Streamable HTTP). Les jetons et variables d'environnement vont dans le trousseau. Choisis un outil, remplis le formulaire généré depuis son schéma, puis crée une note avec le résultat ou insère-le dans la note ouverte.
+Réglages > Intégrations > Connecteurs externes : ajoute un serveur en commande locale (`npx`, `uvx`, `docker`...) ou en HTTP (Streamable HTTP). Les jetons et variables d'environnement vont dans le trousseau. Choisis un outil, remplis le formulaire généré depuis son schéma, puis crée une note avec le résultat ou insère-le dans la note ouverte.
 
 ## Développement
 
@@ -166,17 +166,18 @@ npm install
 npm run build                   # editor.js, mermaid.js, excalidraw/
 ```
 
-Bundle macOS local (le serveur MCP est injecté comme binaire annexe) :
+Compiler et publier depuis un Mac Apple Silicon :
 
 ```sh
-cargo build --release -p brain-mcp
-mkdir -p crates/app/binaries
-cp target/release/brain-mcp crates/app/binaries/brain-mcp-aarch64-apple-darwin
-cd crates/app && npx @tauri-apps/cli@2 build --bundles app,dmg \
-  --config '{"bundle":{"externalBin":["binaries/brain-mcp"]}}'
+make build                      # .dmg et archive de mise à jour signés, dans target/dist/
+make deploy                     # make build, puis tag et release GitHub
 ```
 
-Une release se publie en poussant un tag : `git tag v0.1.0 && git push origin v0.1.0`. Le workflow `release.yml` construit le `.dmg` et l'archive de `brain-mcp`, puis crée la release GitHub.
+- Prérequis : `gh` connecté, `jq`, Node, la clé de signature `~/.tauri/brain-updater.key` et `~/.tauri/brain-google.env`, qui contient `BRAIN_GOOGLE_CLIENT_ID=...` et `BRAIN_GOOGLE_CLIENT_SECRET=...`.
+- Avant `make deploy` : change la version dans `Cargo.toml` et `crates/app/tauri.conf.json`, ajoute sa section dans `CHANGELOG.md`, puis commite et pousse sur `main`. La CI doit réussir.
+- Les fichiers Linux viennent du workflow `release.yml`, lancé par le tag. Le script l'arrête ensuite et publie lui-même.
+
+Pousser le tag à la main (`git tag v0.1.0 && git push origin v0.1.0`) laisse GitHub tout construire et publier.
 
 ## Architecture
 
