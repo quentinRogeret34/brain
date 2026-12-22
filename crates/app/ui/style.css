@@ -482,18 +482,57 @@ ul {
   opacity: 1;
 }
 
-.outline .nav-item {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  gap: var(--space-2);
+.board-row,
+.tree-note {
+  --indent: calc(var(--depth) * var(--space-4));
 }
 
-.outline .nav-item.is-active {
+.board-row .nav-item {
+  padding-left: calc(var(--indent) + var(--space-8));
+}
+
+.tree-toggle {
+  position: absolute;
+  top: 0;
+  left: var(--indent);
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: 100%;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+}
+
+.tree-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+.tree-toggle:hover {
   color: var(--text);
-  font-weight: 500;
 }
 
-.outline .icon {
+.tree-toggle .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.tree-toggle[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.tree-note .nav-item {
+  gap: var(--space-2);
+  padding-left: calc(var(--indent) + var(--space-3));
+  color: var(--text-secondary);
+}
+
+.tree-note .nav-item.is-active {
+  color: var(--text);
+}
+
+.tree-note .icon {
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
@@ -1986,17 +2025,53 @@ body.is-mobile .palette-close {
   gap: var(--space-3);
 }
 
-.focus-mode .app,
-.sidebar-collapsed .app {
+.focus-mode .app {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.sidebar-collapsed .sidebar {
-  display: none;
+.sidebar-toggle {
+  margin-left: auto;
 }
 
-.sidebar-collapsed .panel {
-  margin: var(--space-2);
+/* Wide enough for the macOS window buttons, which sit over the sidebar. */
+@media (min-width: 769px) {
+  .sidebar-collapsed {
+    --sidebar-width: 84px;
+  }
+
+  .sidebar-collapsed :is(.brand-name, .brand .chip, .sidebar .kbd, .sidebar .nav-count, .sidebar-scroll) {
+    display: none;
+  }
+
+  .sidebar-collapsed .brand {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .sidebar-collapsed .sidebar-toggle {
+    margin-left: 0;
+  }
+
+  .sidebar-collapsed .sidebar .nav-item {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sidebar-collapsed .sidebar .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    flex: none;
+    clip-path: inset(50%);
+  }
+
+  .sidebar-collapsed .sidebar .nav {
+    border-bottom: 0;
+  }
+
+  .sidebar-collapsed .sidebar-foot {
+    margin-top: auto;
+  }
 }
 
 .focus-mode .sidebar,
@@ -3216,7 +3291,12 @@ body.is-mobile .desktop-only {
   }
 
   /* Without hover the button would be invisible yet still react to a tap. */
+  .tree-toggle {
+    width: 44px;
+  }
+
   .board-row .nav-item {
+    padding-left: calc(var(--indent) + 44px);
     padding-right: 52px;
   }
 
@@ -3392,6 +3472,10 @@ body.is-mobile .desktop-only {
   .mobile-menu-btn {
     display: inline-grid;
     flex: none;
+  }
+
+  .sidebar-toggle {
+    display: none;
   }
 
   .mobile-drawer-close {

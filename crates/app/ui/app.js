@@ -12,7 +12,8 @@ const state = {
   origin: { view: "home", boardId: null },
   boards: [],
   items: [],
-  outline: [],
+  expanded: new Set(),
+  revealed: new Set(),
   ai: { linked: [], related: [] },
   backlinks: [],
   allItems: [],
@@ -268,61 +269,124 @@ function renderSidebar() {
     ),
   );
 
-  const activeBoard = state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null;
-  const loose = state.allItems.filter((item) => !item.board_id).length;
-  const looseActive = state.view === "loose" || (state.view === "note" && !state.note?.board_id);
-  const boardRows = [
-    el(
-      "li",
-      { hidden: state.boards.length === 0 && state.view !== "loose" },
-      el(
-        "button",
-        { class: looseActive ? "nav-item is-active" : "nav-item", onclick: () => go("loose") },
-        el("span", { class: "nav-label", text: "Sans board" }),
-        el("span", { class: "nav-count", text: loose || "" }),
-      ),
-    ),
-    ...state.boards.map((board) =>
-      el(
-        "li",
-        { class: "board-row", "data-board": board.id },
-        el(
-          "button",
-          {
-            class: board.id === activeBoard ? "nav-item is-active" : "nav-item",
-            onclick: () => go("board", board.id),
-          },
-          el("span", { class: "nav-label", text: board.name }),
-          el("span", { class: "nav-count", text: board.item_count || "" }),
-        ),
-        el(
-          "button",
-          {
-            class: "icon-btn icon-btn-sm board-more",
-            "aria-label": `Actions du board ${board.name}`,
-            title: "Renommer ou supprimer",
-            onclick: (event) => openBoardActions(event.currentTarget, board),
-          },
-          icon("more"),
-        ),
-      ),
-    ),
-  ];
-  if (!$("#board-list .board-rename")) $("#board-list").replaceChildren(...boardRows);
+  if (!$("#board-list .board-rename")) $("#board-list").replaceChildren(...boardTree());
   $("#boards-empty").hidden = state.boards.length > 0;
+}
 
-  $("#outline-section").hidden = state.view !== "note";
-  if (state.view === "note") {
-    $("#outline-title").textContent = boardName(state.note?.board_id) ?? "Sans board";
-    $("#outline").replaceChildren(
-      ...state.outline.map((item) =>
+/* Board tree */
+
+const LOOSE = "loose";
+const TREE_NOTES = 40;
+
+function childBoards(parentId) {
+  return state.boards.filter((board) => (board.parent_id ?? null) === parentId);
+}
+
+/** Every board in the order of the tree, with its depth. */
+function boardsInOrder(parentId = null, depth = 0) {
+  return childBoards(parentId).flatMap((board) => [{ board, depth }, ...boardsInOrder(board.id, depth + 1)]);
+}
+
+/** The board, then the boards that hold it. */
+function boardPath(id) {
+  const path = [];
+  for (let board = state.boards.find((b) => b.id === id); board; board = state.boards.find((b) => b.id === board.parent_id)) path.push(board);
+  return path;
+}
+
+function boardPathName(id) {
+  return boardPath(id)
+    .map((board) => board.name)
+    .reverse()
+    .join(" / ");
+}
+
+/** Unfolded for as long as it is on screen, unlike the boards the user unfolds, which are remembered. */
+function revealBoard(id) {
+  state.revealed = new Set(id ? boardPath(id).map((board) => board.id) : [LOOSE]);
+}
+
+function toggleBoard(id, open) {
+  if (open) state.expanded.add(id);
+  else {
+    state.expanded.delete(id);
+    state.revealed.delete(id);
+  }
+  call("set_pref", { key: "expanded_boards", value: JSON.stringify([...state.expanded]) });
+  renderSidebar();
+  $(`#board-list [data-board="${id}"] .tree-toggle`)?.focus();
+}
+
+function treeRow(depth, props, ...children) {
+  const row = el("li", props, ...children);
+  row.style.setProperty("--depth", depth);
+  return row;
+}
+
+function boardTree() {
+  const loose = state.allItems.filter((item) => !item.board_id);
+  const looseActive = state.view === "loose" || (state.view === "note" && !state.note?.board_id);
+  const rows = [];
+  if (state.boards.length || state.view === "loose") {
+    boardBranch({ id: LOOSE, name: "Sans board" }, 0, loose, looseActive);
+  }
+  const walk = (parentId, depth) => {
+    for (const board of childBoards(parentId)) {
+      const notes = state.allItems.filter((item) => item.board_id === board.id);
+      const active = board.id === (state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null);
+      boardBranch(board, depth, notes, active, () => walk(board.id, depth + 1));
+    }
+  };
+  walk(null, 0);
+  return rows;
+
+  function boardBranch(board, depth, notes, active, addChildren) {
+    const isLoose = board.id === LOOSE;
+    const foldable = notes.length > 0 || (!isLoose && childBoards(board.id).length > 0);
+    const open = foldable && (state.expanded.has(board.id) || state.revealed.has(board.id));
+    const show = () => (isLoose ? go("loose") : go("board", board.id));
+    const label = open ? `Replier ${board.name}` : `Déplier ${board.name}`;
+    rows.push(
+      treeRow(
+        depth,
+        { class: "board-row", "data-board": board.id },
+        foldable &&
+          el(
+            "button",
+            { type: "button", class: "tree-toggle", "aria-expanded": String(open), "aria-label": label, title: label, onclick: () => toggleBoard(board.id, !open) },
+            icon("chevron-right"),
+          ),
         el(
-          "li",
-          {},
+          "button",
+          { class: active ? "nav-item is-active" : "nav-item", onclick: show },
+          el("span", { class: "nav-label", text: board.name }),
+          el("span", { class: "nav-count", text: notes.length || "" }),
+        ),
+        !isLoose &&
+          el(
+            "button",
+            {
+              class: "icon-btn icon-btn-sm board-more",
+              "aria-label": `Actions du board ${board.name}`,
+              title: "Renommer, ranger ou supprimer",
+              onclick: (event) => openBoardActions(event.currentTarget, board),
+            },
+            icon("more"),
+          ),
+      ),
+    );
+    if (!open) return;
+    addChildren?.();
+    rows.push(
+      ...notes.slice(0, TREE_NOTES).map((item) =>
+        treeRow(
+          depth + 1,
+          { class: "tree-note" },
           el(
             "button",
             {
               class: item.id === state.note?.id ? "nav-item is-active" : "nav-item",
+              title: item.title || UNTITLED,
               onclick: (event) => openNote(item.id, { newTab: event.metaKey || event.ctrlKey }),
             },
             icon("lines"),
@@ -331,18 +395,54 @@ function renderSidebar() {
         ),
       ),
     );
+    if (notes.length > TREE_NOTES) {
+      rows.push(
+        treeRow(
+          depth + 1,
+          { class: "tree-note" },
+          el("button", { class: "nav-item", onclick: show }, el("span", { class: "nav-label", text: `Voir les ${notes.length} notes` })),
+        ),
+      );
+    }
   }
 }
 
 function openBoardActions(anchor, board) {
+  const actions = {
+    rename: () => renameBoard(board),
+    add: () => showBoardForm(board),
+    move: () => openBoardParentMenu(anchor, board),
+    delete: () => confirmBoardDeletion(anchor, board),
+  };
   openMenu(
     anchor,
     [
       { value: "rename", label: "Renommer", icon: "pencil" },
+      { value: "add", label: "Nouveau sous-board", icon: "plus" },
+      state.boards.length > 1 && { value: "move", label: "Ranger dans un board", icon: "folder" },
       { value: "delete", label: "Supprimer le board", icon: "trash" },
-    ],
+    ].filter(Boolean),
     null,
-    (action) => (action === "rename" ? renameBoard(board) : confirmBoardDeletion(anchor, board)),
+    (action) => actions[action](),
+  );
+}
+
+function openBoardParentMenu(anchor, board) {
+  const parents = boardsInOrder().filter(({ board: other }) => !boardPath(other.id).includes(board));
+  openMenu(
+    anchor,
+    [
+      { value: null, label: "Aucun, au premier niveau" },
+      { separator: true },
+      ...parents.map(({ board: other }) => ({ value: other.id, label: boardPathName(other.id) })),
+    ],
+    board.parent_id ?? null,
+    async (parentId) => {
+      await call("move_board", { id: board.id, parentId });
+      if (parentId) state.expanded.add(parentId);
+      window.BrainSync?.scheduleAutoSync?.();
+      await refreshBoards();
+    },
   );
 }
 
@@ -355,7 +455,7 @@ function confirmBoardDeletion(anchor, board) {
     ],
     null,
     (confirmed) => confirmed && deleteBoard(board),
-    el("p", { class: "pop-text", text: "Ses notes restent dans l'accueil." }),
+    el("p", { class: "pop-text", text: childBoards(board.id).length ? "Ses notes restent dans l'accueil, ses sous-boards remontent d'un niveau." : "Ses notes restent dans l'accueil." }),
   );
 }
 
@@ -364,7 +464,7 @@ async function deleteBoard(board) {
   toast(`Board « ${board.name} » supprimé, ses notes sont dans l'accueil`);
   if (state.view === "board" && state.boardId === board.id) await go("home");
   await refreshBoards();
-  if (state.view === "note") await loadOutline();
+  if (state.view === "note") await revealNoteBoard();
   else await loadFeed();
 }
 
@@ -402,8 +502,13 @@ async function renameBoard(board) {
   input.select();
 }
 
-function showBoardForm() {
+let newBoardParent = null;
+
+function showBoardForm(parent = null) {
+  toggleSidebar(false);
+  newBoardParent = parent?.id ?? null;
   $("#board-form").hidden = false;
+  $("#board-name").placeholder = parent ? `Sous-board de ${parent.name}` : "Nom du board";
   $("#board-name").value = "";
   $("#board-name").focus();
 }
@@ -413,7 +518,7 @@ async function submitBoardForm(event) {
   const name = $("#board-name").value.trim();
   $("#board-form").hidden = true;
   if (!name) return;
-  const board = await call("create_board", { name });
+  const board = await call("create_board", { name, parentId: newBoardParent });
   await refreshBoards();
   await go("board", board.id);
 }
@@ -439,6 +544,7 @@ async function go(view, boardId = null, { pinnedOnly = false } = {}) {
   state.view = view;
   state.boardId = boardId;
   state.pinnedOnly = pinnedOnly;
+  if (view === "board" || view === "loose") revealBoard(boardId);
   state.note = null;
   state.origin = { view, boardId, pinnedOnly };
   await discardDraft();
@@ -509,7 +615,7 @@ function renderFilters() {
       pill("Toutes", home && !state.pinnedOnly, () => go("home")),
       state.allItems.some((item) => item.pinned_at) &&
         pill("Épinglées", home && state.pinnedOnly, () => go("home", null, { pinnedOnly: true })),
-      ...state.boards.map((board) => pill(board.name, state.view === "board" && state.boardId === board.id, () => go("board", board.id))),
+      ...boardsInOrder().map(({ board }) => pill(board.name, state.view === "board" && state.boardId === board.id, () => go("board", board.id))),
       state.boards.length > 0 && pill("Sans board", state.view === "loose", () => go("loose")),
     ].filter(Boolean),
   );
@@ -1027,7 +1133,7 @@ async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   if (lineIndex !== null && lineIndex !== undefined) {
     requestAnimationFrame(() => editor.scrollToLine(lineIndex));
   }
-  await Promise.all([loadOutline(), refreshAi(), refreshNoteLinks()]);
+  await Promise.all([revealNoteBoard(), refreshAi(), refreshNoteLinks()]);
 }
 
 function renderTabs() {
@@ -1175,12 +1281,9 @@ async function toggleNoteReview() {
   await refreshBoards();
 }
 
-async function loadOutline() {
-  const note = state.note;
-  if (!note) return;
-  const items = await call("list_items", { boardId: note.board_id ?? null });
-  if (state.note?.id !== note.id) return;
-  state.outline = (note.board_id ? items : items.filter((i) => !i.board_id)).slice(0, 40);
+function revealNoteBoard() {
+  if (!state.note) return;
+  revealBoard(state.note.board_id);
   renderSidebar();
 }
 
@@ -1202,8 +1305,6 @@ async function save() {
   if (state.note?.id === note.id) {
     state.note = updated;
     $("#saved-state").textContent = "Enregistré";
-    const entry = state.outline.find((i) => i.id === updated.id);
-    if (entry) entry.title = updated.title;
     renderSidebar();
     editor.refreshLinks();
     refreshNoteLinks();
@@ -1565,7 +1666,7 @@ function moveMenuFocus(step) {
 function openBoardMenu(anchor, currentId, onPick) {
   openMenu(
     anchor,
-    [{ value: null, label: "Sans board" }, { separator: true }, ...state.boards.map((b) => ({ value: b.id, label: b.name }))],
+    [{ value: null, label: "Sans board" }, { separator: true }, ...boardsInOrder().map(({ board }) => ({ value: board.id, label: boardPathName(board.id) }))],
     currentId ?? null,
     onPick,
     state.boards.length ? null : el("p", { class: "pop-text", text: "Crée un board avec le + de la barre latérale." }),
@@ -1619,7 +1720,7 @@ function renderInspector() {
       note.board_id = boardId;
       renderNoteChrome();
       renderInspector();
-      await Promise.all([refreshBoards(), loadOutline()]);
+      await Promise.all([refreshBoards(), revealNoteBoard()]);
     }),
   );
   const statusButton = el("button", { class: "prop-value", "data-status": note.status ?? "" }, el("span", { class: "status-dot" }), statusLabel(note.status));
@@ -1835,7 +1936,19 @@ function toggleFocus(force) {
 
 function toggleSidebar(force) {
   const collapsed = force ?? !document.body.classList.contains("sidebar-collapsed");
+  if (collapsed !== document.body.classList.contains("sidebar-collapsed")) call("set_pref", { key: "sidebar", value: collapsed ? "collapsed" : "open" });
+  applySidebar(collapsed);
+}
+
+function applySidebar(collapsed) {
   document.body.classList.toggle("sidebar-collapsed", collapsed);
+  const label = collapsed ? "Déplier le menu" : "Réduire le menu";
+  $("#sidebar-toggle").setAttribute("aria-label", label);
+  $("#sidebar-toggle").title = `${label} (⌘ \\)`;
+  document.querySelectorAll(".sidebar .nav > .nav-item").forEach((item) => {
+    if (collapsed) item.title = item.querySelector(".nav-label").textContent;
+    else item.removeAttribute("title");
+  });
 }
 
 function moveFeedFocus(delta) {
@@ -2177,6 +2290,7 @@ const TOUR = [
 ];
 
 async function startTour() {
+  toggleSidebar(false);
   if (state.view !== "home") await go("home");
   tourStep = 0;
   showTourStep();
@@ -2285,7 +2399,8 @@ $("#bulk-trash").addEventListener("click", async () => {
 });
 $("#nav-trash").addEventListener("click", () => go("trash"));
 $("#nav-search").addEventListener("click", openPalette);
-$("#add-board").addEventListener("click", showBoardForm);
+$("#add-board").addEventListener("click", () => showBoardForm());
+$("#sidebar-toggle").addEventListener("click", () => toggleSidebar());
 $("#board-form").addEventListener("submit", submitBoardForm);
 $("#board-name").addEventListener("blur", () => ($("#board-form").hidden = true));
 $("#board-name").addEventListener("keydown", (e) => {
@@ -2331,7 +2446,7 @@ $("#note-board").addEventListener("click", (event) => {
     await call("move_item", { id: state.note.id, boardId });
     state.note.board_id = boardId;
     renderNoteChrome();
-    await Promise.all([refreshBoards(), loadOutline()]);
+    await Promise.all([refreshBoards(), revealNoteBoard()]);
   });
 });
 $("#ai-toggle").addEventListener("click", toggleAi);
@@ -2680,12 +2795,14 @@ if (window.visualViewport) {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
-  const [platform, settings, theme, layout, inspector] = await Promise.all([
+  const [platform, settings, theme, layout, inspector, sidebar, expanded] = await Promise.all([
     invoke("platform_info").catch(() => ({ mobile: false, os: "unknown" })),
     call("get_settings"),
     call("get_pref", { key: "theme" }),
     call("get_pref", { key: "layout" }),
     call("get_pref", { key: "inspector" }),
+    call("get_pref", { key: "sidebar" }),
+    call("get_pref", { key: "expanded_boards" }),
   ]);
   state.platform = platform;
   document.body.classList.toggle("is-mobile", Boolean(platform?.mobile));
@@ -2700,6 +2817,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     await invoke("discard_blank_note", { id: staleDraft }).catch(() => {});
   }
   state.layout = layout ?? "list";
+  state.expanded = new Set(JSON.parse(expanded ?? "[]"));
+  if (!platform?.mobile) applySidebar(sidebar === "collapsed");
   state.inspector = Boolean(!platform?.mobile && inspector === "1");
   $("#inspector-toggle").classList.toggle("is-active", state.inspector);
   await refreshBoards();

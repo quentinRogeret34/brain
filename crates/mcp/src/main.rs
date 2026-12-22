@@ -262,7 +262,7 @@ impl Server {
                 let line = format!("- {} {text}", now.format("%H:%M"));
                 summary(&self.store.append_to_daily(&date, &title, &line)?, &boards)
             }
-            "list_boards" => json!(boards.iter().map(|b| json!({ "id": b.id, "name": b.name, "notes": b.item_count })).collect::<Vec<_>>()),
+            "list_boards" => json!(boards.iter().map(|b| json!({ "id": b.id, "name": b.name, "parent_id": b.parent_id, "notes": b.item_count })).collect::<Vec<_>>()),
             "create_board" => {
                 let board = self.store.create_board(str_arg(args, "name").context("name manquant")?)?;
                 json!({ "id": board.id, "name": board.name })

@@ -1,5 +1,10 @@
 # Changelog
 
+## À venir
+
+- Boards en arborescence : déplie un board dans le menu pour voir ses notes, crée des sous-boards et range un board dans un autre.
+- Mac et Linux : le menu se réduit à une colonne d'icônes (⌘ \), et l'app s'en souvient.
+
 ## 0.7.0 - 2026-12-22
 
 - Listes de notes plus compactes : l'aperçu tient sur une ligne et ne répète plus le titre.

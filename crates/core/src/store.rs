@@ -182,6 +182,8 @@ CREATE INDEX reminders_due ON reminders(status, remind_at);
 CREATE INDEX reminders_item ON reminders(item_id);
 ", "
 ALTER TABLE boards ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+", "
+ALTER TABLE boards ADD COLUMN parent_id TEXT REFERENCES boards(id) ON DELETE SET NULL;
 "];
 
 pub const STATUSES: &[&str] = &["active", "on_hold", "done", "dropped"];
@@ -338,6 +340,10 @@ pub struct Board {
     /// Last rename, 0 when never renamed or exported by a version that did not record it.
     #[serde(default)]
     pub updated_at: i64,
+    /// Board that holds this one. In a sync snapshot, an empty string means the top level and
+    /// `None` that the exporting version did not know about nested boards.
+    #[serde(default)]
+    pub parent_id: Option<String>,
     #[serde(default)]
     pub item_count: i64,
 }
@@ -923,6 +929,7 @@ impl Store {
             name: name.into(),
             created_at: now_ms(),
             updated_at: 0,
+            parent_id: None,
             item_count: 0,
         };
         self.conn.execute(
@@ -934,7 +941,7 @@ impl Store {
 
     pub fn list_boards(&self) -> Result<Vec<Board>> {
         let mut stmt = self.conn.prepare(
-            "SELECT boards.id, boards.name, boards.created_at, boards.updated_at,
+            "SELECT boards.id, boards.name, boards.created_at, boards.updated_at, boards.parent_id,
                     (SELECT COUNT(*) FROM items WHERE items.board_id = boards.id AND items.deleted_at IS NULL)
              FROM boards ORDER BY boards.name COLLATE NOCASE",
         )?;
@@ -945,7 +952,8 @@ impl Store {
                     name: row.get(1)?,
                     created_at: row.get(2)?,
                     updated_at: row.get(3)?,
-                    item_count: row.get(4)?,
+                    parent_id: row.get(4)?,
+                    item_count: row.get(5)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -967,9 +975,49 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes the board only; its notes stay, without a board.
+    /// Files a board under another one, or back at the top level.
+    pub fn move_board(&self, id: &str, parent_id: Option<&str>) -> Result<()> {
+        if let Some(parent) = parent_id
+            && self.board_path(parent)?.iter().any(|ancestor| ancestor == id)
+        {
+            bail!("un board ne peut pas être rangé dans lui-même");
+        }
+        let changed = self.conn.execute(
+            "UPDATE boards SET parent_id = ?2, updated_at = MAX(updated_at + 1, ?3) WHERE id = ?1",
+            params![id, parent_id, now_ms()],
+        )?;
+        if changed == 0 {
+            bail!("board introuvable : {id}");
+        }
+        Ok(())
+    }
+
+    /// The board followed by the boards that hold it, innermost first.
+    fn board_path(&self, id: &str) -> Result<Vec<String>> {
+        let mut path = Vec::new();
+        let mut next = Some(id.to_string());
+        while let Some(current) = next.filter(|board| !path.contains(board)) {
+            next = self
+                .conn
+                .query_row("SELECT parent_id FROM boards WHERE id = ?1", [&current], |row| row.get(0))
+                .optional()?
+                .flatten();
+            path.push(current);
+        }
+        Ok(path)
+    }
+
+    /// Deletes the board only: its notes stay, without a board, and its sub-boards move up one level.
     pub fn delete_board(&self, id: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM boards WHERE id = ?1", [id])?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE boards SET parent_id = (SELECT parent_id FROM boards WHERE id = ?1),
+                    updated_at = MAX(updated_at + 1, ?2)
+             WHERE parent_id = ?1",
+            params![id, now_ms()],
+        )?;
+        tx.execute("DELETE FROM boards WHERE id = ?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -1657,7 +1705,10 @@ impl Store {
 
     /// Exports a full snapshot of boards, items (including trashed), edges, board_nodes, and drawings.
     pub fn export_snapshot(&self, device_id: &str) -> Result<SyncSnapshot> {
-        let boards = self.list_boards()?;
+        let mut boards = self.list_boards()?;
+        for board in &mut boards {
+            board.parent_id.get_or_insert_default();
+        }
         let mut item_stmt = self
             .conn
             .prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE NOT ({BLANK} AND items.updated_at = items.created_at)"))?;
@@ -1750,7 +1801,8 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         let mut report = MergeReport::default();
 
-        // 1. Boards: insert if missing, or rename if the remote rename is newer.
+        // 1. Boards: insert if missing, or update if the remote change is newer.
+        let mut merged_boards = std::collections::HashSet::new();
         for board in &remote.boards {
             let changed = tx.execute(
                 "INSERT INTO boards (id, workspace_id, name, created_at, updated_at)
@@ -1760,9 +1812,43 @@ impl Store {
                 params![board.id, LOCAL_WORKSPACE, board.name, board.created_at, board.updated_at],
             )?;
             if changed > 0 {
-                report.boards_merged += 1;
+                merged_boards.insert(board.id.as_str());
             }
         }
+        // Parents come second, since a board can be listed before the one that holds it. At equal
+        // dates a missing parent is filled in: an older version may have dropped it on the way.
+        for board in &remote.boards {
+            let Some(parent) = board.parent_id.as_deref() else {
+                continue;
+            };
+            let changed = tx.execute(
+                "UPDATE boards SET parent_id = (SELECT id FROM boards WHERE id = ?2)
+                 WHERE id = ?1 AND (?3 OR (updated_at = ?4 AND parent_id IS NULL))
+                   AND parent_id IS NOT (SELECT id FROM boards WHERE id = ?2)",
+                params![board.id, parent, merged_boards.contains(board.id.as_str()), board.updated_at],
+            )?;
+            if changed > 0 {
+                merged_boards.insert(board.id.as_str());
+            }
+        }
+        // Two devices can each move one board into the other. Cutting at the smallest id makes
+        // both of them settle on the same tree.
+        let mut nested: Vec<&str> = remote.boards.iter().map(|board| board.id.as_str()).collect();
+        nested.sort_unstable();
+        for id in nested {
+            let looped: bool = tx.query_row(
+                "WITH RECURSIVE up(id) AS (
+                     SELECT parent_id FROM boards WHERE id = ?1
+                     UNION SELECT boards.parent_id FROM boards JOIN up ON boards.id = up.id
+                 ) SELECT EXISTS (SELECT 1 FROM up WHERE id = ?1)",
+                [id],
+                |row| row.get(0),
+            )?;
+            if looped {
+                tx.execute("UPDATE boards SET parent_id = NULL WHERE id = ?1", [id])?;
+            }
+        }
+        report.boards_merged = merged_boards.len();
 
         // 2. Items: insert if missing, or update all fields if remote.updated_at > local.updated_at.
         for item in &remote.items {
@@ -2773,7 +2859,7 @@ mod tests {
                      ALTER TABLE items DROP COLUMN status;
                      ALTER TABLE items DROP COLUMN private; ALTER TABLE items DROP COLUMN review_count;
                      ALTER TABLE items DROP COLUMN next_review_at;
-                     ALTER TABLE boards DROP COLUMN updated_at;
+                     ALTER TABLE boards DROP COLUMN updated_at; ALTER TABLE boards DROP COLUMN parent_id;
                      ALTER TABLE embeddings DROP COLUMN source_updated_at;
                      DROP TABLE dismissed_suggestions; DROP TABLE board_nodes; DROP TABLE drawings;
                      DROP TABLE chat_messages; DROP TABLE chat_threads; DROP TABLE note_revisions;
@@ -3035,6 +3121,69 @@ mod tests {
             .create_note("Plan de lancement de la version 1.0", &"une phrase sans rapport. ".repeat(40), None)
             .unwrap();
         assert_eq!(store.search_text("plan", 10).unwrap()[0].id, wanted.id);
+    }
+
+    fn parent_of(store: &Store, id: &str) -> Option<String> {
+        store.list_boards().unwrap().into_iter().find(|b| b.id == id).unwrap().parent_id
+    }
+
+    #[test]
+    fn boards_nest_without_loops_and_move_up_when_their_parent_goes() {
+        let store = Store::open_in_memory().unwrap();
+        let [top, middle, leaf] = ["Haut", "Milieu", "Bas"].map(|name| store.create_board(name).unwrap().id);
+        store.move_board(&middle, Some(&top)).unwrap();
+        store.move_board(&leaf, Some(&middle)).unwrap();
+        assert!(store.move_board(&top, Some(&leaf)).is_err());
+        assert!(store.move_board(&top, Some(&top)).is_err());
+        assert!(store.move_board(&top, Some("absent")).is_err());
+
+        store.delete_board(&middle).unwrap();
+        assert_eq!(parent_of(&store, &leaf), Some(top.clone()));
+        store.move_board(&leaf, None).unwrap();
+        assert_eq!(parent_of(&store, &leaf), None);
+    }
+
+    #[test]
+    fn nested_boards_sync() {
+        let a = Store::open_in_memory().unwrap();
+        let b = Store::open_in_memory().unwrap();
+        // Listed by name: the child comes before its parent in the snapshot.
+        let parent = a.create_board("Z parent").unwrap().id;
+        let child = a.create_board("A enfant").unwrap().id;
+        a.move_board(&child, Some(&parent)).unwrap();
+        let sync = |from: &Store, to: &Store| to.merge_snapshot(&from.export_snapshot("x").unwrap()).unwrap().boards_merged;
+        assert_eq!(sync(&a, &b), 2);
+        assert_eq!(parent_of(&b, &child), Some(parent.clone()));
+        assert_eq!(sync(&a, &b), 0);
+
+        let mut old = b.export_snapshot("b").unwrap();
+        for board in &mut old.boards {
+            board.parent_id = None;
+            board.name.push_str(" bis");
+            board.updated_at = now_ms() + 1_000;
+        }
+        a.merge_snapshot(&old).unwrap();
+        assert_eq!(parent_of(&a, &child), Some(parent.clone()));
+        let fresh = Store::open_in_memory().unwrap();
+        fresh.merge_snapshot(&old).unwrap();
+        assert_eq!(parent_of(&fresh, &child), None);
+        sync(&a, &fresh);
+        assert_eq!(parent_of(&fresh, &child), Some(parent.clone()));
+
+        a.move_board(&child, None).unwrap();
+        sync(&a, &b);
+        assert_eq!(parent_of(&b, &child), None);
+
+        a.move_board(&child, Some(&parent)).unwrap();
+        b.move_board(&parent, Some(&child)).unwrap();
+        for _ in 0..2 {
+            sync(&a, &b);
+            sync(&b, &a);
+        }
+        for id in [&parent, &child] {
+            assert_eq!(parent_of(&a, id), parent_of(&b, id));
+        }
+        assert!(parent_of(&a, &parent).is_none() || parent_of(&a, &child).is_none());
     }
 
     #[test]

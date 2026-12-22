@@ -296,8 +296,19 @@ fn list_boards(state: State<AppState>) -> CmdResult<Vec<Board>> {
 }
 
 #[tauri::command]
-fn create_board(state: State<AppState>, name: String) -> CmdResult<Board> {
-    state.store.lock().unwrap().create_board(&name).map_err(err)
+fn create_board(state: State<AppState>, name: String, parent_id: Option<String>) -> CmdResult<Board> {
+    let store = state.store.lock().unwrap();
+    let mut board = store.create_board(&name).map_err(err)?;
+    if parent_id.is_some() {
+        store.move_board(&board.id, parent_id.as_deref()).map_err(err)?;
+        board.parent_id = parent_id;
+    }
+    Ok(board)
+}
+
+#[tauri::command]
+fn move_board(state: State<AppState>, id: String, parent_id: Option<String>) -> CmdResult<()> {
+    state.store.lock().unwrap().move_board(&id, parent_id.as_deref()).map_err(err)
 }
 
 #[tauri::command]
@@ -2774,6 +2785,7 @@ pub fn run() {
             list_boards,
             create_board,
             rename_board,
+            move_board,
             delete_board,
             discard_blank_note,
             index_item,

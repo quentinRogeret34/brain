@@ -4,10 +4,6 @@ body.chat-open .app {
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr) auto;
 }
 
-body.chat-open.sidebar-collapsed .app {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
 body.is-resizing-chat {
   cursor: col-resize;
   user-select: none;
@@ -2474,8 +2470,7 @@ body.is-resizing-chat .chat-resizer::after {
 }
 
 @media (max-width: 768px) {
-  body.chat-open .app,
-  body.chat-open.sidebar-collapsed .app {
+  body.chat-open .app {
     grid-template-columns: minmax(0, 1fr);
   }
 

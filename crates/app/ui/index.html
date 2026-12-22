@@ -16,6 +16,9 @@
         <div class="brand" data-tauri-drag-region>
           <span class="brand-name">Brain</span>
           <span class="chip chip-quiet">Beta</span>
+          <button class="icon-btn icon-btn-sm sidebar-toggle" id="sidebar-toggle" aria-label="Réduire le menu" title="Réduire le menu (⌘ \)">
+            <svg class="icon" aria-hidden="true"><use href="#i-panel-left" /></svg>
+          </button>
           <button class="icon-btn mobile-drawer-close" id="mobile-drawer-close" aria-label="Fermer le menu" title="Fermer">
             <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
           </button>
@@ -75,11 +78,6 @@
             </form>
             <ul id="board-list" class="nav-list"></ul>
             <p id="boards-empty" class="sidebar-hint">Regroupe tes notes par projet ou par thème.</p>
-          </section>
-
-          <section class="sidebar-section" id="outline-section" hidden>
-            <div class="section-head"><span id="outline-title">Notes</span></div>
-            <ul id="outline" class="nav-list outline"></ul>
           </section>
         </div>
 
