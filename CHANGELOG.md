@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 0.6.0 - 2026-12-22
 
 **Mac et Linux**
 - **Mode vocal** (⌘⇧J) : prends des notes, programme des rappels et questionne tes notes sans toucher au clavier. Brain répond à voix haute. La transcription se fait sur ta machine, avec un modèle à télécharger au premier usage.
