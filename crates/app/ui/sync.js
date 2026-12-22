@@ -64,7 +64,6 @@
     feedback: null, // { ok: boolean, text: string }
     settingsHost: null,
     formRefs: {},
-    statusBound: false,
     autoTimer: null,
     periodicTimer: null,
     reviewsCollapsed: null,
@@ -652,7 +651,7 @@
             class: "btn btn-primary btn-sm",
             disabled: syncState.syncing,
             onclick: async () => {
-              await saveSettings({ silent: true });
+              await saveSettings();
               await syncNow();
               renderSettingsDom();
             },
@@ -1088,58 +1087,16 @@
     }
   }
 
-  async function saveSettings({ silent = false } = {}) {
+  async function saveSettings() {
     if (!syncState.settingsHost) return;
     const { config, secrets } = collectForm();
     await call("save_sync_config", { config, secrets });
     syncState.config = config;
     await refreshStatus();
     if (syncState.autoSync && config.provider !== "none") startAutoSyncLoops();
-    if (!silent) {
-      updateSidebarIndicator();
-    }
   }
 
-  /* Sidebar status indicator & auto-sync */
-
-  function updateSidebarIndicator() {
-    const btn = document.getElementById("sync-status");
-    if (!btn) return;
-    if (!syncState.statusBound) {
-      syncState.statusBound = true;
-      btn.addEventListener("click", () => {
-        if ((syncState.config?.provider || "none") === "none") {
-          if (typeof openSettings === "function") openSettings("sync");
-        } else {
-          syncNow();
-        }
-      });
-    }
-
-    const provider = syncState.config?.provider || "none";
-    btn.classList.toggle("is-syncing", syncState.syncing);
-    btn.classList.toggle("is-configured", provider !== "none");
-
-    const labelEl = btn.querySelector(".nav-label");
-    if (labelEl) {
-      labelEl.textContent = syncState.syncing
-        ? "Sync…"
-        : provider === "none"
-          ? "Sync"
-          : providerLabel(provider);
-    }
-
-    const iconEl = btn.querySelector(".icon");
-    if (iconEl) iconEl.classList.toggle("is-spin", syncState.syncing);
-
-    const lastWhen = syncState.lastSync?.synced_at && typeof ago === "function" ? ago(syncState.lastSync.synced_at) : null;
-    btn.title =
-      provider === "none"
-        ? "Configurer la synchronisation"
-        : lastWhen
-          ? `${providerLabel(provider)} · dernière synchro ${lastWhen} (cliquer pour synchroniser)`
-          : `${providerLabel(provider)} · cliquer pour synchroniser`;
-  }
+  /* Auto-sync */
 
   function stopAutoSyncLoops() {
     if (syncState.autoTimer) clearTimeout(syncState.autoTimer);
@@ -1175,7 +1132,6 @@
     } catch {
       syncState.config = { provider: "none" };
     }
-    updateSidebarIndicator();
     if (syncState.autoSync && (syncState.config?.provider || "none") !== "none") {
       if (!syncState.periodicTimer) {
         startAutoSyncLoops();
@@ -1187,7 +1143,6 @@
   async function syncNow({ silent = false } = {}) {
     if (syncState.syncing) return null;
     syncState.syncing = true;
-    updateSidebarIndicator();
 
     try {
       const status = await invoke("sync_now");
@@ -1221,7 +1176,6 @@
       throw err;
     } finally {
       syncState.syncing = false;
-      updateSidebarIndicator();
     }
   }
 

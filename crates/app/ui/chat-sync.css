@@ -1160,16 +1160,6 @@ body.is-resizing-chat .chat-resizer::after {
   font-weight: 500;
 }
 
-/* Sidebar sync button */
-
-#sync-status .icon.is-spin {
-  animation: chat-spin 900ms linear infinite;
-}
-
-#sync-status.is-configured .icon {
-  color: var(--accent);
-}
-
 /* Spaced-Repetition Review Strip */
 
 .review-strip {
@@ -1528,7 +1518,7 @@ body.is-resizing-chat .chat-resizer::after {
 }
 
 .ritual-card {
-  margin-bottom: var(--space-2);
+  margin-bottom: var(--space-6);
 }
 
 .daily-carry-banner {
@@ -2731,8 +2721,7 @@ body.is-resizing-chat .chat-resizer::after {
 @media (prefers-reduced-motion: reduce) {
   .chat-panel,
   .chat-mention-pop,
-  .chat-step-spinner,
-  #sync-status .icon.is-spin {
+  .chat-step-spinner {
     animation: none;
   }
 

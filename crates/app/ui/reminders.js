@@ -891,7 +891,9 @@
 
     if (dueOrToday.length) {
       const overdueCount = dueOrToday.filter((r) => r.remind_at <= Date.now()).length;
-      children.push(
+      const strip = el(
+        "div",
+        { class: "review-strip" },
         el(
           "div",
           { class: "review-head" },
@@ -922,8 +924,9 @@
       );
 
       if (!remState.collapsed) {
-        children.push(el("ul", { class: "reminder-list" }, ...dueOrToday.map(reminderRowNode)));
+        strip.append(el("ul", { class: "reminder-list" }, ...dueOrToday.map(reminderRowNode)));
       }
+      children.push(strip);
     }
 
     host.replaceChildren(...children);

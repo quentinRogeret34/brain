@@ -5,7 +5,14 @@ const UNTITLED = "Sans titre";
 const TOUR_KEY = "brain.tour.done";
 const DRAFT_KEY = "brain.draft";
 
+const SORTS = [
+  ["updated", "Modifiées récemment"],
+  ["created", "Créées récemment"],
+  ["title", "Titre A-Z"],
+];
+
 const state = {
+  sort: "updated",
   view: "home",
   boardId: null,
   note: null,
@@ -620,7 +627,7 @@ async function loadFeed() {
 
 function sortedItems() {
   const items = [...state.items];
-  const sort = $("#sort").value;
+  const { sort } = state;
   if (state.view === "trash") return items;
   if (sort === "created") items.sort((a, b) => b.created_at - a.created_at);
   else if (sort === "title") items.sort((a, b) => (a.title || UNTITLED).localeCompare(b.title || UNTITLED, "fr"));
@@ -668,7 +675,7 @@ function renderFilters() {
   if (active) bar.scrollTo({ left: active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2, behavior: "smooth" });
 }
 
-/** Phones: the layout and the sort in one menu, where the desktop shows both controls. */
+/** The sort, plus the layout on phones, where the segmented control is hidden. */
 function openDisplayMenu(anchor) {
   const layouts = [
     ["list", "Liste", "lines"],
@@ -676,17 +683,17 @@ function openDisplayMenu(anchor) {
     ["canvas", "Canvas", "workflow"],
   ];
   const board = state.view === "board";
-  const sorts = board && state.layout === "kanban" ? [] : [...$("#sort").options];
+  const sorts = board && state.layout === "kanban" ? [] : SORTS;
   openMenu(
     anchor,
     [
-      ...(board ? [{ heading: "Vue" }, ...layouts.map(([value, label, name]) => ({ value, label, icon: name, current: state.layout === value }))] : []),
-      ...(sorts.length ? [{ heading: "Trier" }, ...sorts.map((option) => ({ value: option, label: option.textContent, current: option.selected }))] : []),
+      ...(board && window.innerWidth <= 768 ? [{ heading: "Vue" }, ...layouts.map(([value, label, name]) => ({ value, label, icon: name, current: state.layout === value }))] : []),
+      ...(sorts.length ? [{ heading: "Trier" }, ...sorts.map(([sort, label]) => ({ value: { sort }, label, current: state.sort === sort }))] : []),
     ],
     null,
     (choice) => {
       if (typeof choice === "string") return setLayout(choice);
-      choice.selected = true;
+      state.sort = choice.sort;
       renderFeed();
     },
   );
@@ -720,11 +727,11 @@ function renderFeed() {
         : state.view === "loose"
           ? "Sans board"
           : "Accueil";
-  $("#sort").parentElement.hidden = trash || tasks || kanban;
   $("#feed-new").hidden = trash || tasks;
   $("#empty-trash").hidden = !trash || state.items.length === 0;
   $("#layout-toggle").hidden = !board;
   $("#feed-display").hidden = trash || tasks;
+  $("#feed-display").classList.toggle("is-layout-only", kanban);
   $("#show-done-label").hidden = !tasks;
   document.querySelectorAll("#layout-toggle button").forEach((b) => b.classList.toggle("is-active", b.dataset.layout === state.layout));
   $(".feed-inner").classList.toggle("is-wide", kanban);
@@ -2208,7 +2215,7 @@ const SETTINGS_SECTIONS = {
   },
   app: {
     title: "Application",
-    sub: "Mises à jour, stockage local et confidentialité.",
+    sub: "Mises à jour, visite guidée, stockage local et confidentialité.",
   },
 };
 
@@ -2521,7 +2528,10 @@ document.querySelectorAll(".settings-tab").forEach((btn) =>
 );
 $("#settings").addEventListener("close", onSettingsClose);
 $("#check-update").addEventListener("click", () => checkUpdate({ manual: true }));
-$("#start-tour").addEventListener("click", startTour);
+$("#start-tour").addEventListener("click", () => {
+  $("#settings").close("cancel");
+  startTour();
+});
 $("#tour-skip").addEventListener("click", endTour);
 $("#tour-next").addEventListener("click", () => {
   if (tourStep >= TOUR.length - 1) return endTour();
@@ -2531,7 +2541,6 @@ $("#tour-next").addEventListener("click", () => {
 
 $("#feed-new").addEventListener("click", newNote);
 $("#empty-action").addEventListener("click", newNote);
-$("#sort").addEventListener("change", renderFeed);
 $("#feed-display").addEventListener("click", (event) => openDisplayMenu(event.currentTarget));
 new ResizeObserver(([entry]) => document.body.style.setProperty("--toasts-height", `${entry.contentRect.height}px`)).observe($("#toasts"));
 armable($("#empty-trash"), async () => {

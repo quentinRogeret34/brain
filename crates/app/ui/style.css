@@ -328,10 +328,6 @@ ul {
   color: var(--text-secondary);
 }
 
-.sort-icon {
-  display: none;
-}
-
 .range {
   display: block;
   width: 100%;
@@ -412,10 +408,6 @@ ul {
   height: var(--icon-md);
 }
 
-.nav-item-quiet {
-  color: var(--text-secondary);
-}
-
 .nav-label {
   flex: 1;
   min-width: 0;
@@ -439,7 +431,7 @@ ul {
 }
 
 .sidebar-section {
-  padding-top: var(--space-6);
+  padding-top: var(--space-3);
 }
 
 .section-head {
@@ -452,6 +444,10 @@ ul {
   font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.section-head .icon-btn {
+  margin-left: auto;
 }
 
 .board-form {
@@ -703,7 +699,7 @@ ul {
   color: inherit;
 }
 
-.feed-display {
+.feed-display.is-layout-only {
   display: none;
 }
 
@@ -2183,6 +2179,17 @@ body.is-mobile .palette-close {
   margin-left: auto;
 }
 
+/* Keeps the navigation to about a third of the menu, and the boards to two thirds. */
+@media (min-width: 769px) and (max-height: 900px) {
+  .nav {
+    padding-bottom: var(--space-3);
+  }
+
+  .nav .nav-item {
+    height: 28px;
+  }
+}
+
 /* Wide enough for the macOS window buttons, which sit over the sidebar. */
 @media (min-width: 769px) {
   .sidebar-collapsed {
@@ -3008,6 +3015,65 @@ button.prop-value:hover {
   }
 }
 
+/* On a phone the tools would be invisible yet still react to a tap; a tap opens the viewer instead. */
+.is-mobile .cm-block-mermaid .cm-block-tools {
+  display: none;
+}
+
+/* Diagram viewer (phones) */
+
+.diagram-viewer {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  border-radius: 0;
+  flex-direction: column;
+}
+
+.diagram-viewer[open] {
+  display: flex;
+}
+
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.viewer-zoom {
+  display: flex;
+  align-items: center;
+}
+
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.viewer-stage svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.viewer-stage svg.is-animated {
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
 /* Diagram editor */
 
 .diagram-dialog {
@@ -3528,27 +3594,8 @@ body.is-mobile .desktop-only {
   }
 
   @container feed (max-width: 420px) {
-    .page-actions .btn-label,
-    .sort-select .icon {
+    .page-actions .btn-label {
       display: none;
-    }
-
-    .sort-select {
-      justify-content: center;
-      width: var(--control-md);
-    }
-
-    .sort-select select {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      padding: 0;
-      opacity: 0;
-    }
-
-    .sort-select .sort-icon {
-      display: block;
-      position: static;
     }
   }
 
@@ -3591,28 +3638,6 @@ body.is-mobile .desktop-only {
 
   body.chat-open .note-layout {
     position: relative;
-  }
-}
-
-@media (min-width: 769px) and (max-height: 700px) {
-  .sidebar-foot {
-    flex-direction: row;
-    justify-content: space-between;
-  }
-
-  .sidebar-foot .nav-item {
-    width: auto;
-  }
-
-  .sidebar-foot .kbd {
-    display: none;
-  }
-
-  .sidebar-foot .nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
   }
 }
 
@@ -3729,11 +3754,10 @@ body.is-mobile .desktop-only {
     border-bottom: 0;
   }
 
-  .feed-display:not([hidden]) {
+  .feed-display.is-layout-only {
     display: inline-grid;
   }
 
-  .page-actions .sort-select,
   [id="layout-toggle"] {
     display: none;
   }

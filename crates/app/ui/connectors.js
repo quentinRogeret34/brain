@@ -375,7 +375,6 @@ function toolRunner(server, tool) {
 $("#mcp-copy-command").addEventListener("click", () => copyText($("#mcp-command").textContent, "Commande copiée"));
 $("#mcp-copy-json").addEventListener("click", () => copyText($("#mcp-json").textContent, "Configuration copiée"));
 $("#open-connectors").addEventListener("click", openConnectors);
-$("#nav-connectors").addEventListener("click", openConnectors);
 $("#connectors-close").addEventListener("click", () => $("#connectors").close());
 $("#mcp-add").addEventListener("click", () => {
   connectors.selected = "new";
