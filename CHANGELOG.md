@@ -1,5 +1,13 @@
 # Changelog
 
+## À venir
+
+- Le chat peut modifier tes notes, y compris avec Claude Code et les autres CLI : demande « mets-le dans la note », vérifie la carte, puis valide. Le changement s'annule d'un clic.
+- Avec un CLI, le chat lit la note ouverte jusqu'à 40 000 caractères, contre 6 000 avant.
+- Mac et Linux : un curseur règle la largeur des pages, dans le menu « ... » d'une note ou dans Réglages > Apparence.
+- Arborescence des boards plus claire : icônes, traits de niveau et une seule ligne en surbrillance. Dans une note, le chemin des boards parents s'affiche en haut et chaque board s'ouvre d'un clic.
+- Blocs de code en couleurs avec la police Geist Mono Highlight. Réglages > Apparence permet de revenir à la police du système.
+
 ## 0.8.1 - 2026-12-22
 
 - iPhone : en-tête plus court, avec la vue et le tri dans un seul menu, et des filtres plus légers qui indiquent le nombre de notes.

@@ -28,6 +28,7 @@ const state = {
   explore: null,
   scopeAll: true,
   theme: "system",
+  pageWidth: 0,
   settings: { has_key: false, model: "" },
 };
 
@@ -351,31 +352,35 @@ function treeRow(depth, props, ...children) {
 
 function boardTree() {
   const loose = state.allItems.filter((item) => !item.board_id);
-  const looseActive = state.view === "loose" || (state.view === "note" && !state.note?.board_id);
+  const viewed = state.view === "board" ? state.boardId : state.view === "loose" ? LOOSE : null;
+  const holder = state.view === "note" ? (state.note?.board_id ?? LOOSE) : viewed;
+  const path = holder === LOOSE ? [LOOSE] : boardPath(holder).map((board) => board.id);
   const rows = [];
   if (state.boards.length || state.view === "loose") {
-    boardBranch({ id: LOOSE, name: "Sans board" }, 0, loose, looseActive);
+    boardBranch({ id: LOOSE, name: "Sans board" }, 0, loose);
   }
   const walk = (parentId, depth) => {
     for (const board of childBoards(parentId)) {
       const notes = state.allItems.filter((item) => item.board_id === board.id);
-      const active = board.id === (state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null);
-      boardBranch(board, depth, notes, active, () => walk(board.id, depth + 1));
+      boardBranch(board, depth, notes, () => walk(board.id, depth + 1));
     }
   };
   walk(null, 0);
   return rows;
 
-  function boardBranch(board, depth, notes, active, addChildren) {
+  function boardBranch(board, depth, notes, addChildren) {
     const isLoose = board.id === LOOSE;
     const foldable = notes.length > 0 || (!isLoose && childBoards(board.id).length > 0);
     const open = foldable && (state.expanded.has(board.id) || state.revealed.has(board.id));
+    const onPath = path.includes(board.id);
+    // One highlight at a time: the open page, or the folded board that hides it.
+    const active = board.id === viewed || (onPath && !open);
     const show = () => (isLoose ? go("loose") : go("board", board.id));
     const label = open ? `Replier ${board.name}` : `Déplier ${board.name}`;
     rows.push(
       treeRow(
         depth,
-        { class: "board-row", "data-board": board.id },
+        { class: ["board-row", isLoose && "is-loose", onPath && "is-on-path"].filter(Boolean).join(" "), "data-board": board.id },
         foldable &&
           el(
             "button",
@@ -384,7 +389,8 @@ function boardTree() {
           ),
         el(
           "button",
-          { class: active ? "nav-item is-active" : "nav-item", onclick: show },
+          { class: active ? "nav-item is-active" : "nav-item", title: board.name, onclick: show },
+          icon(isLoose ? "inbox" : open ? "folder-open" : "folder"),
           el("span", { class: "nav-label", text: board.name }),
           el("span", { class: "nav-count", text: notes.length || "" }),
         ),
@@ -415,7 +421,7 @@ function boardTree() {
               title: item.title || UNTITLED,
               onclick: (event) => openNote(item.id, { newTab: event.metaKey || event.ctrlKey }),
             },
-            icon("lines"),
+            icon("file-text"),
             el("span", { class: "nav-label", text: item.title || UNTITLED }),
           ),
         ),
@@ -1258,6 +1264,14 @@ function renderNoteChrome() {
   const note = state.note;
   $("#day-nav").hidden = !note.daily_date;
   $("#note-board-name").textContent = boardName(note.board_id) ?? "Sans board";
+  const parents = boardPath(note.board_id).slice(1).reverse();
+  $("#note-path").hidden = !parents.length;
+  $("#note-path").replaceChildren(
+    ...parents.flatMap((board) => [
+      el("button", { type: "button", class: "crumb-link", title: `Ouvrir ${board.name}`, onclick: () => go("board", board.id) }, board.name),
+      icon("chevron-right"),
+    ]),
+  );
   $("#crumb-title").textContent = $("#title").value || UNTITLED;
   const words = wordCount(`${$("#title").value} ${editor.getDoc()}`);
   $("#word-count").textContent = `${words} mot${words > 1 ? "s" : ""}`;
@@ -1299,6 +1313,7 @@ function openNoteMenu(anchor) {
     ],
     null,
     (action) => actions[action](),
+    !state.platform?.mobile && el("label", { class: "menu-field" }, "Largeur des pages", pageWidthSlider()),
   );
 }
 
@@ -1989,6 +2004,25 @@ function renderThemePicker() {
   );
 }
 
+/** From 0, the reading width, to 100, the whole panel. */
+function applyPageWidth(percent) {
+  state.pageWidth = percent;
+  document.documentElement.style.setProperty("--page-stretch", percent / 100);
+  if (state.view === "note") autosize($("#title"));
+}
+
+function pageWidthSlider() {
+  const slider = el("input", { type: "range", class: "range", min: 0, max: 100, step: 5, value: state.pageWidth, "aria-label": "Largeur des pages" });
+  slider.addEventListener("input", () => applyPageWidth(Number(slider.value)));
+  slider.addEventListener("change", () => call("set_pref", { key: "page_width", value: slider.value }));
+  return slider;
+}
+
+function applyCodeFont(id) {
+  document.documentElement.dataset.codeFont = id;
+  $("#code-font").value = id;
+}
+
 function toggleFocus(force) {
   const on = force ?? !document.body.classList.contains("focus-mode");
   if (on && state.view !== "note") return;
@@ -2154,7 +2188,7 @@ function onPaletteKey(event) {
 const SETTINGS_SECTIONS = {
   general: {
     title: "Apparence",
-    sub: "Thème visuel et raccourcis de l'espace de travail.",
+    sub: "Thème, largeur des pages, police du code et raccourcis.",
   },
   reminders: {
     title: "Rappels",
@@ -2261,6 +2295,7 @@ async function openSettings(section) {
   if ($("#ritual-settings")) window.BrainReminders?.renderSettings($("#ritual-settings"));
   if ($("#sync-settings")) window.BrainSync?.renderSettings($("#sync-settings"));
   setSettingsTab(typeof section === "string" ? section : activeSettingsTab);
+  $("#page-width").replaceChildren(pageWidthSlider());
   $("#settings").returnValue = "";
   $("#settings").showModal();
   const activeTab = document.querySelector(".settings-tab.is-active");
@@ -2469,6 +2504,10 @@ $("#nav-trash").addEventListener("click", () => go("trash"));
 $("#nav-search").addEventListener("click", openPalette);
 $("#add-board").addEventListener("click", () => showBoardForm());
 $("#sidebar-toggle").addEventListener("click", () => toggleSidebar());
+$("#code-font").addEventListener("change", (event) => {
+  applyCodeFont(event.target.value);
+  call("set_pref", { key: "code_font", value: event.target.value });
+});
 $("#board-form").addEventListener("submit", submitBoardForm);
 $("#board-name").addEventListener("blur", () => ($("#board-form").hidden = true));
 $("#board-name").addEventListener("keydown", (e) => {
@@ -2892,7 +2931,7 @@ if (window.visualViewport) {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
-  const [platform, settings, theme, layout, inspector, sidebar, expanded] = await Promise.all([
+  const [platform, settings, theme, layout, inspector, sidebar, expanded, pageWidth, codeFont] = await Promise.all([
     invoke("platform_info").catch(() => ({ mobile: false, os: "unknown" })),
     call("get_settings"),
     call("get_pref", { key: "theme" }),
@@ -2900,6 +2939,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     call("get_pref", { key: "inspector" }),
     call("get_pref", { key: "sidebar" }),
     call("get_pref", { key: "expanded_boards" }),
+    call("get_pref", { key: "page_width" }),
+    call("get_pref", { key: "code_font" }),
   ]);
   state.platform = platform;
   document.body.classList.toggle("is-mobile", Boolean(platform?.mobile));
@@ -2907,6 +2948,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   state.settings = settings;
   savedTheme = theme ?? "system";
   applyTheme(savedTheme);
+  applyCodeFont(codeFont ?? "geist");
   // The app can be killed while an empty note is open, which happens often on iOS.
   const staleDraft = localStorage.getItem(DRAFT_KEY);
   if (staleDraft) {
@@ -2915,7 +2957,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   }
   state.layout = layout ?? "list";
   state.expanded = new Set(JSON.parse(expanded ?? "[]"));
-  if (!platform?.mobile) applySidebar(sidebar === "collapsed");
+  if (!platform?.mobile) {
+    applySidebar(sidebar === "collapsed");
+    applyPageWidth(Number(pageWidth ?? 0));
+  }
   state.inspector = Boolean(!platform?.mobile && inspector === "1");
   $("#inspector-toggle").classList.toggle("is-active", state.inspector);
   await refreshBoards();

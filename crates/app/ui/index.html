@@ -253,6 +253,7 @@
                   <svg class="icon" aria-hidden="true"><use href="#i-chevron-right" /></svg>
                 </button>
               </span>
+              <nav id="note-path" class="crumb-path" aria-label="Boards parents" hidden></nav>
               <button class="crumb-board" id="note-board">
                 <span id="note-board-name">Sans board</span>
                 <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
@@ -517,7 +518,7 @@
             <header class="settings-head">
               <div class="settings-head-text">
                 <h3 id="settings-section-title" class="settings-section-title">Apparence</h3>
-                <p id="settings-section-sub" class="settings-section-sub">Thème visuel et raccourcis de l'espace de travail.</p>
+                <p id="settings-section-sub" class="settings-section-sub">Thème, largeur des pages, police du code et raccourcis.</p>
               </div>
               <button type="button" class="icon-btn" id="settings-close" aria-label="Fermer" title="Fermer (Échap)">
                 <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
@@ -533,6 +534,31 @@
                     <span class="field-hint">Aperçu immédiat, conservé quand tu enregistres.</span>
                   </div>
                   <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Thème"></div>
+                </div>
+
+                <div class="settings-card desktop-only">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Largeur des pages</h4>
+                    <span class="field-hint">Pour les notes et les listes, appliquée tout de suite.</span>
+                  </div>
+                  <div id="page-width"></div>
+                </div>
+
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title" id="code-font-title">Police des blocs de code</h4>
+                    <span class="field-hint">Pour les notes et le chat, appliquée tout de suite.</span>
+                  </div>
+                  <div class="field">
+                    <div class="select">
+                      <select id="code-font" aria-labelledby="code-font-title">
+                        <option value="geist">Geist Mono Highlight, code coloré</option>
+                        <option value="system">Police du système, sans couleur</option>
+                      </select>
+                      <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                    </div>
+                  </div>
+                  <pre class="chat-code"><code>const prix = await total("billet", 2);</code></pre>
                 </div>
 
                 <div class="settings-card desktop-only">
@@ -759,6 +785,8 @@
       <symbol id="i-pen-tool" viewBox="0 0 24 24"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z" /><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18" /><path d="m2.3 2.3 7.286 7.286" /><circle cx="11" cy="11" r="2" /></symbol>
       <symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2" /><path d="M7 11v4a2 2 0 0 0 2 2h4" /><rect width="8" height="8" x="13" y="13" rx="2" /></symbol>
       <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5" /><path d="M9 8V2" /><path d="M15 8V2" /><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" /></symbol>
+      <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></symbol>
       <symbol id="i-lines" viewBox="0 0 24 24"><path d="M21 5H3" /><path d="M15 12H3" /><path d="M17 19H3" /></symbol>
       <symbol id="i-bold" viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" /></symbol>
       <symbol id="i-italic" viewBox="0 0 24 24"><line x1="19" x2="10" y1="4" y2="4" /><line x1="14" x2="5" y1="20" y2="20" /><line x1="15" x2="9" y1="4" y2="20" /></symbol>

@@ -13,7 +13,7 @@ import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { autocompletion, closeBrackets, completionKeymap, startCompletion } from "@codemirror/autocomplete";
-import { tags as t } from "@lezer/highlight";
+import { Tag, styleTags, tags as t } from "@lezer/highlight";
 
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
 const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;
@@ -208,6 +208,9 @@ function spriteIcon(name) {
   return svg;
 }
 
+// Code blocks only: the font guesses badly on the lone words of inline code.
+const blockCode = Tag.define(t.monospace);
+
 const highlight = HighlightStyle.define([
   { tag: t.heading1, fontFamily: "var(--font-serif)", fontSize: "1.65em", fontWeight: "500", letterSpacing: "-0.015em" },
   { tag: t.heading2, fontFamily: "var(--font-serif)", fontSize: "1.35em", fontWeight: "500", letterSpacing: "-0.01em" },
@@ -226,6 +229,7 @@ const highlight = HighlightStyle.define([
     borderRadius: "var(--radius-xs)",
     padding: "1px 4px",
   },
+  { tag: blockCode, class: "cm-code-text" },
   { tag: t.quote, color: "var(--text-secondary)" },
   { tag: t.contentSeparator, color: "var(--text-muted)" },
 ]);
@@ -906,7 +910,7 @@ export function create(parent, options = {}) {
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
     closeBrackets(),
-    markdown({ base: markdownLanguage }),
+    markdown({ base: markdownLanguage, extensions: { props: [styleTags({ CodeText: blockCode })] } }),
     syntaxHighlighting(highlight),
     theme,
     placeholder(placeholderText),

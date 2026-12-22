@@ -273,6 +273,20 @@
     };
   }
 
+  /** The backend's version replaces the streamed text: it has the proposals taken out of the answer. */
+  function adoptFinalMessage(target, raw) {
+    const final = normalizeMessage(raw);
+    if (final.content || final.proposals.length) target.content = final.content;
+    for (const key of ["steps", "proposals", "citations"]) {
+      if (final[key].length) target[key] = final[key];
+    }
+    if (raw.id) target.id = raw.id;
+  }
+
+  function withoutProposalBlocks(content) {
+    return content.replace(/```brain-proposal[\s\S]*?(\n```|$)/g, "").trimEnd();
+  }
+
   /* Safe Markdown DOM renderer (pure DOM nodes) */
 
   function parseMentionLabel(raw) {
@@ -375,6 +389,11 @@
     return true;
   }
 
+  /** One element per line: WebKit takes over a second to lay out a long block in the code font as a single text. */
+  function codeLines(code) {
+    return el("code", {}, ...code.split("\n").map((line) => el("span", { class: "code-line", text: line || "\n" })));
+  }
+
   function buildCodeBlock(lang, code) {
     const cleanLang = (lang || "").trim().toLowerCase();
     const isMermaid = cleanLang === "mermaid";
@@ -417,7 +436,7 @@
           ),
         ),
       ),
-      el("pre", { class: "chat-code" }, el("code", { text: code })),
+      el("pre", { class: "chat-code" }, codeLines(code)),
     );
   }
 
@@ -618,6 +637,7 @@
     if (btn) btn.disabled = true;
 
     try {
+      await flushSave();
       const result = await call("apply_agent_proposal", { proposal });
       chat.proposalStates.set(propId, "applied");
       renderMessages();
@@ -739,7 +759,7 @@
       } else if (proposal.kind === "insert_snippet") {
         const snippet = payload.snippet ?? "";
         if (snippet) {
-          card.append(el("pre", { class: "chat-proposal-snippet" }, el("code", { text: snippet })));
+          card.append(el("pre", { class: "chat-proposal-snippet" }, codeLines(snippet)));
         }
       } else if (proposal.kind === "create_note") {
         const excerpt = (payload.body ?? "").trim().slice(0, 320);
@@ -931,16 +951,19 @@
     const stepsNode = renderSteps(msg);
     if (stepsNode) article.append(stepsNode);
 
-    if (msg.content) {
-      const body = el("div", { class: "chat-msg-body" }, renderMarkdownDom(msg.content));
+    const content = msg.streaming ? withoutProposalBlocks(msg.content) : msg.content;
+    const preparing = msg.streaming && msg.content.includes("```brain-proposal");
+    if (content) {
+      const body = el("div", { class: "chat-msg-body" }, renderMarkdownDom(content));
       article.append(body);
-    } else if (msg.streaming && !msg.steps?.length) {
+    }
+    if (preparing || (msg.streaming && !msg.content && !msg.steps?.length)) {
       article.append(
         el(
           "div",
           { class: "chat-thinking" },
           el("span", { class: "chat-step-spinner", "aria-hidden": "true" }),
-          el("span", { text: "Réflexion en cours…" }),
+          el("span", { text: preparing ? "Préparation du changement…" : "Réflexion en cours…" }),
         ),
       );
     }
@@ -1483,7 +1506,7 @@
     chat.streaming = false;
     if (chat.streamMsg) {
       chat.streamMsg.streaming = false;
-      if (!chat.streamMsg.content) chat.streamMsg.content = "_Génération interrompue._";
+      chat.streamMsg.content = withoutProposalBlocks(chat.streamMsg.content) || "_Génération interrompue._";
       chat.streamMsg = null;
     }
     updateComposerState();
@@ -1551,6 +1574,7 @@
     scrollToBottom(true);
 
     try {
+      await flushSave();
       const result = await invoke("send_chat_message", {
         threadId: chat.threadId,
         agent: chat.agent,
@@ -1562,18 +1586,7 @@
 
       if (chat.cancelledRunId === runId) return;
 
-      if (result && chat.streamMsg === assistantMsg) {
-        if (typeof result.content === "string" && result.content.length >= assistantMsg.content.length) {
-          assistantMsg.content = result.content;
-        }
-        const finalSteps = result.steps ?? safeJsonParse(result.steps_json, null);
-        if (Array.isArray(finalSteps) && finalSteps.length) assistantMsg.steps = finalSteps;
-        const finalProposals = result.proposals ?? safeJsonParse(result.proposals_json, null);
-        if (Array.isArray(finalProposals) && finalProposals.length) assistantMsg.proposals = finalProposals;
-        const finalCitations = result.citations ?? safeJsonParse(result.citations_json, null);
-        if (Array.isArray(finalCitations) && finalCitations.length) assistantMsg.citations = finalCitations;
-        if (result.id) assistantMsg.id = result.id;
-      }
+      if (result && chat.streamMsg === assistantMsg) adoptFinalMessage(assistantMsg, result);
 
       assistantMsg.streaming = false;
       chat.streaming = false;
@@ -1656,10 +1669,7 @@
 
     listen("chat-done", ({ payload }) => {
       if (!matchesActive(payload)) return;
-      const msg = payload?.message ?? null;
-      if (msg && typeof msg.content === "string" && msg.content.length >= chat.streamMsg.content.length) {
-        chat.streamMsg.content = msg.content;
-      }
+      if (payload?.message) adoptFinalMessage(chat.streamMsg, payload.message);
       chat.streamMsg.streaming = false;
       chat.streaming = false;
       chat.streamMsg = null;

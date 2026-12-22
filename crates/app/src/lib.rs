@@ -60,7 +60,12 @@ const SPOKEN_FORMAT: &str = "### Format de la réponse
 La question vient d'être posée à voix haute et ta réponse sera lue par une voix de synthèse. \
 Réponds en français, en une à quatre phrases courtes, comme à l'oral : ni titre, ni liste, ni tableau, ni code, ni URL. \
 Commence par la réponse. Cite les notes utilisées sous la forme [[Titre]] à l'intérieur des phrases. \
-Si les notes ne contiennent pas la réponse, dis-le en une phrase.";
+Si les notes ne contiennent pas la réponse, dis-le en une phrase. \
+N'ajoute aucun bloc brain-proposal : ce mode ne permet pas de valider un changement.";
+const ACTIVE_NOTE_CHARS: usize = 6_000;
+/// Local CLIs have no tool to read the rest of a note. The prompt is a single argument, which Linux caps at 128 KiB.
+const ACTIVE_NOTE_CHARS_CLI: usize = 40_000;
+const ATTACHED_NOTE_CHARS: usize = 3_500;
 const BOARD_SUGGESTION_MIN_SCORE: f32 = 0.55;
 
 struct AppState {
@@ -1139,8 +1144,18 @@ fn stop_chat_stream(state: State<AppState>, thread_id: String) -> CmdResult<()> 
     Ok(())
 }
 
+fn note_excerpt(body: &str, limit: usize) -> String {
+    let total = body.chars().count();
+    if total <= limit {
+        return body.to_string();
+    }
+    let start: String = body.chars().take(limit).collect();
+    format!("{start}\n[Note coupée ici : il manque {} caractères]", total - limit)
+}
+
 fn build_chat_context(
     store: &Store,
+    active_note_chars: usize,
     scope_kind: &str,
     scope_id: Option<&str>,
     attached_ids: &[String],
@@ -1157,7 +1172,7 @@ fn build_chat_context(
             sections.push("Note active : [PRIVÉE - contenu exclu du cloud par sécurité]".to_string());
         } else {
             included_ids.insert(item.id.clone());
-            let body: String = item.body.chars().take(6000).collect();
+            let body = note_excerpt(&item.body, active_note_chars);
             sections.push(format!(
                 "### Note active (id: {}, titre: « {} »)\n{}",
                 item.id, item.title, body
@@ -1189,7 +1204,7 @@ fn build_chat_context(
             && !item.private
         {
             included_ids.insert(item.id.clone());
-            let body: String = item.body.chars().take(3500).collect();
+            let body = note_excerpt(&item.body, ATTACHED_NOTE_CHARS);
             sections.push(format!(
                 "### Note jointe (id: {}, titre: « {} »)\n{}",
                 item.id, item.title, body
@@ -1323,8 +1338,9 @@ async fn send_chat_message(
         store
             .append_chat_message(&thread_id, "user", &prompt, "[]", "[]", "[]")
             .map_err(err)?;
+        let note_chars = if backend == "api" { ACTIVE_NOTE_CHARS } else { ACTIVE_NOTE_CHARS_CLI };
         let (mut ctx, known) =
-            build_chat_context(&store, &scope_kind, scope_id.as_deref(), &attached_ids, &prompt);
+            build_chat_context(&store, note_chars, &scope_kind, scope_id.as_deref(), &attached_ids, &prompt);
         if spoken {
             ctx = format!("{ctx}\n\n{}", build_spoken_context(&store, Local::now()));
         }
@@ -1488,7 +1504,8 @@ fn apply_agent_proposal(state: State<AppState>, proposal: Proposal) -> CmdResult
                 .ok_or("item_id manquant dans la proposition")?;
             let snippet = proposal.payload["snippet"]
                 .as_str()
-                .ok_or("snippet manquant dans la proposition")?;
+                .ok_or("snippet manquant dans la proposition")?
+                .trim_matches('\n');
             let current = store
                 .get_item(item_id)
                 .map_err(err)?
@@ -2944,6 +2961,15 @@ mod tests {
         assert!(!specs.iter().any(|spec| spec.id == "git_local" || spec.id == "local_files"));
         let text = serde_json::to_string(&specs).unwrap();
         assert!(!text.contains("CLI") && !text.contains("glab"), "{text}");
+    }
+
+    #[test]
+    fn chat_context_says_when_the_active_note_is_cut() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store.create_note("Longue", &"é".repeat(50), None).unwrap();
+        let context = |limit| build_chat_context(&store, limit, "note", Some(&note.id), &[], "question").0;
+        assert!(context(50).contains(&"é".repeat(50)) && !context(50).contains("Note coupée"));
+        assert!(context(40).contains("il manque 10 caractères"), "{}", context(40));
     }
 
     #[test]

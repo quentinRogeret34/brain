@@ -614,12 +614,15 @@ body.is-resizing-chat .chat-resizer::after {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   overflow-x: auto;
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--text);
   user-select: text;
   -webkit-user-select: text;
+}
+
+.code-line {
+  display: block;
 }
 
 /* Citations */
@@ -811,7 +814,6 @@ body.is-resizing-chat .chat-resizer::after {
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface);
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   line-height: 1.45;
   color: var(--text);

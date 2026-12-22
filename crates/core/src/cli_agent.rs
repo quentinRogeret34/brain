@@ -89,7 +89,19 @@ fn proposal_instructions(agent_id: &str) -> &'static str {
         "mermaid" => "\nSi tu proposes un diagramme à insérer dans la note active, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Diagramme Mermaid\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"```mermaid\\n...\\n```\"}}\n```",
         "classifieur" => "\nAjoute à la fin un bloc exact avec tes recommandations :\n```brain-proposal\n{\"kind\":\"classify_note\",\"title\":\"Classification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"board_name\":\"...\",\"status\":\"active\",\"pin\":false,\"links\":[\"Titre\"]}}\n```",
         "recherche" => "\nSi l'utilisateur veut sauvegarder la synthèse, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"create_note\",\"title\":\"Créer une note sourcée\",\"summary\":\"...\",\"payload\":{\"title\":\"...\",\"body\":\"...\",\"board_id\":null}}\n```",
-        _ => "",
+        "coach" => "",
+        _ => concat!(
+            "\nTu n'écris pas toi-même dans les notes, mais tu peux préparer un changement que l'utilisateur valide d'un clic. ",
+            "Dès qu'il demande d'ajouter, de modifier, de corriger ou de créer une note, ne réponds jamais que c'est impossible et ne lui demande pas de copier-coller : ",
+            "annonce le changement en une phrase, sans en répéter le contenu, puis termine par un bloc exact, en JSON valide sur une seule ligne (retours à la ligne écrits \\n), sous l'une de ces formes.\n",
+            "Ajouter à la fin d'une note :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Ajouter à « <titre de la note> »\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"...\"}}\n```\n",
+            "Modifier une note, ou ajouter ailleurs qu'à la fin :\n```brain-proposal\n{\"kind\":\"edit_note\",\"title\":\"Modifier « <titre de la note> »\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"new_title\":\"...\",\"new_body\":\"...\"}}\n```\n",
+            "Créer une note :\n```brain-proposal\n{\"kind\":\"create_note\",\"title\":\"Créer « <titre> »\",\"summary\":\"...\",\"payload\":{\"title\":\"...\",\"body\":\"...\",\"board_id\":null}}\n```\n",
+            "Reprends l'id exact donné dans le contexte. « La note », sans précision, désigne la note active. ",
+            "new_body remplace toute la note : recopie à l'identique ce qui ne change pas, et n'utilise edit_note que si le contexte contient la note entière. ",
+            "Si tu n'en as qu'un extrait ou une version coupée, utilise insert_snippet. ",
+            "Sans demande de ce genre, n'ajoute aucun bloc."
+        ),
     }
 }
 
@@ -137,7 +149,8 @@ pub fn parse_cli_proposals(text: &str) -> (String, Vec<Proposal>) {
         let after_tag = &rest[start + "```brain-proposal".len()..];
         let body_start = after_tag.find('\n').map(|i| i + 1).unwrap_or(0);
         let after_nl = &after_tag[body_start..];
-        if let Some(end) = after_nl.find("```") {
+        // The JSON holds its line breaks escaped, so only a fence at the start of a line closes the block.
+        if let Some(end) = after_nl.find("\n```") {
             let json_str = after_nl[..end].trim();
             if let Ok(val) = serde_json::from_str::<Value>(json_str)
                 && let Some(kind) = val.get("kind").and_then(Value::as_str)
@@ -158,8 +171,10 @@ pub fn parse_cli_proposals(text: &str) -> (String, Vec<Proposal>) {
                     payload: val.get("payload").cloned().unwrap_or(Value::Null),
                     status: "pending".to_string(),
                 });
+            } else {
+                cleaned.push_str(&rest[start..rest.len() - after_nl.len() + end + 4]);
             }
-            rest = &after_nl[end + 3..];
+            rest = &after_nl[end + 4..];
         } else {
             cleaned.push_str(&rest[start..]);
             rest = "";
@@ -530,5 +545,32 @@ mod tests {
         assert_eq!(proposals.len(), 1);
         assert_eq!(proposals[0].kind, "insert_snippet");
         assert_eq!(proposals[0].payload["item_id"], "n1");
+    }
+
+    #[test]
+    fn keeps_code_fences_inside_a_proposal() {
+        let raw = "Prêt.\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"payload\":{\"item_id\":\"n1\",\"snippet\":\"## Test\\n```js\\nlet a;\\n```\"}}\n```\nFin.";
+        let (clean, proposals) = parse_cli_proposals(raw);
+        assert_eq!(clean, "Prêt.\n\nFin.");
+        assert_eq!(proposals[0].payload["snippet"], "## Test\n```js\nlet a;\n```");
+    }
+
+    #[test]
+    fn leaves_an_unreadable_proposal_in_the_answer() {
+        let raw = "Prêt.\n```brain-proposal\n{\"kind\": oups}\n```\nFin.";
+        let (clean, proposals) = parse_cli_proposals(raw);
+        assert!(proposals.is_empty());
+        assert_eq!(clean, raw);
+    }
+
+    #[test]
+    fn chat_agent_can_propose_changes_but_coach_cannot() {
+        let chat = proposal_instructions("chat");
+        for kind in ["insert_snippet", "edit_note", "create_note"] {
+            assert!(chat.contains(kind));
+        }
+        let (_, examples) = parse_cli_proposals(chat);
+        assert_eq!(examples.len(), 3);
+        assert!(proposal_instructions("coach").is_empty());
     }
 }
