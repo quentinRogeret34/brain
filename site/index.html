@@ -7,12 +7,12 @@
   <meta name="description" content="Application locale de notes et de brainstorming pour macOS et Linux : Markdown, boards, Kanban, canvas, diagrammes Mermaid, Excalidraw et agents IA. Base SQLite locale.">
   <meta property="og:title" content="Brain">
   <meta property="og:description" content="Notes et brainstorming en local sur Mac et Linux : Markdown, canvas, diagrammes et liens IA.">
-  <meta property="og:image" content="https://brain.qrogeret.xyz/img/panneau-lateral.png">
+  <meta property="og:image" content="https://brain.qrogeret.xyz/img/og.png">
   <meta property="og:type" content="website">
   <link rel="icon" type="image/png" href="img/favicon.png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/site.css?v=3">
+  <link rel="stylesheet" href="css/site.css?v=4">
 </head>
 <body>
   <header class="site-header">
@@ -41,75 +41,72 @@
         <p class="hero-note">Sur Mac, l'app est bloquée au premier lancement, car non notarisée par Apple. <a href="#installation">Voir les 3 étapes</a></p>
       </div>
 
-      <div class="showcase">
-        <div class="tabs" role="tablist" aria-label="Captures de l'application">
-          <button class="tab" type="button" role="tab" id="tab-notes" aria-selected="true" aria-controls="panel-notes" data-shot="notes">Notes et liens</button>
-          <button class="tab" type="button" role="tab" id="tab-canvas" aria-selected="false" aria-controls="panel-canvas" data-shot="canvas" tabindex="-1">Canvas</button>
-          <button class="tab" type="button" role="tab" id="tab-diagrammes" aria-selected="false" aria-controls="panel-diagrammes" data-shot="diagrammes" tabindex="-1">Diagrammes</button>
-          <button class="tab" type="button" role="tab" id="tab-mcp" aria-selected="false" aria-controls="panel-mcp" data-shot="mcp" tabindex="-1">Connecteurs MCP</button>
-          <button class="tab" type="button" role="tab" id="tab-nuit" aria-selected="false" aria-controls="panel-nuit" data-shot="nuit" tabindex="-1">Thème Nuit</button>
-        </div>
-
-        <figure class="shot-panel" id="panel-notes" role="tabpanel" aria-labelledby="tab-notes">
-          <div class="shot-frame">
-            <img src="img/panneau-lateral.png" width="1280" height="820" fetchpriority="high"
-              alt="Note ouverte dans Brain avec le panneau latéral affichant les propriétés, les rétroliens et les suggestions de notes proches.">
-          </div>
-          <figcaption class="shot-caption">Éditeur Markdown avec panneau latéral : propriétés, rétroliens et suggestions de notes proches avec mots partagés.</figcaption>
-        </figure>
-
-        <figure class="shot-panel" id="panel-canvas" role="tabpanel" aria-labelledby="tab-canvas" hidden>
-          <div class="shot-frame">
-            <img src="img/canvas.png" width="1280" height="820" loading="lazy"
-              alt="Vue canvas d'un board Brain avec sections, cartes de notes, sous-board, diagramme, croquis et minimap.">
-          </div>
-          <figcaption class="shot-caption">Vue canvas d'un board avec sections, sous-boards, diagrammes, croquis et minimap.</figcaption>
-        </figure>
-
-        <figure class="shot-panel" id="panel-diagrammes" role="tabpanel" aria-labelledby="tab-diagrammes" hidden>
-          <div class="shot-frame">
-            <img src="img/note-diagrammes.png" width="1280" height="820" loading="lazy"
-              alt="Note Brain contenant un diagramme Mermaid rendu aux couleurs du thème et un dessin Excalidraw.">
-          </div>
-          <figcaption class="shot-caption">Diagrammes Mermaid rendus aux couleurs du thème et dessins Excalidraw hors ligne intégrés dans la note.</figcaption>
-        </figure>
-
-        <figure class="shot-panel" id="panel-mcp" role="tabpanel" aria-labelledby="tab-mcp" hidden>
-          <div class="shot-frame">
-            <img src="img/connecteurs-mcp.png" width="1280" height="820" loading="lazy"
-              alt="Fenêtre Connecteurs MCP de Brain configurée pour un serveur externe GitHub.">
-          </div>
-          <figcaption class="shot-caption">Client MCP intégré pour brancher des serveurs externes (GitHub, fichiers, outils locaux ou HTTP).</figcaption>
-        </figure>
-
-        <figure class="shot-panel" id="panel-nuit" role="tabpanel" aria-labelledby="tab-nuit" hidden>
-          <div class="shot-frame">
-            <img src="img/theme-nuit.png" width="1280" height="820" loading="lazy"
-              alt="Brain avec le thème Nuit affichant la barre latérale et une note avec diagramme.">
-          </div>
-          <figcaption class="shot-caption">Quatre thèmes inclus : Système, Papier, Graphite et Nuit.</figcaption>
-        </figure>
-      </div>
+      <figure class="showcase">
+        <picture class="shot-frame">
+          <source media="(max-width: 600px)" srcset="img/app-mobile-systeme.webp" width="960" height="1200">
+          <img src="img/app-systeme-1280.webp" srcset="img/app-systeme-1280.webp 1280w, img/app-systeme-2560.webp 2560w" sizes="(max-width: 1168px) calc(100vw - 48px), 1120px" width="1280" height="800" fetchpriority="high"
+            alt="Une note ouverte dans Brain : arborescence des boards à gauche, texte et tâches au centre, propriétés et notes proches à droite.">
+        </picture>
+        <figcaption class="themes" role="radiogroup" aria-labelledby="themes-label">
+          <span id="themes-label">Thème</span>
+          <label><input type="radio" name="theme" value="systeme" checked><span>Système</span></label>
+          <label><input type="radio" name="theme" value="papier"><span>Papier</span></label>
+          <label><input type="radio" name="theme" value="graphite"><span>Graphite</span></label>
+          <label><input type="radio" name="theme" value="nuit"><span>Nuit</span></label>
+        </figcaption>
+      </figure>
     </section>
 
     <section class="section container" aria-labelledby="features-title">
       <h2 class="section-title" id="features-title">Fonctionnalités</h2>
       <div class="feature-grid">
+        <div class="feature-item is-narrow">
+          <h3>Un chat qui modifie tes notes</h3>
+          <p>Demande un changement : Brain montre ce qu'il va écrire, et rien ne change sans ta validation.</p>
+          <div class="feature-visual">
+            <img src="img/chat.webp" width="412" height="394" loading="lazy"
+              alt="Dans le chat, Brain propose d'ajouter trois questions à une note, avec les boutons Insérer et Ignorer.">
+          </div>
+        </div>
+        <div class="feature-item is-wide">
+          <h3>Liste, Kanban ou canvas</h3>
+          <p>Chaque board s'affiche de trois façons. Le canvas relie les notes et les groupe en sections. Les pointillés signalent deux notes proches.</p>
+          <div class="feature-visual is-fill">
+            <img src="img/canvas.webp" width="664" height="430" loading="lazy"
+              alt="Canvas d'un board : trois cartes de notes reliées entre elles dans une section nommée À préparer.">
+          </div>
+        </div>
+        <div class="feature-item is-wide">
+          <h3>Diagrammes et dessins</h3>
+          <p>Blocs Mermaid avec aperçu en direct et export SVG ou PNG. Dessins Excalidraw hors ligne, dans les notes et sur le canvas.</p>
+          <div class="feature-visual is-editor">
+            <img src="img/diagramme.webp" width="846" height="581" loading="lazy"
+              alt="Éditeur de diagramme : code Mermaid à gauche, organigramme rendu à droite.">
+          </div>
+        </div>
+        <div class="feature-item is-narrow">
+          <h3>Des boards dans des boards</h3>
+          <p>Une seule arborescence pour tout ranger, dépliable jusqu'à la note.</p>
+          <div class="feature-visual is-tree">
+            <img src="img/boards.webp" width="230" height="384" loading="lazy"
+              alt="Arborescence : le board Podcast contient Épisodes et Invités, avec les notes de chaque board.">
+          </div>
+        </div>
         <div class="feature-item">
           <h3>Écriture</h3>
           <p>Éditeur Markdown, commandes <code>/</code>, liens <code>[[ ]]</code> avec rétroliens, note du jour, capture rapide globale et historique des versions.</p>
         </div>
         <div class="feature-item">
-          <h3>Organisation</h3>
-          <p>Boards en liste, Kanban par statut ou canvas libre. Vue Tâches agrégée, épingles et recherche ⌘K par mots-clés et par sens.</p>
+          <h3>Recherche et tâches</h3>
+          <p>Recherche ⌘K par mots-clés et par sens. Une vue rassemble les tâches de toutes tes notes.</p>
         </div>
         <div class="feature-item">
-          <h3>Diagrammes et dessins</h3>
-          <p>Blocs Mermaid rendus en direct avec export SVG/PNG, et éditeur Excalidraw hors ligne intégré aux notes et au canvas.</p>
+          <h3>Mode vocal</h3>
+          <p>Dicte une note ou un rappel, ou interroge tes notes. La voix est transcrite sur ta machine avec Whisper.</p>
         </div>
         <div class="feature-item">
-          <h3>Liens et agents IA</h3>
-          <p>Suggestions de notes proches, chat sourcé sur tes notes et agents (OpenRouter ou CLIs locaux). Les modifications demandent ta validation.</p>
+          <h3>Agents IA</h3>
+          <p>Suggestions de notes proches, rédacteur, recherche web et classement, avec OpenRouter ou tes CLIs locaux.</p>
         </div>
         <div class="feature-item">
           <h3>Serveur et client MCP</h3>
@@ -186,34 +183,13 @@
 
   <script>
     (() => {
-      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-      const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-
-      function selectTab(target) {
-        for (const tab of tabs) {
-          const active = tab === target;
-          tab.setAttribute('aria-selected', String(active));
-          tab.tabIndex = active ? 0 : -1;
-        }
-        const panelId = target.getAttribute('aria-controls');
-        for (const panel of panels) {
-          panel.hidden = panel.id !== panelId;
-        }
-      }
-
-      for (const tab of tabs) {
-        tab.addEventListener('click', () => selectTab(tab));
-        tab.addEventListener('keydown', (e) => {
-          const i = tabs.indexOf(tab);
-          let next = null;
-          if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
-          else if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
-          else if (e.key === 'Home') next = tabs[0];
-          else if (e.key === 'End') next = tabs[tabs.length - 1];
-          if (next) {
-            e.preventDefault();
-            selectTab(next);
-            next.focus();
+      const shot = document.querySelectorAll('.shot-frame > *');
+      for (const input of document.querySelectorAll('.themes input')) {
+        input.addEventListener('change', () => {
+          for (const el of shot) {
+            for (const attr of ['srcset', 'src']) {
+              if (el.hasAttribute(attr)) el.setAttribute(attr, el.getAttribute(attr).replaceAll(/-(systeme|papier|graphite|nuit)/g, `-${input.value}`));
+            }
           }
         });
       }
