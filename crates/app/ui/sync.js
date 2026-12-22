@@ -66,9 +66,6 @@
     formRefs: {},
     autoTimer: null,
     periodicTimer: null,
-    reviewsCollapsed: null,
-    dueItems: [],
-    reviewHost: null,
   };
 
   function providerLabel(id) {
@@ -1179,153 +1176,72 @@
     }
   }
 
-  /* Spaced-Repetition Review Strip */
+  /* Spaced repetition */
 
-  function renderReviewsDom() {
-    const host = syncState.reviewHost;
-    if (!host) return;
-    // Open, the list would push the notes below the fold.
-    syncState.reviewsCollapsed ??= true;
-    const items = syncState.dueItems;
-    if (!items.length) {
-      host.hidden = true;
-      host.replaceChildren();
-      return;
-    }
-
-    host.hidden = false;
-    const header = el(
+  /** What can be done with a note to review. `onDone` runs once the note is no longer due. */
+  function reviewActions(item, onDone) {
+    return el(
       "div",
-      { class: "review-head" },
+      { class: "review-actions" },
+      el(
+        "div",
+        { class: "review-ratings", role: "group", "aria-label": "Évaluer la mémorisation" },
+        ratingButton(item, "again", "À revoir", onDone),
+        ratingButton(item, "good", "Bien", onDone),
+        ratingButton(item, "easy", "Facile", onDone),
+      ),
       el(
         "button",
         {
           type: "button",
-          class: "review-toggle",
-          "aria-expanded": String(!syncState.reviewsCollapsed),
-          onclick: () => {
-            syncState.reviewsCollapsed = !syncState.reviewsCollapsed;
-            renderReviewsDom();
+          class: "btn btn-sm review-coach-btn",
+          title: "Lancer une session de rappel actif avec le Coach",
+          onclick: async () => {
+            await openNote(item.id);
+            window.BrainChat?.open({
+              agent: "coach",
+              prompt: "Pose-moi une question de rappel actif sur cette note sans me donner la réponse.",
+            });
           },
         },
-        uiIcon(syncState.reviewsCollapsed ? "chevron-right" : "chevron-down"),
-        uiIcon("restore"),
-        el("span", { class: "review-title", text: "À réviser" }),
-        el("span", { class: "review-count tabular", text: String(items.length) }),
+        uiIcon("sparkles"),
+        el("span", { text: "Coach" }),
       ),
-      el("span", { class: "review-subtitle", text: "Rappel actif espacé" }),
+      el(
+        "button",
+        {
+          type: "button",
+          class: "icon-btn icon-btn-sm",
+          title: "Retirer des révisions",
+          "aria-label": `Retirer ${item.title || UNTITLED} des révisions`,
+          onclick: async () => {
+            await call("set_review", { id: item.id, enabled: false });
+            toast("Retirée des révisions");
+            onDone();
+          },
+        },
+        uiIcon("x"),
+      ),
     );
-
-    const rows = syncState.reviewsCollapsed
-      ? null
-      : el(
-          "ul",
-          { class: "review-list" },
-          ...items.map((item) => {
-            const row = el(
-              "li",
-              { class: "review-row" },
-              el(
-                "button",
-                {
-                  type: "button",
-                  class: "review-note-btn",
-                  onclick: () => openNote(item.id),
-                },
-                el("span", { class: "review-note-title", text: item.title || UNTITLED }),
-                item.board_id && boardName(item.board_id)
-                  ? el("span", { class: "chip chip-quiet", text: boardName(item.board_id) })
-                  : null,
-              ),
-              el(
-                "div",
-                { class: "review-actions" },
-                el(
-                  "button",
-                  {
-                    type: "button",
-                    class: "btn btn-sm review-coach-btn",
-                    title: "Lancer une session de rappel actif avec le Coach",
-                    onclick: async () => {
-                      await openNote(item.id);
-                      window.BrainChat?.open({
-                        agent: "coach",
-                        prompt: "Pose-moi une question de rappel actif sur cette note sans me donner la réponse.",
-                      });
-                    },
-                  },
-                  uiIcon("sparkles"),
-                  el("span", { text: "Coach" }),
-                ),
-                el(
-                  "div",
-                  { class: "review-ratings", role: "group", "aria-label": "Évaluer la mémorisation" },
-                  ratingButton(item, "again", "À revoir"),
-                  ratingButton(item, "good", "Bien"),
-                  ratingButton(item, "easy", "Facile"),
-                ),
-                el(
-                  "button",
-                  {
-                    type: "button",
-                    class: "icon-btn icon-btn-sm",
-                    title: "Retirer des révisions",
-                    "aria-label": `Retirer ${item.title || UNTITLED} des révisions`,
-                    onclick: async () => {
-                      await call("set_review", { id: item.id, enabled: false });
-                      syncState.dueItems = syncState.dueItems.filter((i) => i.id !== item.id);
-                      renderReviewsDom();
-                      toast("Retirée des révisions");
-                    },
-                  },
-                  uiIcon("x"),
-                ),
-              ),
-            );
-            return row;
-          }),
-        );
-
-    host.replaceChildren(...[header, rows].filter(Boolean));
   }
 
-  function ratingButton(item, rating, label) {
+  function ratingButton(item, rating, label, onDone) {
     return el("button", {
       type: "button",
       class: `review-rate-btn is-${rating}`,
       text: label,
-      onclick: async (event) => {
-        const row = event.currentTarget.closest(".review-row");
-        if (row) row.classList.add("is-leaving");
-        try {
-          await call("mark_reviewed", { id: item.id, rating });
-          syncState.dueItems = syncState.dueItems.filter((i) => i.id !== item.id);
-          setTimeout(() => renderReviewsDom(), 150);
-          toast(
-            rating === "again"
-              ? "Programmée pour demain"
-              : rating === "easy"
-                ? "Bien ancrée · prochain rappel espacé"
-                : "Révision enregistrée",
-          );
-        } catch {
-          if (row) row.classList.remove("is-leaving");
-        }
+      onclick: async () => {
+        await call("mark_reviewed", { id: item.id, rating });
+        toast(
+          rating === "again"
+            ? "Programmée pour demain"
+            : rating === "easy"
+              ? "Bien ancrée · prochain rappel espacé"
+              : "Révision enregistrée",
+        );
+        onDone();
       },
     });
-  }
-
-  async function renderReviews(container) {
-    const host = container || document.getElementById("review-strip");
-    if (!host) return;
-    syncState.reviewHost = host;
-    try {
-      const items = await invoke("due_for_review", { limit: 4 });
-      syncState.dueItems = Array.isArray(items) ? items : [];
-    } catch {
-      syncState.dueItems = [];
-    }
-    renderReviewsDom();
   }
 
   window.BrainSync = {
@@ -1334,6 +1250,6 @@
     syncNow,
     refreshStatus,
     scheduleAutoSync,
-    renderReviews,
+    reviewActions,
   };
 })();

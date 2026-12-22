@@ -13,7 +13,7 @@ use brain_core::{
     NoteRevision, OpenRouter, Proposal, Reminder, Scored, Store, Suggestion, SyncClient,
     SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, SpokenCommand, VoiceIntent, builtin_agents,
     connectors as native_connectors, detect_sync_targets, expand_sync_path, extract_citations,
-    format_canonical_tag, french_daily_title, interpret_voice, is_ritual_due, parse_reminder_spec, route_speech, rrf,
+    format_canonical_tag, french_daily_title, interpret_voice, is_ritual_due, parse_reminder_spec, question_terms, route_speech, rrf,
 };
 #[cfg(desktop)]
 use brain_core::{
@@ -361,6 +361,21 @@ async fn search(state: State<'_, AppState>, query: String) -> CmdResult<Vec<Item
         .search_text(&query, SEARCH_LIMIT)
         .map_err(err)?;
     add_semantic_results(&state, query, text).await
+}
+
+#[derive(Serialize)]
+struct QuestionHits {
+    terms: Vec<String>,
+    items: Vec<Item>,
+}
+
+/// For the "Demander" field of the home page: the notes that may answer, and the words to highlight in them.
+#[tauri::command]
+async fn search_question(state: State<'_, AppState>, question: String) -> CmdResult<QuestionHits> {
+    let text = state.store.lock().unwrap().search_question(&question, SEARCH_LIMIT).map_err(err)?;
+    let terms = question_terms(&question);
+    let items = add_semantic_results(&state, question, text).await?;
+    Ok(QuestionHits { terms, items })
 }
 
 async fn add_semantic_results(state: &AppState, query: String, text: Vec<Item>) -> CmdResult<Vec<Item>> {
@@ -2828,6 +2843,7 @@ pub fn run() {
             index_item,
             index_pending,
             search,
+            search_question,
             related,
             linked,
             link,

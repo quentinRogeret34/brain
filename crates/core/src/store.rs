@@ -462,18 +462,23 @@ const QUESTION_STOPWORDS: &[&str] = &[
     "trouve", "retrouve", "résume", "explique", "liste", "rappelle", "sais", "veux", "été", "avais", "avait", "avons",
 ];
 
-fn question_query(question: &str) -> String {
+/// The words of a question worth searching, lowercase and without their plural.
+pub fn question_terms(question: &str) -> Vec<String> {
     let question = question.to_lowercase();
     let words = question.split(|c: char| !c.is_alphanumeric());
     let mut terms: Vec<String> = words
         .filter(|w| w.chars().count() > 2 && !QUESTION_STOPWORDS.contains(w))
         // The prefix search then matches the singular as well.
         .map(|w| if w.chars().count() > 4 { w.trim_end_matches(['s', 'x']) } else { w })
-        .map(|w| format!("\"{w}\"*"))
+        .map(String::from)
         .collect();
     terms.sort();
     terms.dedup();
-    terms.join(" OR ")
+    terms
+}
+
+fn question_query(question: &str) -> String {
+    question_terms(question).iter().map(|w| format!("\"{w}\"*")).collect::<Vec<_>>().join(" OR ")
 }
 
 /// Lowercase, trimmed, single-spaced: the form under which `[[links]]` and titles are compared.
@@ -3185,6 +3190,7 @@ mod tests {
         let ask = |q: &str| store.search_question(q, 5).unwrap().into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ask("Qu'est-ce que j'ai noté sur les budgets d'Atlas ?"), [budget.id]);
         assert!(ask("Qu'est-ce que j'ai noté ?").is_empty());
+        assert_eq!(question_terms("Que dit Camille des fours ?"), ["camille", "four"]);
     }
 
     #[test]

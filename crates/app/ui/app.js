@@ -277,7 +277,7 @@ async function refreshBoards() {
 function renderSidebar() {
   renderFilters();
   $("#nav-today").classList.toggle("is-active", state.view === "note" && state.note?.daily_date === dateKey(new Date()));
-  $("#nav-home").classList.toggle("is-active", state.view === "home");
+  $("#nav-home").classList.toggle("is-active", ["home", "all"].includes(state.view));
   $("#nav-trash").classList.toggle("is-active", state.view === "trash");
   $("#nav-tasks").classList.toggle("is-active", state.view === "tasks");
   const openTasks = collectTasks(false).reduce((sum, group) => sum + group.tasks.length, 0);
@@ -576,7 +576,7 @@ function showFeed() {
   showView("feed");
 }
 
-async function go(view, boardId = null, { pinnedOnly = false } = {}) {
+async function go(view, boardId = null, { pinnedOnly = false, isBack = false } = {}) {
   await flushSave();
   closeFloating();
   toggleFocus(false);
@@ -585,6 +585,7 @@ async function go(view, boardId = null, { pinnedOnly = false } = {}) {
   state.boardId = boardId;
   state.pinnedOnly = pinnedOnly;
   if (view === "board" || view === "loose") revealBoard(boardId);
+  if (view === "home" && !isBack) window.BrainHome.reset();
   state.note = null;
   state.origin = { view, boardId, pinnedOnly };
   await discardDraft();
@@ -606,7 +607,7 @@ async function setLayout(layout) {
 }
 
 function back() {
-  return go(state.origin.view, state.origin.boardId, { pinnedOnly: state.origin.pinnedOnly });
+  return go(state.origin.view, state.origin.boardId, { pinnedOnly: state.origin.pinnedOnly, isBack: true });
 }
 
 /* Feed */
@@ -621,6 +622,7 @@ async function loadFeed() {
         ? await call("list_trash")
         : await call("list_items", { boardId: state.view === "board" ? state.boardId : null });
     if (state.view === "loose") state.items = state.items.filter((item) => !item.board_id);
+    if (state.view === "home") state.allItems = state.items;
   }
   renderFeed();
 }
@@ -636,6 +638,7 @@ function sortedItems() {
 
 const EMPTY = {
   home: ["Rien ici pour l'instant", "Capture ta première idée : une phrase suffit pour commencer.", true],
+  all: ["Aucune note", "Tes notes s'affichent ici, les épinglées d'abord.", true],
   board: ["Ce board est vide", "Crée une note ici, ou déplace-en une depuis l'accueil.", true],
   loose: ["Aucune note sans board", "Toutes tes notes sont rangées dans un board.", true],
   trash: ["La corbeille est vide", "Les notes supprimées restent ici jusqu'à ce que tu vides la corbeille.", false],
@@ -645,7 +648,7 @@ const EMPTY = {
 /** Shown on phones only, where the boards are otherwise hidden in the drawer. */
 function renderFilters() {
   const bar = $("#feed-filters");
-  bar.hidden = !["home", "board", "loose"].includes(state.view);
+  bar.hidden = !["all", "board", "loose"].includes(state.view);
   if (bar.hidden) return;
   const count = (test) => state.allItems.filter(test).length;
   const pill = (label, notes, active, onclick) =>
@@ -660,12 +663,12 @@ function renderFilters() {
   const pinned = count((item) => item.pinned_at);
   const loose = count((item) => !item.board_id);
   const scrolled = bar.scrollLeft;
-  const home = state.view === "home";
+  const all = state.view === "all";
   bar.replaceChildren(
     ...[
-      pill("Toutes", state.allItems.length, home && !state.pinnedOnly, () => go("home")),
+      pill("Toutes", state.allItems.length, all && !state.pinnedOnly, () => go("all")),
       pinned > 0 &&
-        pill("Épinglées", pinned, home && state.pinnedOnly, () => go("home", null, { pinnedOnly: true })),
+        pill("Épinglées", pinned, all && state.pinnedOnly, () => go("all", null, { pinnedOnly: true })),
       ...boards.map(({ board }) => pill(board.name, board.item_count, state.view === "board" && state.boardId === board.id, () => go("board", board.id))),
       state.boards.length > 0 && (loose > 0 || state.view === "loose") && pill("Sans board", loose, state.view === "loose", () => go("loose")),
     ].filter(Boolean),
@@ -714,50 +717,40 @@ function renderFeed() {
     state.pinnedOnly = false;
     renderFilters();
   }
-  const trash = state.view === "trash";
-  const tasks = state.view === "tasks";
-  const board = state.view === "board";
+  const { view } = state;
+  const home = view === "home";
+  const trash = view === "trash";
+  const tasks = view === "tasks";
+  const board = view === "board";
   const kanban = board && state.layout === "kanban";
-  $("#feed-title").textContent = trash
-    ? "Corbeille"
-    : tasks
-      ? "Tâches"
-      : board
-        ? boardName(state.boardId)
-        : state.view === "loose"
-          ? "Sans board"
-          : "Accueil";
+  const titles = { home: window.BrainHome.title(), all: "Toutes les notes", trash: "Corbeille", tasks: "Tâches", loose: "Sans board" };
+  $("#feed-title").textContent = board ? boardName(state.boardId) : titles[view];
   $("#feed-new").hidden = trash || tasks;
   $("#empty-trash").hidden = !trash || state.items.length === 0;
   $("#layout-toggle").hidden = !board;
-  $("#feed-display").hidden = trash || tasks;
+  $("#feed-display").hidden = home || trash || tasks;
   $("#feed-display").classList.toggle("is-layout-only", kanban);
   $("#show-done-label").hidden = !tasks;
   document.querySelectorAll("#layout-toggle button").forEach((b) => b.classList.toggle("is-active", b.dataset.layout === state.layout));
   $(".feed-inner").classList.toggle("is-wide", kanban);
-  $("#feed").hidden = tasks || kanban;
+  $(".feed-inner").classList.toggle("is-home", home);
+  $("#home").hidden = !home;
+  $("#feed").hidden = home || tasks || kanban;
   $("#kanban").hidden = !kanban;
   $("#tasks").hidden = !tasks;
-  const reminderStrip = $("#reminder-strip");
-  if (reminderStrip) {
-    if (state.view === "home") window.BrainReminders?.renderHomeStrip(reminderStrip);
-    else reminderStrip.hidden = true;
-  }
-  const reviewStrip = $("#review-strip");
-  if (reviewStrip) {
-    if (state.view === "home") window.BrainSync?.renderReviews(reviewStrip);
-    else reviewStrip.hidden = true;
-  }
 
   let count;
-  if (tasks) {
+  if (home) {
+    window.BrainHome.render();
+    count = state.allItems.length;
+  } else if (tasks) {
     count = renderTasks();
   } else if (kanban) {
     renderKanban();
     count = state.items.length || 1;
   } else {
     const items = sortedItems().filter((item) => !state.pinnedOnly || item.pinned_at);
-    const pinned = state.view === "home" ? items.filter((i) => i.pinned_at) : [];
+    const pinned = view === "all" ? items.filter((i) => i.pinned_at) : [];
     const rest = pinned.length ? items.filter((i) => !i.pinned_at) : items;
     $("#feed").replaceChildren(
       ...(pinned.length ? [el("li", { class: "feed-label", text: "Épinglées" }), ...pinned.map(entryNode)] : []),
@@ -2095,6 +2088,7 @@ const ACTIONS = [
   { label: "Déplacer vers...", icon: "folder", when: () => state.view === "note", run: () => $("#note-board").click() },
   { label: "Basculer note privée", icon: "lock", when: () => state.view === "note", run: () => toggleNotePrivate() },
   { label: "Ajouter ou retirer des révisions", icon: "restore", when: () => state.view === "note", run: () => toggleNoteReview() },
+  { label: "Toutes les notes", icon: "lines", run: () => go("all") },
   { label: "Tâches", icon: "square-check", kbd: "⌘ 3", run: () => go("tasks") },
   { label: "Synchroniser maintenant", icon: "cloud", run: () => window.BrainSync?.syncNow() },
   { label: "Basculer la barre latérale", icon: "panel-left", kbd: "⌘ \\", when: () => !state.platform?.mobile, run: () => toggleSidebar() },
@@ -2742,7 +2736,7 @@ function setMobileDrawer(open) {
 
 function syncMobileViewClasses() {
   document.body.classList.toggle("in-note-view", state.view === "note");
-  $("#mnav-home")?.classList.toggle("is-active", state.view === "home");
+  $("#mnav-home")?.classList.toggle("is-active", ["home", "all"].includes(state.view));
   $("#mnav-today")?.classList.toggle("is-active", Boolean(state.view === "note" && state.note?.daily_date));
   $("#mnav-chat")?.classList.toggle("is-active", Boolean(window.BrainChat?.isOpen?.()));
   document.querySelectorAll(".mobile-nav-item").forEach((item) => item.setAttribute("aria-current", item.classList.contains("is-active") ? "page" : "false"));

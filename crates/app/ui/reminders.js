@@ -18,11 +18,8 @@
 
   const remState = {
     items: [],
-    collapsed: false,
     ritual: { enabled: true, time: "18:30", weekdays_only: false, last_fired_date: null },
-    ritualBannerDismissed: false,
     popoverCleanup: null,
-    homeHost: null,
     tasksHost: null,
     settingsRefs: null,
     listenersBound: false,
@@ -632,7 +629,7 @@
       remState.items = [];
     }
     updateSidebarBadge();
-    if (state.view === "home" && remState.homeHost) renderHomeStripDom();
+    window.BrainHome?.renderDay();
     if (state.view === "tasks" && remState.tasksHost) renderTasksSectionDom();
     if (state.view === "note" && state.note) {
       updateNoteBell(state.note);
@@ -699,16 +696,6 @@
 
   /* Daily Planning Ritual ("Préparer demain") */
 
-  function isEveningRitualSuggested() {
-    if (remState.ritualBannerDismissed || !remState.ritual?.enabled) return false;
-    const now = new Date();
-    if (remState.ritual.weekdays_only && (now.getDay() === 0 || now.getDay() === 6)) return false;
-    const [hh, mm] = (remState.ritual.time || "18:30").split(":").map(Number);
-    const nowMin = now.getHours() * 60 + now.getMinutes();
-    const targetMin = (hh || 18) * 60 + (mm || 30);
-    return nowMin >= targetMin;
-  }
-
   async function prepareTomorrow({ carryOver = true } = {}) {
     await flushSave();
     const today = new Date();
@@ -719,7 +706,6 @@
       toTitle: dailyTitle(tomorrow),
       carryOver,
     });
-    remState.ritualBannerDismissed = true;
     await refreshBoards();
     await openNote(res.item.id);
     if (res.carried_count > 0) {
@@ -783,8 +769,6 @@
     container.replaceChildren();
   }
 
-  /* Home Strip */
-
   function reminderRowNode(rem) {
     const info = formatLabel(rem.remind_at, rem.recurrence, false);
     return el(
@@ -829,113 +813,6 @@
         }, icon("x")),
       ),
     );
-  }
-
-  function renderHomeStripDom() {
-    const host = remState.homeHost;
-    if (!host) return;
-
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
-    const dueOrToday = remState.items.filter((r) => r.remind_at <= endOfToday.getTime());
-    const showRitual = isEveningRitualSuggested();
-
-    if (!dueOrToday.length && !showRitual) {
-      host.hidden = true;
-      host.replaceChildren();
-      return;
-    }
-
-    host.hidden = false;
-    const children = [];
-
-    if (showRitual) {
-      children.push(
-        el(
-          "div",
-          { class: "ritual-card" },
-          el(
-            "div",
-            { class: "ritual-card-info" },
-            icon("sunrise"),
-            el(
-              "div",
-              {},
-              el("div", { class: "ritual-card-title", text: "Préparer ta journée de demain" }),
-              el("div", { class: "ritual-card-sub", text: "Ouvre la note de demain et reporte tes tâches non terminées en un clic." }),
-            ),
-          ),
-          el(
-            "div",
-            { class: "ritual-card-actions" },
-            el("button", {
-              type: "button",
-              class: "btn btn-primary btn-sm",
-              text: "Préparer demain",
-              onclick: () => prepareTomorrow({ carryOver: true }),
-            }),
-            el("button", {
-              type: "button",
-              class: "icon-btn icon-btn-sm",
-              "aria-label": "Masquer pour ce soir",
-              title: "Masquer pour ce soir",
-              onclick: () => {
-                remState.ritualBannerDismissed = true;
-                renderHomeStripDom();
-              },
-            }, icon("x")),
-          ),
-        ),
-      );
-    }
-
-    if (dueOrToday.length) {
-      const overdueCount = dueOrToday.filter((r) => r.remind_at <= Date.now()).length;
-      const strip = el(
-        "div",
-        { class: "review-strip" },
-        el(
-          "div",
-          { class: "review-head" },
-          el(
-            "button",
-            {
-              type: "button",
-              class: "review-toggle",
-              "aria-expanded": String(!remState.collapsed),
-              onclick: () => {
-                remState.collapsed = !remState.collapsed;
-                renderHomeStripDom();
-              },
-            },
-            icon(remState.collapsed ? "chevron-right" : "chevron-down"),
-            icon("bell"),
-            el("span", { class: "review-title", text: "Rappels" }),
-            el("span", {
-              class: overdueCount > 0 ? "review-count tabular is-overdue" : "review-count tabular",
-              text: String(dueOrToday.length),
-            }),
-          ),
-          el("span", {
-            class: "review-subtitle",
-            text: overdueCount > 0 ? `${overdueCount} en retard` : "Prévus aujourd'hui",
-          }),
-        ),
-      );
-
-      if (!remState.collapsed) {
-        strip.append(el("ul", { class: "reminder-list" }, ...dueOrToday.map(reminderRowNode)));
-      }
-      children.push(strip);
-    }
-
-    host.replaceChildren(...children);
-  }
-
-  async function renderHomeStrip(container) {
-    remState.homeHost = container;
-    await refresh();
-    renderHomeStripDom();
   }
 
   /* Tasks View Scheduled Section */
@@ -1138,7 +1015,7 @@
     };
     remState.ritual = next;
     await call("save_daily_ritual", { config: next });
-    if (state.view === "home") renderHomeStripDom();
+    window.BrainHome?.renderDay();
   }
 
   /** Shows what the user tapped in the iOS notification center. */
@@ -1173,7 +1050,6 @@
     });
 
     listen("daily-ritual-due", async ({ payload }) => {
-      remState.ritualBannerDismissed = false;
       await refresh();
       if (state.platform?.mobile) return;
       const count = payload?.open_tasks_count ?? 0;
@@ -1216,7 +1092,10 @@
     openPicker,
     closePopover,
     refresh,
-    renderHomeStrip,
+    agenda: () => remState,
+    completeReminder,
+    jumpToReminder,
+    openSnoozeMenu,
     renderTasksSection,
     renderDailyBanner,
     updateNoteBell,

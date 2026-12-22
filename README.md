@@ -44,6 +44,10 @@
 - Éditeur de diagramme avec aperçu en direct et export SVG / PNG.
 - Dessins à main levée Excalidraw, hors ligne, intégrés dans les notes et le canvas.
 
+**Se retrouver**
+- Accueil en deux colonnes : ta journée (semaine, rappels à l'heure, tâches ouvertes, « Préparer demain ») et ta mémoire (notes citées aujourd'hui, notes proches de ce que tu fais, notes à revoir, dernières notes).
+- Un seul champ pour écrire dans la note du jour ou demander à ta mémoire. La réponse cite ses sources et montre les passages retrouvés.
+
 **Organiser**
 - Boards affichés en liste, Kanban par statut ou canvas libre (sections, sous-boards, guides d'alignement, minimap, export PNG et JSON Canvas).
 - Épingles, statuts, vue Tâches qui rassemble les `- [ ]` de toutes les notes, sélection multiple, corbeille avec annulation.
@@ -66,11 +70,11 @@
 
 <table>
   <tr>
-    <td><img src="docs/screenshots/accueil.png" alt="Accueil avec notes épinglées et statuts"></td>
+    <td><img src="docs/screenshots/accueil.png" alt="Accueil avec la journée à gauche et les notes utiles à droite"></td>
     <td><img src="docs/screenshots/canvas.png" alt="Canvas d'un board avec sections, diagramme et dessin"></td>
   </tr>
   <tr>
-    <td align="center">Accueil : épingles, boards, statuts</td>
+    <td align="center">Accueil : ta journée et ta mémoire</td>
     <td align="center">Canvas : sections, sous-board, diagramme, dessin</td>
   </tr>
   <tr>

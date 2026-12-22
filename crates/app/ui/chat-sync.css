@@ -1160,116 +1160,7 @@ body.is-resizing-chat .chat-resizer::after {
   font-weight: 500;
 }
 
-/* Spaced-Repetition Review Strip */
-
-.review-strip {
-  margin-bottom: var(--space-6);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: var(--surface-sunken);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.review-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.review-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--space-6);
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-
-.review-toggle .icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  color: var(--text-secondary);
-}
-
-.review-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--space-5);
-  height: var(--space-5);
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-
-.review-subtitle {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.review-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.review-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  transition:
-    opacity var(--dur) var(--ease-out),
-    transform var(--dur) var(--ease-out),
-    background-color var(--dur-fast) var(--ease-out);
-}
-
-.review-row.is-leaving {
-  opacity: 0;
-  transform: translateX(var(--space-2));
-}
-
-.review-note-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-}
-
-.review-note-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text);
-}
-
-.review-note-btn .chip {
-  display: block;
-  flex-shrink: 100;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: var(--space-5);
-}
-
-.review-note-btn:hover .review-note-title {
-  color: var(--accent-ink);
-}
+/* Spaced repetition */
 
 .review-actions {
   display: flex;
@@ -1400,11 +1291,6 @@ body.is-resizing-chat .chat-resizer::after {
   font-weight: 600;
 }
 
-.reminder-strip .review-count.is-overdue {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
 .reminder-list {
   list-style: none;
   margin: var(--space-2) 0 0;
@@ -1505,7 +1391,6 @@ body.is-resizing-chat .chat-resizer::after {
 
 /* Ritual & daily carry-over banners */
 
-.ritual-card,
 .daily-carry-banner {
   display: flex;
   align-items: center;
@@ -1517,15 +1402,10 @@ body.is-resizing-chat .chat-resizer::after {
   color: var(--accent-ink);
 }
 
-.ritual-card {
-  margin-bottom: var(--space-6);
-}
-
 .daily-carry-banner {
   margin-bottom: var(--space-4);
 }
 
-.ritual-card-info,
 .daily-carry-text {
   display: flex;
   align-items: center;
@@ -1535,25 +1415,12 @@ body.is-resizing-chat .chat-resizer::after {
   font-weight: 500;
 }
 
-.ritual-card-info .icon,
 .daily-carry-text .icon {
   width: var(--icon-lg);
   height: var(--icon-lg);
   flex: none;
 }
 
-.ritual-card-title {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.ritual-card-sub {
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-}
-
-.ritual-card-actions,
 .daily-carry-actions {
   display: flex;
   align-items: center;
@@ -2563,41 +2430,14 @@ body.is-resizing-chat .chat-resizer::after {
     display: none;
   }
 
-  .ritual-card,
   .daily-carry-banner {
     position: relative;
     flex-direction: column;
     align-items: stretch;
   }
 
-  .ritual-card-info {
-    align-items: flex-start;
-    padding-right: var(--space-8);
-  }
-
-  .ritual-card-actions .btn {
-    flex: 1;
-    min-height: 44px;
-  }
-
-  .ritual-card-actions .icon-btn {
-    position: absolute;
-    top: 0;
-    right: 0;
-  }
-
   .daily-carry-actions {
     flex-wrap: wrap;
-  }
-
-  .review-row {
-    flex-wrap: wrap;
-    gap: 0 var(--space-2);
-  }
-
-  .review-note-btn {
-    flex: 1 1 100%;
-    min-height: 40px;
   }
 
   .review-actions {
@@ -2606,7 +2446,7 @@ body.is-resizing-chat .chat-resizer::after {
   }
 
   .review-rate-btn {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 var(--space-3);
   }
 
@@ -2725,8 +2565,7 @@ body.is-resizing-chat .chat-resizer::after {
     animation: none;
   }
 
-  .chat-panel *,
-  .review-strip * {
+  .chat-panel * {
     transition: none;
   }
 }

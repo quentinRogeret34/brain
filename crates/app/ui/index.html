@@ -122,8 +122,30 @@
               </div>
               <div id="feed-filters" class="feed-filters" role="group" aria-label="Filtrer les notes" hidden></div>
             </header>
-            <section id="reminder-strip" class="reminder-strip" hidden></section>
-            <section id="review-strip" class="review-strip" hidden></section>
+            <div id="home" class="home" hidden>
+              <form id="home-form" class="home-field">
+                <div id="home-modes" class="segmented" role="group" aria-label="Noter ou demander">
+                  <button type="button" data-mode="note">Noter</button>
+                  <button type="button" data-mode="ask">Demander</button>
+                </div>
+                <input id="home-input" type="text" autocomplete="off" />
+                <button type="button" id="home-reminder" class="task-reminder-pill" hidden></button>
+                <button type="submit" id="home-send" class="icon-btn" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-send" /></svg>
+                </button>
+                <button type="button" id="home-clear" class="icon-btn" aria-label="Effacer la question" title="Effacer la question" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-x" /></svg>
+                </button>
+                <button type="button" id="home-voice" class="icon-btn desktop-only" aria-label="Mode vocal" title="Mode vocal (⌘⇧J)">
+                  <svg class="icon" aria-hidden="true"><use href="#i-mic" /></svg>
+                </button>
+              </form>
+              <div id="home-ask" class="home-ask" hidden></div>
+              <div id="home-columns" class="home-columns">
+                <section id="home-day" class="home-day" aria-label="Ta journée"></section>
+                <section id="home-memory" class="home-memory" aria-label="Ta mémoire"></section>
+              </div>
+            </div>
             <ul id="feed" class="feed"></ul>
             <div id="kanban" class="kanban" hidden></div>
             <div id="tasks" class="tasks" hidden>
@@ -825,6 +847,7 @@
     <script src="vendor/mermaid.js"></script>
     <script src="reminders.js"></script>
     <script src="app.js"></script>
+    <script src="home.js"></script>
     <script src="entry-gestures.js"></script>
     <script src="voice.js"></script>
     <script src="voice-mode.js"></script>
