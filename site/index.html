@@ -3,16 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Brain — Notes et brainstorming sur Mac et Linux</title>
-  <meta name="description" content="Application locale de notes et de brainstorming pour macOS et Linux : Markdown, boards, Kanban, canvas, diagrammes Mermaid, Excalidraw et agents IA. Base SQLite locale.">
+  <title>Brain : des notes locales pour toi et tes agents IA</title>
+  <meta name="description" content="Application de notes gratuite et locale pour macOS et Linux : Markdown, Kanban, canvas, Mermaid, Excalidraw et serveur MCP pour Claude Code et Claude Desktop. Sans compte ni télémétrie.">
   <meta property="og:title" content="Brain">
-  <meta property="og:description" content="Notes et brainstorming en local sur Mac et Linux : Markdown, canvas, diagrammes et liens IA.">
+  <meta property="og:description" content="Des notes locales que tes agents IA peuvent lire et compléter. Gratuit, sans compte, sur Mac et Linux.">
   <meta property="og:image" content="https://brain.qrogeret.xyz/img/og.png">
   <meta property="og:type" content="website">
   <link rel="icon" type="image/png" href="img/favicon.png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/site.css?v=4">
+  <link rel="stylesheet" href="css/site.css?v=5">
 </head>
 <body>
   <header class="site-header">
@@ -31,14 +31,14 @@
   <main>
     <section class="hero container" aria-labelledby="hero-title">
       <div class="hero-head">
-        <h1 id="hero-title">Notes et brainstorming en local sur Mac et Linux</h1>
-        <p class="hero-lede">Éditeur Markdown, boards en liste, Kanban ou canvas, diagrammes Mermaid, dessins Excalidraw et agents IA. Tes données restent sur ta machine, sans compte ni télémétrie.</p>
+        <h1 id="hero-title">Des notes locales que tes agents IA peuvent lire et compléter</h1>
+        <p class="hero-lede">Markdown, Kanban, canvas, diagrammes Mermaid et dessins Excalidraw, avec un serveur MCP pour Claude Code et Claude Desktop. Gratuit, sans compte ni télémétrie, sur Mac et Linux.</p>
         <div class="actions">
           <a class="btn btn-primary" href="https://github.com/quentinRogeret34/brain/releases/latest" data-download>Télécharger pour Mac</a>
           <a class="btn btn-secondary" href="https://github.com/quentinRogeret34/brain/releases/latest/download/Brain-linux-x86_64.AppImage">Télécharger pour Linux</a>
         </div>
-        <p class="hero-meta">Gratuit · macOS 11+ (Apple Silicon) · Linux x86_64 (AppImage ou <a href="https://github.com/quentinRogeret34/brain/releases/latest/download/Brain-linux-amd64.deb">.deb</a>)</p>
-        <p class="hero-note">Sur Mac, l'app est bloquée au premier lancement, car non notarisée par Apple. <a href="#installation">Voir les 3 étapes</a></p>
+        <p class="hero-meta">macOS 11+ (Apple Silicon) · Linux x86_64 (AppImage ou <a href="https://github.com/quentinRogeret34/brain/releases/latest/download/Brain-linux-amd64.deb">.deb</a>)</p>
+        <p class="hero-note">Premier lancement sur Mac : <a href="#installation">3 étapes à suivre</a></p>
       </div>
 
       <figure class="showcase">
@@ -55,6 +55,28 @@
           <label><input type="radio" name="theme" value="nuit"><span>Nuit</span></label>
         </figcaption>
       </figure>
+    </section>
+
+    <section class="section container" aria-labelledby="agents-title">
+      <div class="split-grid">
+        <div class="split-intro">
+          <h2 class="section-title" id="agents-title">Branche tes agents sur tes notes</h2>
+          <p>Brain contient un serveur MCP. Claude Code, Claude Desktop ou un autre agent MCP travaille dans les mêmes notes que toi.</p>
+        </div>
+        <div>
+          <ul class="fact-list">
+            <li>Chercher dans tes notes et les lire, avec leurs rétroliens et le texte des dessins</li>
+            <li>Créer une note, compléter la note du jour, relier deux notes</li>
+            <li>Lister tes tâches, ajouter ou reporter un rappel, préparer la note du lendemain</li>
+            <li>Les notes marquées privées leur restent inaccessibles</li>
+          </ul>
+          <p class="agents-setup">Pour Claude Code sur Mac, lance cette commande une fois. Pour Linux et les autres agents, Brain affiche la commande exacte dans Réglages.</p>
+          <div class="code-row">
+            <pre><code id="mcp-claude">claude mcp add brain -- /Applications/Brain.app/Contents/MacOS/brain-mcp</code></pre>
+            <button class="copy-btn" type="button" data-copy="mcp-claude">Copier</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="section container" aria-labelledby="features-title">
@@ -106,11 +128,11 @@
         </div>
         <div class="feature-item">
           <h3>Agents IA</h3>
-          <p>Suggestions de notes proches, rédacteur, recherche web et classement, avec OpenRouter ou tes CLIs locaux.</p>
+          <p>Suggestions de notes proches, rédacteur, recherche web et classement, avec OpenRouter ou tes CLIs locaux. Des connecteurs MCP interrogent tes outils externes.</p>
         </div>
         <div class="feature-item">
-          <h3>Serveur et client MCP</h3>
-          <p>Binaire <code>brain-mcp</code> inclus pour Claude Code et Claude Desktop, plus connecteurs MCP pour interroger des outils externes depuis Brain.</p>
+          <h3>Sur iPhone</h3>
+          <p>Notes, boards et chat, synchronisés avec ton Mac par S3 ou WebDAV. L'app n'est pas sur l'App Store : tu l'installes avec Xcode, et avec un compte Apple gratuit c'est à refaire tous les 7 jours. <a class="text-link" href="https://github.com/quentinRogeret34/brain/blob/main/docs/ios-test-7j.md">Lire le guide</a></p>
         </div>
         <div class="feature-item">
           <h3>Synchronisation</h3>
@@ -120,8 +142,8 @@
     </section>
 
     <section class="section container" aria-labelledby="privacy-title">
-      <div class="privacy-grid">
-        <div class="privacy-intro">
+      <div class="split-grid">
+        <div class="split-intro">
           <h2 class="section-title" id="privacy-title">Données et confidentialité</h2>
           <p>Aucun compte, aucun serveur Brain, aucune télémétrie. Tu gardes le contrôle de tes fichiers et de ce qui quitte ta machine.</p>
           <a class="text-link" href="/confidentialite">Lire la politique de confidentialité</a>
@@ -131,6 +153,7 @@
           <li>Clés API, jetons MCP et identifiants enregistrés dans le trousseau du système</li>
           <li>Notes privées exclues des modèles IA, des agents et du serveur MCP</li>
           <li>Fonctionne sans clé API ni réseau (hors recherche sémantique et agents)</li>
+          <li>Code source public : <a class="text-link" href="https://github.com/quentinRogeret34/brain">vérifie ce que fait l'app</a></li>
         </ul>
       </div>
     </section>

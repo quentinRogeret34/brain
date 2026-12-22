@@ -313,6 +313,7 @@ pre {
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.025em;
+  text-wrap: balance;
   color: var(--text);
   margin-bottom: 28px;
 }
@@ -394,16 +395,16 @@ pre {
   background: var(--shot-sidebar);
 }
 
-/* Privacy section */
+/* Split sections */
 
-.privacy-grid {
+.split-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
   gap: 32px 48px;
   align-items: start;
 }
 
-.privacy-intro p {
+.split-intro p {
   font-size: 14px;
   color: var(--text-secondary);
   margin-bottom: 14px;
@@ -431,6 +432,12 @@ pre {
 .fact-list li {
   padding-block: 12px;
   border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.agents-setup {
+  margin-top: 20px;
   font-size: 14px;
   color: var(--text-secondary);
 }
@@ -664,7 +671,7 @@ pre {
     grid-column: 1 / -1;
   }
 
-  .privacy-grid {
+  .split-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
