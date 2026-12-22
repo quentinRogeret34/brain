@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 0.9.0 - 2026-12-22
 
 - Le chat peut modifier tes notes, y compris avec Claude Code et les autres CLI : demande « mets-le dans la note », vérifie la carte, puis valide. Le changement s'annule d'un clic.
 - Avec un CLI, le chat lit la note ouverte jusqu'à 40 000 caractères, contre 6 000 avant.
