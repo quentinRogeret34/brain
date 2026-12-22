@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 0.8.1 - 2026-12-22
 
 - iPhone : en-tête plus court, avec la vue et le tri dans un seul menu, et des filtres plus légers qui indiquent le nombre de notes.
 - Synchronisation : une note supprimée définitivement ou un board supprimé ne revient plus depuis un autre appareil. Tous les appareils doivent être à jour.
