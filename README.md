@@ -46,7 +46,7 @@
 
 **Se retrouver**
 - Accueil en deux colonnes : ta journée (semaine, rappels à l'heure, tâches ouvertes, « Préparer demain ») et ta mémoire (notes citées aujourd'hui, notes proches de ce que tu fais, notes à revoir, dernières notes).
-- Un seul champ pour écrire dans la note du jour ou demander à ta mémoire. La réponse cite ses sources et montre les passages retrouvés.
+- Sur Mac et Linux, un seul champ pour écrire dans la note du jour ou demander à ta mémoire. La réponse cite ses sources et montre les passages retrouvés.
 
 **Organiser**
 - Boards affichés en liste, Kanban par statut ou canvas libre (sections, sous-boards, guides d'alignement, minimap, export PNG et JSON Canvas).

@@ -3,7 +3,7 @@
 ## 0.11.0 - 2026-12-22
 
 - Nouvel accueil, sur Mac, Linux et iPhone. D'un côté ta journée : la semaine, tes rappels à leur heure, tes tâches ouvertes et « Préparer demain ». De l'autre ta mémoire : trois notes utiles aujourd'hui, avec la raison, puis tes dernières notes.
-- Un champ en haut de l'accueil pour écrire dans la note du jour. « Rappelle-moi d'appeler Paul demain à 9h » crée le rappel.
+- Mac et Linux : un champ en haut de l'accueil pour écrire dans la note du jour. « Rappelle-moi d'appeler Paul demain à 9h » crée le rappel.
 - Le même champ interroge tes notes : choisis « Demander » et pose ta question. La réponse cite ses sources, les passages retrouvés s'affichent à côté, et tu peux la garder dans une note ou continuer dans le chat. Sans IA, les passages s'affichent quand même.
 - Touche un jour de la semaine pour voir ses rappels et les notes écrites ce jour-là.
 - La liste complète, avec le tri et les filtres, est dans « Toutes les notes », depuis l'accueil ou la recherche.

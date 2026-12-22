@@ -192,7 +192,12 @@
       list,
       !due.length &&
         !tasks.length &&
-        el("p", { class: "home-hint", text: "Rien de prévu. Écris « Rappelle-moi d'appeler Paul demain à 9h » dans le champ pour créer un rappel." }),
+        el("p", {
+          class: "home-hint",
+          text: state.platform?.mobile
+            ? "Rien de prévu. Touche le micro pour dicter un rappel."
+            : "Rien de prévu. Écris « Rappelle-moi d'appeler Paul demain à 9h » dans le champ pour créer un rappel.",
+        }),
       folded > 0 &&
         el(
           "button",
