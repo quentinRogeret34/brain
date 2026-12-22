@@ -248,5 +248,5 @@
     });
   }
 
-  window.BrainVoice = { bind, start };
+  window.BrainVoice = { bind, start, splitTitle, tomorrowMorning };
 })();

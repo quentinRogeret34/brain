@@ -1,0 +1,3 @@
+[env]
+# whisper.cpp otherwise targets the CPU of the build machine and crashes on older ones.
+GGML_NATIVE = "OFF"

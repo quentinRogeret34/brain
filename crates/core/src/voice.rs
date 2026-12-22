@@ -142,6 +142,116 @@ pub fn interpret_voice(text: &str, now: DateTime<Local>) -> VoiceIntent {
     }
 }
 
+/// What to do with one utterance in the hands-free mode, where nothing is confirmed on screen.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(tag = "kind", content = "text", rename_all = "snake_case")]
+pub enum SpokenCommand {
+    /// Leave the voice mode.
+    Stop,
+    /// Undo the last note or reminder, or drop the note being dictated.
+    Cancel,
+    /// Start a note dictated over several utterances.
+    StartNote,
+    /// Close the dictated note, after adding the words said before the closing phrase.
+    EndNote(String),
+    Note(String),
+    Reminder(String),
+    Question(String),
+}
+
+const STOP_PHRASES: &[&str] = &[
+    "stop", "stopp", "arrete", "arrete toi", "arrete d'ecouter", "au revoir", "quitte", "quitte le mode vocal",
+    "ferme le mode vocal", "c'est tout", "merci c'est tout", "c'est tout merci",
+];
+const CANCEL_PHRASES: &[&str] = &[
+    "annule", "annuler", "annule ca", "annule la note", "annule le rappel", "efface ca", "efface la note",
+    "supprime ca", "supprime la note", "supprime le rappel", "oublie ca",
+];
+const END_NOTE_PHRASES: &[&str] = &[
+    "termine", "terminer", "c'est termine", "note terminee", "fin de la note", "fin de note", "fin de la dictee",
+    "enregistre", "enregistre la note", "j'ai termine", "j'ai fini", "c'est tout", "stop", "stopp",
+];
+/// Clear enough to close a note even at the end of a sentence.
+const TRAILING_END_PHRASES: &[&str] = &["fin de la note", "fin de note", "fin de la dictee", "enregistre la note"];
+const NOTE_PHRASES: &[&str] = &[
+    "prends une note", "prend une note", "prenez une note", "prends note", "prend note", "prends en note", "note",
+    "notes", "nouvelle note", "cree une note", "cree une nouvelle note", "ajoute une note", "fais une note",
+    "je veux prendre une note", "je voudrais prendre une note", "tu peux noter", "peux tu noter", "tu peux prendre une note",
+    "peux tu prendre une note",
+];
+const QUESTION_STARTS: &[&str] = &[
+    "quel", "quelle", "quels", "quelles", "comment", "combien", "pourquoi", "est ce que", "est ce qu'il", "qu'est ce",
+    "qu'est", "ai-je", "as tu", "c'est quoi", "c'est quand", "c'est qui", "resume", "resumes", "cherche", "recherche",
+    "trouve", "retrouve", "explique", "liste", "dis moi", "donne moi", "parle moi", "montre moi", "lis moi", "compare",
+    "question", "j'ai une question",
+];
+const ASKED_WORDS: &[&str] = &[
+    "ce que", "ce qu'on", "ce qu'il", "ce qui", "quel", "quelle", "quels", "quelles", "comment", "pourquoi", "combien",
+    "qui", "ou",
+];
+
+pub fn route_speech(text: &str, dictating: bool, now: DateTime<Local>) -> SpokenCommand {
+    let original = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let spoken = original.replace("-moi", " moi").replace("-tu", " tu").replace("-ce", " ce");
+    // French typography isolates "?" and ":" as their own words.
+    let words: Vec<&str> = spoken.split(' ').filter(|w| !normalize(w).is_empty()).collect();
+    let norm: Vec<String> = words.iter().map(|w| normalize(w)).collect();
+    let whole = norm.join(" ");
+    let is_one_of = |phrases: &[&str]| phrases.contains(&whole.as_str());
+
+    if dictating {
+        if is_one_of(CANCEL_PHRASES) {
+            return SpokenCommand::Cancel;
+        }
+        if is_one_of(END_NOTE_PHRASES) {
+            return SpokenCommand::EndNote(String::new());
+        }
+        let closing = TRAILING_END_PHRASES.iter().find_map(|phrase| {
+            let start = norm.len().checked_sub(phrase.split(' ').count())?;
+            matches_at(&norm, start, phrase).map(|_| start)
+        });
+        return match closing {
+            Some(start) => SpokenCommand::EndNote(words[..start].join(" ").trim_end_matches([',', ' ']).to_string()),
+            None => SpokenCommand::Note(original),
+        };
+    }
+    if is_one_of(STOP_PHRASES) {
+        return SpokenCommand::Stop;
+    }
+    if is_one_of(CANCEL_PHRASES) {
+        return SpokenCommand::Cancel;
+    }
+
+    let mut start = 0;
+    while let Some(len) = FILLERS
+        .iter()
+        .filter(|f| !["est ce que", "tu", "pour"].contains(f))
+        .filter_map(|filler| matches_at(&norm, start, filler))
+        .max()
+    {
+        start += len;
+    }
+    let longest = |phrases: &[&str]| phrases.iter().filter_map(|phrase| matches_at(&norm, start, phrase)).max();
+
+    if let Some(len) = longest(NOTE_PHRASES).filter(|len| norm.get(start + len).is_none_or(|next| next != "de")) {
+        let rest = &words[start + len..];
+        // "Note que Paul..." says what to note, "note à Paul" is already the content.
+        let rest = if norm.get(start + len).is_some_and(|w| w == "a") { capitalize(&rest.join(" ")) } else { clean_task(rest) };
+        return if rest.is_empty() { SpokenCommand::StartNote } else { SpokenCommand::Note(rest) };
+    }
+    if let Some((at, len)) = find_trigger(&norm) {
+        let asks = ASKED_WORDS.iter().any(|phrase| matches_at(&norm, at + len, phrase).is_some());
+        if !asks || interpret_voice(&original, now).remind_at.is_some() {
+            return SpokenCommand::Reminder(original);
+        }
+        return SpokenCommand::Question(original);
+    }
+    if original.ends_with('?') || longest(QUESTION_STARTS).is_some() {
+        return SpokenCommand::Question(original);
+    }
+    SpokenCommand::Note(original)
+}
+
 fn hm(hour: u32, minute: u32) -> NaiveTime {
     NaiveTime::from_hms_opt(hour, minute, 0).unwrap_or_default()
 }
@@ -192,7 +302,11 @@ fn clean_task(words: &[&str]) -> String {
     let joined = words[start..end].join(" ");
     let task = joined.trim_matches(|c: char| c.is_whitespace() || ".,;:!?…".contains(c));
     let task = ["d'", "d’", "D'", "D’", "qu'", "qu’"].iter().find_map(|p| task.strip_prefix(p)).unwrap_or(task);
-    let mut chars = task.chars();
+    capitalize(task)
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
@@ -579,5 +693,48 @@ mod tests {
         let mut server = Transcript::default();
         server.update("Bonjour Paul", true);
         assert_eq!(server.update("Bonjour Paul on se voit", true), "Bonjour Paul on se voit");
+    }
+
+    #[test]
+    fn routes_hands_free_speech() {
+        use SpokenCommand::*;
+        let route = |said: &str| route_speech(said, false, monday());
+        let note = |said: &str, text: &str| assert_eq!(route(said), Note(text.into()), "{said}");
+        let question = |said: &str| assert_eq!(route(said), Question(said.into()), "{said}");
+        let reminder = |said: &str| assert_eq!(route(said), Reminder(said.into()), "{said}");
+
+        note("Note que Paul préfère le mardi.", "Paul préfère le mardi");
+        note("Prends une note : acheter du pain", "Acheter du pain");
+        note("Alors, note qu'il faut refaire la page d'accueil", "Refaire la page d'accueil");
+        note("Idée pour le site, mettre la recherche en haut.", "Idée pour le site, mettre la recherche en haut.");
+        note("Note de frais à envoyer lundi.", "Note de frais à envoyer lundi.");
+        assert_eq!(route("Prends une note."), StartNote);
+        assert_eq!(route("Nouvelle note"), StartNote);
+
+        question("Qu'est-ce que j'ai noté sur le budget ?");
+        question("Résume mes notes sur le projet Atlas.");
+        question("Quels sont mes rappels de demain");
+        question("Paul a répondu ?");
+        question("Rappelle-moi ce que j'ai écrit sur Paul.");
+        question("Peux-tu me rappeler comment lancer le serveur ?");
+        reminder("Rappelle-moi demain à 9h d'appeler Paul.");
+        reminder("Est-ce que tu peux me rappeler dans 2 heures de relancer Julie ?");
+        reminder("Rappelle-moi d'acheter du pain");
+
+        assert_eq!(route("Stop."), Stop);
+        assert_eq!(route("Merci, c'est tout."), Stop);
+        assert_eq!(route("Annule ça !"), Cancel);
+    }
+
+    #[test]
+    fn a_dictated_note_keeps_everything_until_closed() {
+        use SpokenCommand::*;
+        let route = |said: &str| route_speech(said, true, monday());
+        for said in ["Pourquoi changer de fournisseur ?", "Rappelle-moi le contexte.", "Le projet est terminé."] {
+            assert_eq!(route(said), Note(said.into()));
+        }
+        assert_eq!(route("Terminé."), EndNote(String::new()));
+        assert_eq!(route("On valide lundi, fin de la note."), EndNote("On valide lundi".into()));
+        assert_eq!(route("Annule la note."), Cancel);
     }
 }

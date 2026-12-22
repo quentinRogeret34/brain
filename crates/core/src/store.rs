@@ -424,6 +424,29 @@ fn fts_query(query: &str) -> String {
         .join(" ")
 }
 
+const QUESTION_STOPWORDS: &[&str] = &[
+    "les", "des", "une", "mes", "mon", "tes", "ton", "ses", "son", "nos", "vos", "aux", "par", "pour", "sur", "sous",
+    "dans", "avec", "sans", "que", "qui", "quoi", "quel", "quelle", "quels", "quelles", "quand", "comment", "combien",
+    "pourquoi", "est", "sont", "ai", "ait", "ete", "été", "était", "suis", "fait", "faire", "dois", "doit", "peux", "peut",
+    "moi", "toi", "lui", "elle", "ils", "nous", "vous", "ce", "cet", "cette", "ces", "ça", "tout", "tous", "toutes",
+    "plus", "note", "notes", "noté", "notée", "notés", "écrit", "écrite", "dis", "dit", "donne", "parle", "cherche",
+    "trouve", "retrouve", "résume", "explique", "liste", "rappelle", "sais", "veux", "été", "avais", "avait", "avons",
+];
+
+fn question_query(question: &str) -> String {
+    let question = question.to_lowercase();
+    let words = question.split(|c: char| !c.is_alphanumeric());
+    let mut terms: Vec<String> = words
+        .filter(|w| w.chars().count() > 2 && !QUESTION_STOPWORDS.contains(w))
+        // The prefix search then matches the singular as well.
+        .map(|w| if w.chars().count() > 4 { w.trim_end_matches(['s', 'x']) } else { w })
+        .map(|w| format!("\"{w}\"*"))
+        .collect();
+    terms.sort();
+    terms.dedup();
+    terms.join(" OR ")
+}
+
 /// Lowercase, trimmed, single-spaced: the form under which `[[links]]` and titles are compared.
 pub fn normalize_title(title: &str) -> String {
     title.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
@@ -952,7 +975,15 @@ impl Store {
 
     /// Notes whose title holds every searched word come first, then the full-text rank.
     pub fn search_text(&self, query: &str, limit: usize) -> Result<Vec<Item>> {
-        let query = fts_query(query);
+        self.search_fts(&fts_query(query), limit)
+    }
+
+    /// For a question asked in plain French: notes sharing any of its meaningful words, best first.
+    pub fn search_question(&self, question: &str, limit: usize) -> Result<Vec<Item>> {
+        self.search_fts(&question_query(question), limit)
+    }
+
+    fn search_fts(&self, query: &str, limit: usize) -> Result<Vec<Item>> {
         if query.is_empty() {
             return Ok(Vec::new());
         }
@@ -2984,6 +3015,16 @@ mod tests {
         let removed = store.set_review(&note.id, false).unwrap();
         assert_eq!((removed.next_review_at, removed.review_count), (None, 0));
         assert!(store.set_review("absent", true).is_err());
+    }
+
+    #[test]
+    fn a_question_finds_notes_by_any_meaningful_word() {
+        let store = Store::open_in_memory().unwrap();
+        let budget = store.create_note("Budget Atlas", "12 000 euros validés", None).unwrap();
+        store.create_note("Courses", "Ce que j'ai noté pour les repas", None).unwrap();
+        let ask = |q: &str| store.search_question(q, 5).unwrap().into_iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ask("Qu'est-ce que j'ai noté sur les budgets d'Atlas ?"), [budget.id]);
+        assert!(ask("Qu'est-ce que j'ai noté ?").is_empty());
     }
 
     #[test]

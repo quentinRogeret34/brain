@@ -36,4 +36,4 @@ pub use sync::{
     DEFAULT_SYNC_KEY, DetectedSyncTarget, S3RequestParams, SignedS3Request, SyncClient, SyncConfig,
     SyncSecrets, SyncStatus, detect_sync_targets, expand_sync_path,
 };
-pub use voice::{Transcript, VoiceIntent, interpret_voice};
+pub use voice::{SpokenCommand, Transcript, VoiceIntent, interpret_voice, route_speech};

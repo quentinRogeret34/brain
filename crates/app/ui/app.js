@@ -1822,6 +1822,7 @@ async function openPalette() {
 
 const ACTIONS = [
   { label: "Chat & Agents IA", icon: "message-square", kbd: "⌘ J", run: () => window.BrainChat?.toggle() },
+  { label: "Mode vocal", icon: "mic", kbd: "⌘ ⇧ J", when: () => !state.platform?.mobile, run: () => window.BrainVoiceMode?.open() },
   { label: "Nouvelle note", icon: "plus", kbd: "⌘ N", run: () => newNote() },
   { label: "Note du jour", icon: "calendar", kbd: "⌘ D", run: () => openDaily() },
   { label: "Préparer demain", icon: "sunrise", run: () => window.BrainReminders?.prepareTomorrow({ carryOver: true }) },
@@ -2420,6 +2421,7 @@ const MENU_ACTIONS = {
   sidebar: () => toggleSidebar(),
   inspector: () => setInspector(!state.inspector),
   chat: () => window.BrainChat?.toggle(),
+  voice: () => window.BrainVoiceMode?.open(),
   focus: () => toggleFocus(),
   tour: () => startTour(),
 };
@@ -2662,6 +2664,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   await refreshBoards();
   window.BrainReminders?.bindEvents();
   window.BrainVoice?.bind();
+  window.BrainVoiceMode?.bind();
   await window.BrainReminders?.refresh();
   await go("home");
   syncMobileViewClasses();

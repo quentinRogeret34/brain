@@ -40,6 +40,7 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 
 - Tables: `.cm-block-table`, rendered in the editor, back to Markdown when the cursor enters.
 - Diagrams and drawings: `.cm-block` (rendered ```mermaid / ```drawing block in the editor, tools on hover), `.diagram-dialog` (code + live preview), `.drawing-dialog` (full-screen Excalidraw), `.canvas-node.is-drawing` and `.canvas-node-visual`. Mermaid colours come from the tokens (`initMermaid` in `diagrams.js`); drawings are inverted in dark themes like Excalidraw does.
+- Voice mode: `.voice-mode` dialog (Mac and Linux), `.voice-orb` in accent while listening and in `--ai` while Brain thinks or talks, `.vm-log` of `.vm-turn` lines.
 - MCP: `.mcp-snippet` (copyable command), `.connectors` dialog with `.mcp-tool` rows and `.mcp-runner`.
 
 ## Themes

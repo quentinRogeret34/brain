@@ -2143,8 +2143,15 @@
     renderContextBar();
   }
 
+  async function refreshThreads() {
+    if (!chat.loaded) return;
+    chat.threads = await invoke("list_chat_threads").catch(() => chat.threads);
+    renderHeader();
+  }
+
   window.BrainChat = {
     init,
+    refreshThreads,
     open,
     close,
     toggle,

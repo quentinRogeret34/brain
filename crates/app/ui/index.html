@@ -46,6 +46,11 @@
             <span class="nav-label">Chat & Agents</span>
             <kbd class="kbd">⌘ J</kbd>
           </button>
+          <button class="nav-item desktop-only" id="nav-voice">
+            <svg class="icon" aria-hidden="true"><use href="#i-mic" /></svg>
+            <span class="nav-label">Mode vocal</span>
+            <kbd class="kbd">⌘ ⇧ J</kbd>
+          </button>
           <button class="nav-item" id="nav-trash">
             <svg class="icon" aria-hidden="true"><use href="#i-trash" /></svg>
             <span class="nav-label">Corbeille</span>
@@ -460,6 +465,7 @@
     </dialog>
 
     <dialog id="voice-dialog" class="dialog voice-dialog" aria-label="Dictée"></dialog>
+    <dialog id="voice-mode" class="dialog voice-mode" aria-label="Mode vocal"></dialog>
 
     <dialog id="palette" class="palette" aria-label="Rechercher">
       <div class="palette-field">
@@ -536,6 +542,7 @@
                     <li class="shortcut-row"><span>Note du jour</span><kbd class="kbd">⌘ D</kbd></li>
                     <li class="shortcut-row"><span>Recherche et commandes</span><kbd class="kbd">⌘ K</kbd></li>
                     <li class="shortcut-row"><span>Chat & Agents IA</span><kbd class="kbd">⌘ J</kbd></li>
+                    <li class="shortcut-row"><span>Mode vocal</span><kbd class="kbd">⌘ ⇧ J</kbd></li>
                     <li class="shortcut-row"><span>Mode focus</span><kbd class="kbd">⌘ ⇧ F</kbd></li>
                     <li class="shortcut-row"><span>Panneau latéral</span><kbd class="kbd">⌘ ⇧ I</kbd></li>
                   </ul>
@@ -785,6 +792,7 @@
     <script src="reminders.js"></script>
     <script src="app.js"></script>
     <script src="voice.js"></script>
+    <script src="voice-mode.js"></script>
     <script src="diagrams.js"></script>
     <script src="connectors.js"></script>
     <script src="connector-hub.js"></script>

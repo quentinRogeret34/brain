@@ -34,6 +34,10 @@
 - Note du jour (⌘D) et capture rapide depuis n'importe où (⌘⇧Espace), qui comprend « rappelle-moi demain 9h de... ».
 - Historique des versions, notes privées, mode focus avec minuteur.
 
+**Parler (Mac et Linux)**
+- Mode vocal mains libres (⌘⇧J) : « prends une note... », « rappelle-moi demain à 9h de... », « qu'est-ce que j'ai noté sur... ? ». Brain range, cherche dans tes notes et répond à voix haute.
+- La voix est transcrite sur la machine avec Whisper. Le modèle se télécharge au premier usage (574 Mo sur Mac, 190 Mo sur Linux).
+
 **Illustrer**
 - Diagrammes Mermaid rendus dans la note, aux couleurs du thème : organigramme, séquence, carte mentale, Gantt, classes, états, entités-relations, chronologie, camembert, quadrant, parcours utilisateur.
 - Éditeur de diagramme avec aperçu en direct et export SVG / PNG.
@@ -130,7 +134,7 @@ Barre latérale > Connecteurs : ajoute un serveur en commande locale (`npx`, `uv
 
 ## Développement
 
-Prérequis : Rust stable (édition 2024) et, seulement pour reconstruire les bundles JavaScript, Node 20+.
+Prérequis : Rust stable (édition 2024), CMake et Clang (pour whisper.cpp), sous Linux `libasound2-dev`, et, seulement pour reconstruire les bundles JavaScript, Node 20+.
 
 ```sh
 cargo run -p brain-app          # lance l'app
@@ -166,7 +170,7 @@ crates/
   core/   bibliothèque partagée : SQLite (FTS5, migrations), embeddings OpenRouter,
           liens wiki, boards, canvas, dessins, agents, synchronisation
   app/    app Tauri 2
-    src/  commandes Tauri, client MCP
+    src/  commandes Tauri, client MCP, mode vocal (micro, Whisper, voix du système)
     ui/   front (HTML, CSS, JS) : app.js, canvas.js, diagrams.js, chat.js, sync.js,
           connectors.js ; tokens.css + style.css forment le design system
     web/  sources des bundles (CodeMirror, Mermaid, Excalidraw) et build esbuild
@@ -182,6 +186,7 @@ Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentiel
 - Base : `~/Library/Application Support/app.brain.notes/brain.db` (SQLite en mode WAL). Les migrations s'appliquent au lancement.
 - Clé OpenRouter, jetons MCP et identifiants de synchronisation : trousseau macOS, jamais dans la base ni dans le dépôt.
 - Une note marquée privée n'est envoyée ni aux modèles (embeddings, chat, agents) ni aux agents MCP.
+- En mode vocal, le son ne quitte pas la machine. Le texte d'une question part vers le modèle de chat choisi, comme dans Chat & Agents.
 - Sans clé OpenRouter, tout fonctionne sauf les suggestions IA, la recherche par le sens et les agents.
 
 ## Raccourcis
@@ -190,6 +195,7 @@ Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentiel
 | --- | --- |
 | ⌘K | Rechercher, lancer une action |
 | ⌘J | Chat & Agents |
+| ⌘⇧J | Mode vocal |
 | ⌘N | Nouvelle note |
 | ⌘D | Note du jour |
 | ⌘⇧Espace | Capture rapide (partout dans macOS) |

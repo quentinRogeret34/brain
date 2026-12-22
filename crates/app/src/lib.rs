@@ -1,3 +1,5 @@
+#[cfg(desktop)]
+mod desktop_voice;
 #[cfg(target_os = "ios")]
 mod ios_alerts;
 #[cfg(target_os = "ios")]
@@ -9,9 +11,9 @@ use brain_core::{
     ChatTurn, CliBackendInfo, ConnectorConfig, ConnectorSecrets, ConnectorSpec, ConnectorStatus,
     DEFAULT_BASE_URL, DailyRitualConfig, DetectedSyncTarget, Drawing, ExternalResource, Item,
     NoteRevision, OpenRouter, Proposal, Reminder, Scored, Store, Suggestion, SyncClient,
-    SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, VoiceIntent, builtin_agents,
+    SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, SpokenCommand, VoiceIntent, builtin_agents,
     connectors as native_connectors, detect_sync_targets, expand_sync_path, extract_citations,
-    format_canonical_tag, french_daily_title, interpret_voice, is_ritual_due, parse_reminder_spec, rrf,
+    format_canonical_tag, french_daily_title, interpret_voice, is_ritual_due, parse_reminder_spec, route_speech, rrf,
 };
 #[cfg(desktop)]
 use brain_core::{
@@ -52,6 +54,13 @@ const SEARCH_LIMIT: usize = 20;
 const SEARCH_MIN_SCORE: f32 = 0.3;
 const RELATED_LIMIT: usize = 5;
 const EMBED_BATCH: usize = 32;
+const SPOKEN_CONTEXT_NOTES: usize = 5;
+const SPOKEN_REMINDERS: usize = 15;
+const SPOKEN_FORMAT: &str = "### Format de la réponse
+La question vient d'être posée à voix haute et ta réponse sera lue par une voix de synthèse. \
+Réponds en français, en une à quatre phrases courtes, comme à l'oral : ni titre, ni liste, ni tableau, ni code, ni URL. \
+Commence par la réponse. Cite les notes utilisées sous la forme [[Titre]] à l'intérieur des phrases. \
+Si les notes ne contiennent pas la réponse, dis-le en une phrase.";
 const BOARD_SUGGESTION_MIN_SCORE: f32 = 0.55;
 
 struct AppState {
@@ -335,6 +344,10 @@ async fn search(state: State<'_, AppState>, query: String) -> CmdResult<Vec<Item
         .unwrap()
         .search_text(&query, SEARCH_LIMIT)
         .map_err(err)?;
+    add_semantic_results(&state, query, text).await
+}
+
+async fn add_semantic_results(state: &AppState, query: String, text: Vec<Item>) -> CmdResult<Vec<Item>> {
     let Some(embedder) = state.embedder() else {
         return Ok(text);
     };
@@ -1199,6 +1212,44 @@ fn build_chat_context(
     (sections.join("\n\n"), known)
 }
 
+/// What a spoken question needs up front, since local CLIs cannot search the notes themselves.
+fn build_spoken_context(store: &Store, now: chrono::DateTime<Local>) -> String {
+    let date = |ms: i64| {
+        chrono::DateTime::from_timestamp_millis(ms)
+            .map(|at| at.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_default()
+    };
+    let visible: HashMap<String, Item> = store
+        .list_items(None)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.private)
+        .map(|i| (i.id.clone(), i))
+        .collect();
+    let mut sections = vec![SPOKEN_FORMAT.to_string(), format!("### Maintenant\n{}", now.format("%Y-%m-%d %H:%M"))];
+
+    let reminders: Vec<String> = store
+        .list_reminders(false)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| visible.contains_key(&r.item_id))
+        .take(SPOKEN_REMINDERS)
+        .map(|r| format!("- {} : {} (note [[{}]])", date(r.remind_at), r.line_text, r.item_title))
+        .collect();
+    if !reminders.is_empty() {
+        sections.push(format!("### Rappels à venir\n{}", reminders.join("\n")));
+    }
+
+    let mut recent: Vec<&Item> = visible.values().filter(|i| !i.title.trim().is_empty()).collect();
+    recent.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
+    let recent: Vec<String> =
+        recent.iter().take(10).map(|i| format!("- {} : [[{}]]", date(i.updated_at), i.title)).collect();
+    if !recent.is_empty() {
+        sections.push(format!("### Notes modifiées récemment\n{}", recent.join("\n")));
+    }
+    sections.join("\n\n")
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn send_chat_message(
@@ -1210,6 +1261,7 @@ async fn send_chat_message(
     scope_kind: String,
     scope_id: Option<String>,
     attached_ids: Option<Vec<String>>,
+    spoken: Option<bool>,
 ) -> CmdResult<ChatMessage> {
     let base_url = state.chat_base_url();
     let api_key = state.api_key.lock().unwrap().clone().unwrap_or_default();
@@ -1237,6 +1289,14 @@ async fn send_chat_message(
     #[cfg(desktop)]
     let cli_model = state.chat_cli_model();
 
+    let spoken = spoken.unwrap_or(false);
+    let mut attached_ids = attached_ids.unwrap_or_default();
+    if spoken {
+        let text = state.store.lock().unwrap().search_question(&prompt, SEARCH_LIMIT).map_err(err)?;
+        let found = add_semantic_results(&state, prompt.clone(), text).await?;
+        attached_ids.extend(found.into_iter().filter(|i| !i.private).take(SPOKEN_CONTEXT_NOTES).map(|i| i.id));
+    }
+
     let (history, mut context_block, known_notes) = {
         let store = state.store.lock().unwrap();
         let prior = store.list_chat_messages(&thread_id).map_err(err)?;
@@ -1252,13 +1312,11 @@ async fn send_chat_message(
         store
             .append_chat_message(&thread_id, "user", &prompt, "[]", "[]", "[]")
             .map_err(err)?;
-        let (ctx, known) = build_chat_context(
-            &store,
-            &scope_kind,
-            scope_id.as_deref(),
-            attached_ids.as_deref().unwrap_or(&[]),
-            &prompt,
-        );
+        let (mut ctx, known) =
+            build_chat_context(&store, &scope_kind, scope_id.as_deref(), &attached_ids, &prompt);
+        if spoken {
+            ctx = format!("{ctx}\n\n{}", build_spoken_context(&store, Local::now()));
+        }
         (history, ctx, known)
     };
 
@@ -2326,6 +2384,11 @@ fn interpret_dictation(text: String) -> VoiceIntent {
 }
 
 #[tauri::command]
+fn route_dictation(text: String, dictating: bool) -> SpokenCommand {
+    route_speech(&text, dictating, Local::now())
+}
+
+#[tauri::command]
 fn get_daily_ritual(state: State<AppState>) -> CmdResult<DailyRitualConfig> {
     state
         .store
@@ -2536,6 +2599,9 @@ pub fn run() {
             chat_tasks: Mutex::new(HashMap::new()),
         });
 
+        #[cfg(desktop)]
+        app.manage(desktop_voice::Voice::default());
+
         spawn_reminder_loop(app.handle().clone(), Arc::clone(&store));
         #[cfg(target_os = "ios")]
         ios_alerts::start(app.handle().clone(), Arc::clone(&store));
@@ -2548,12 +2614,13 @@ pub fn run() {
             let tray_open = MenuItemBuilder::with_id("tray-open", "Ouvrir Brain").build(app)?;
             let tray_capture =
                 MenuItemBuilder::with_id("tray-capture", "Capture rapide (⌘⇧Espace)").build(app)?;
+            let tray_voice = MenuItemBuilder::with_id("tray-voice", "Mode vocal").build(app)?;
             let tray_today = MenuItemBuilder::with_id("tray-today", "Note du jour").build(app)?;
             let tray_tomorrow =
                 MenuItemBuilder::with_id("tray-tomorrow", "Préparer demain").build(app)?;
             let tray_quit = MenuItemBuilder::with_id("tray-quit", "Quitter Brain").build(app)?;
             let tray_menu = MenuBuilder::new(app)
-                .items(&[&tray_open, &tray_capture, &tray_today, &tray_tomorrow])
+                .items(&[&tray_open, &tray_capture, &tray_voice, &tray_today, &tray_tomorrow])
                 .separator()
                 .item(&tray_quit)
                 .build()?;
@@ -2563,6 +2630,10 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "tray-open" => show_main(app),
                     "tray-capture" => show_capture(app),
+                    "tray-voice" => {
+                        show_main(app);
+                        let _ = app.emit("menu-action", "voice");
+                    }
                     "tray-today" => {
                         show_main(app);
                         let _ = app.emit("tray-action", "today");
@@ -2634,6 +2705,7 @@ pub fn run() {
                 .item(&action("sidebar", "Barre latérale", Some("Ctrl+Cmd+S"))?)
                 .item(&action("inspector", "Panneau de la note", Some("CmdOrCtrl+Shift+I"))?)
                 .item(&action("chat", "Chat et agents", Some("CmdOrCtrl+J"))?)
+                .item(&action("voice", "Mode vocal", Some("CmdOrCtrl+Shift+J"))?)
                 .item(&action("focus", "Mode focus", Some("CmdOrCtrl+Shift+F"))?)
                 .build()?;
             let window_menu = SubmenuBuilder::new(app, "Fenêtre")
@@ -2681,6 +2753,8 @@ pub fn run() {
         {
             api.prevent_close();
             let _ = window.hide();
+            // The microphone must not stay open behind a hidden window.
+            let _ = window.emit("voice-dismiss", ());
         }
     });
 
@@ -2788,6 +2862,7 @@ pub fn run() {
             dismiss_reminder,
             parse_reminder_text,
             interpret_dictation,
+            route_dictation,
             get_daily_ritual,
             save_daily_ritual,
             daily_carry_over_preview,
@@ -2800,8 +2875,46 @@ pub fn run() {
             #[cfg(target_os = "ios")]
             ios_voice::voice_stop,
             #[cfg(target_os = "ios")]
-            ios_voice::voice_cancel
+            ios_voice::voice_cancel,
+            #[cfg(desktop)]
+            desktop_voice::voice_engine_status,
+            #[cfg(desktop)]
+            desktop_voice::voice_engine_install,
+            #[cfg(desktop)]
+            desktop_voice::voice_session_start,
+            #[cfg(desktop)]
+            desktop_voice::voice_session_mute,
+            #[cfg(desktop)]
+            desktop_voice::voice_session_stop,
+            #[cfg(desktop)]
+            desktop_voice::voice_speak,
+            #[cfg(desktop)]
+            desktop_voice::voice_hush
         ])
-        .run(tauri::generate_context!())
-        .expect("impossible de lancer Brain");
+        .build(tauri::generate_context!())
+        .expect("impossible de lancer Brain")
+        .run(|_app, _event| {
+            #[cfg(desktop)]
+            if let tauri::RunEvent::Exit = _event {
+                _app.state::<desktop_voice::Voice>().close();
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spoken_context_lists_reminders_and_leaves_private_notes_out() {
+        let store = Store::open_in_memory().unwrap();
+        let tag = "@rappel(2099-01-04 09:00)";
+        store.create_note("Appels", &format!("- [ ] Appeler Paul {tag}"), None).unwrap();
+        let secret = store.create_note("Santé", &format!("- [ ] Voir le docteur {tag}"), None).unwrap();
+        store.set_private(&secret.id, true).unwrap();
+
+        let context = build_spoken_context(&store, Local::now());
+        assert!(context.contains("2099-01-04 09:00 : ") && context.contains("Appeler Paul"), "{context}");
+        assert!(!context.contains("docteur") && !context.contains("Santé"), "{context}");
+    }
 }
