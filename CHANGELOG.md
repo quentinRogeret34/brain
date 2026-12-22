@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 - 2026-12-22
+
+- iPhone : touche un diagramme Mermaid pour l'ouvrir en plein écran. Pince pour zoomer, glisse pour te déplacer, touche deux fois pour zoomer ou revoir le diagramme entier. « Modifier » ouvre l'éditeur.
+- Menu plus court, pour laisser la place aux boards : la synchronisation, les connecteurs et la visite guidée sont maintenant dans Réglages.
+- Mac et Linux : le tri des notes tient dans une icône, comme sur iPhone.
+- Accueil : la carte « Préparer ta journée de demain » n'est plus entourée d'un cadre gris.
+
 ## 0.9.0 - 2026-12-22
 
 - Le chat peut modifier tes notes, y compris avec Claude Code et les autres CLI : demande « mets-le dans la note », vérifie la carte, puis valide. Le changement s'annule d'un clic.
