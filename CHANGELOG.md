@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 0.7.0 - 2026-12-22
 
 - Listes de notes plus compactes : l'aperçu tient sur une ligne et ne répète plus le titre.
 - iPhone : glisse une note vers la gauche pour la mettre à la corbeille, vers la droite pour l'épingler ; un appui long ouvre ses actions. Dans une note, glisse depuis le bord gauche pour revenir.
