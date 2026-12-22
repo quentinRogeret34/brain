@@ -200,7 +200,7 @@
       const at = new Date(`${date.value}T${time.value || "09:00"}`);
       if (!value) return field.focus();
       if (isReminder && Number.isNaN(at.getTime())) return date.focus();
-      if (isReminder && at.getTime() <= Date.now()) return toast("Cette heure est déjà passée");
+      if (isReminder && at.getTime() <= Date.now()) return toast("Cette heure est déjà passée", { icon: "clock" });
       save.disabled = true;
       try {
         if (isReminder) await saveReminder(value, at.getTime(), repeat.value || null, inNote);
@@ -238,7 +238,7 @@
       insertInNote(line, true);
       await flushSave();
       await window.BrainReminders.refresh();
-      toast(`Rappel programmé · ${window.BrainReminders.formatLabel(at, recurrence).label}`);
+      toast("Rappel programmé", { icon: "bell", detail: window.BrainReminders.formatLabel(at, recurrence).label });
     } else {
       const today = new Date();
       await call("capture_to_daily", { date: dateKey(today), title: dailyTitle(today), line });

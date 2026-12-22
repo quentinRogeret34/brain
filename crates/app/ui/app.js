@@ -146,27 +146,53 @@ async function call(command, args) {
   }
 }
 
-function toast(message, { error = false, action, onAction, sticky = false } = {}) {
-  const node = el("div", { class: error ? "toast toast-error" : "toast", role: "status" }, el("span", { text: message }));
-  if (action) {
-    node.append(
+/** One line on what just happened, with an optional second line (`detail`) and a way to undo or open it. */
+function toast(message, { error = false, icon: iconName, detail, action, onAction, sticky = false } = {}) {
+  // Failures read "Export impossible : <reason>", and the reason can be long.
+  const failure = error && !detail && /^(.{1,40}? impossible) : (.+)$/s.exec(message);
+  if (failure) [, message, detail] = failure;
+
+  const stack = $("#toasts");
+  // A new message replaces the previous one, unless that one still offers something to do.
+  const limit = state.platform?.mobile ? 1 : 3;
+  const previous = [...stack.children].filter((node) => !node.classList.contains("is-leaving"));
+  previous.forEach((node, index) => {
+    if (node.dataset.keep === undefined || index <= previous.length - limit) node.remove();
+  });
+
+  let timer = null;
+  const close = () => {
+    clearTimeout(timer);
+    node.classList.add("is-leaving");
+    setTimeout(() => node.remove(), 150);
+  };
+  const closeIn = (ms) => {
+    if (!sticky) timer = setTimeout(close, ms);
+  };
+  const node = el(
+    "div",
+    { class: error ? "toast is-error" : "toast", role: error ? "alert" : "status", "data-keep": Boolean(action || sticky) },
+    el("span", { class: "toast-icon" }, icon(iconName ?? (error ? "alert" : "check"))),
+    el("div", { class: "toast-text" }, el("p", { text: message }), detail && el("p", { class: "toast-detail", text: detail })),
+    action &&
       el("button", {
+        type: "button",
         class: "toast-action",
         text: action,
         onclick: () => {
-          node.remove();
+          close();
           onAction();
         },
       }),
-    );
-  }
-  if (sticky) {
-    node.append(
-      el("button", { class: "toast-action toast-close", "aria-label": "Fermer", title: "Fermer", onclick: () => node.remove() }, icon("x")),
-    );
-  }
-  $("#toasts").append(node);
-  if (!sticky) setTimeout(() => node.remove(), action ? 6000 : 4000);
+    (sticky || error) && el("button", { type: "button", class: "icon-btn icon-btn-sm toast-close", "aria-label": "Fermer", title: "Fermer", onclick: close }, icon("x")),
+  );
+  node.addEventListener("mouseenter", () => clearTimeout(timer));
+  node.addEventListener("mouseleave", () => closeIn(2000));
+  let startY = 0;
+  node.addEventListener("touchstart", (event) => (startY = event.touches[0].clientY), { passive: true });
+  node.addEventListener("touchend", (event) => event.changedTouches[0].clientY - startY > 24 && close(), { passive: true });
+  stack.append(node);
+  closeIn(error ? 8000 : action ? 6000 : 3000);
 }
 
 const relative = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
@@ -461,6 +487,7 @@ function confirmBoardDeletion(anchor, board) {
 
 async function deleteBoard(board) {
   await call("delete_board", { id: board.id });
+  window.BrainSync?.scheduleAutoSync?.();
   toast(`Board « ${board.name} » supprimé, ses notes sont dans l'accueil`);
   if (state.view === "board" && state.boardId === board.id) await go("home");
   await refreshBoards();
@@ -607,19 +634,56 @@ function renderFilters() {
   const bar = $("#feed-filters");
   bar.hidden = !["home", "board", "loose"].includes(state.view);
   if (bar.hidden) return;
-  const pill = (label, active, onclick) =>
-    el("button", { type: "button", class: active ? "filter-pill is-active" : "filter-pill", "aria-pressed": String(active), text: label, onclick });
+  const count = (test) => state.allItems.filter(test).length;
+  const pill = (label, notes, active, onclick) =>
+    el(
+      "button",
+      { type: "button", class: active ? "filter-pill is-active" : "filter-pill", "aria-pressed": String(active), onclick },
+      el("span", { class: "filter-label" }, el("span", { class: "filter-name", text: label }), notes > 0 && el("span", { class: "filter-count", text: notes })),
+    );
+  const path = state.view === "board" ? boardPath(state.boardId).map((board) => board.id) : [];
+  // Sub-boards only show inside their board, so the row stays short.
+  const boards = boardsInOrder().filter(({ board }) => !board.parent_id || path.includes(board.parent_id));
+  const pinned = count((item) => item.pinned_at);
+  const loose = count((item) => !item.board_id);
+  const scrolled = bar.scrollLeft;
   const home = state.view === "home";
   bar.replaceChildren(
     ...[
-      pill("Toutes", home && !state.pinnedOnly, () => go("home")),
-      state.allItems.some((item) => item.pinned_at) &&
-        pill("Épinglées", home && state.pinnedOnly, () => go("home", null, { pinnedOnly: true })),
-      ...boardsInOrder().map(({ board }) => pill(board.name, state.view === "board" && state.boardId === board.id, () => go("board", board.id))),
-      state.boards.length > 0 && pill("Sans board", state.view === "loose", () => go("loose")),
+      pill("Toutes", state.allItems.length, home && !state.pinnedOnly, () => go("home")),
+      pinned > 0 &&
+        pill("Épinglées", pinned, home && state.pinnedOnly, () => go("home", null, { pinnedOnly: true })),
+      ...boards.map(({ board }) => pill(board.name, board.item_count, state.view === "board" && state.boardId === board.id, () => go("board", board.id))),
+      state.boards.length > 0 && (loose > 0 || state.view === "loose") && pill("Sans board", loose, state.view === "loose", () => go("loose")),
     ].filter(Boolean),
   );
-  bar.querySelector(".is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  bar.scrollLeft = scrolled;
+  const active = bar.querySelector(".is-active");
+  if (active) bar.scrollTo({ left: active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2, behavior: "smooth" });
+}
+
+/** Phones: the layout and the sort in one menu, where the desktop shows both controls. */
+function openDisplayMenu(anchor) {
+  const layouts = [
+    ["list", "Liste", "lines"],
+    ["kanban", "Kanban", "layout-grid"],
+    ["canvas", "Canvas", "workflow"],
+  ];
+  const board = state.view === "board";
+  const sorts = board && state.layout === "kanban" ? [] : [...$("#sort").options];
+  openMenu(
+    anchor,
+    [
+      ...(board ? [{ heading: "Vue" }, ...layouts.map(([value, label, name]) => ({ value, label, icon: name, current: state.layout === value }))] : []),
+      ...(sorts.length ? [{ heading: "Trier" }, ...sorts.map((option) => ({ value: option, label: option.textContent, current: option.selected }))] : []),
+    ],
+    null,
+    (choice) => {
+      if (typeof choice === "string") return setLayout(choice);
+      choice.selected = true;
+      renderFeed();
+    },
+  );
 }
 
 /** On one line, without the heading that repeats the title. */
@@ -654,6 +718,7 @@ function renderFeed() {
   $("#feed-new").hidden = trash || tasks;
   $("#empty-trash").hidden = !trash || state.items.length === 0;
   $("#layout-toggle").hidden = !board;
+  $("#feed-display").hidden = trash || tasks;
   $("#show-done-label").hidden = !tasks;
   document.querySelectorAll("#layout-toggle button").forEach((b) => b.classList.toggle("is-active", b.dataset.layout === state.layout));
   $(".feed-inner").classList.toggle("is-wide", kanban);
@@ -907,6 +972,7 @@ function entryNode(item) {
         el("button", { class: "icon-btn", title: "Supprimer définitivement", "aria-label": "Supprimer définitivement" }, icon("x")),
         async () => {
           await call("delete_item", { id: item.id });
+          window.BrainSync?.scheduleAutoSync?.();
           await Promise.all([loadFeed(), refreshBoards()]);
         },
       ),
@@ -1047,7 +1113,9 @@ async function trashNote(id) {
     saveTimer = null;
   }
   await call("trash_item", { id });
+  window.BrainSync?.scheduleAutoSync?.();
   toast("Note mise à la corbeille", {
+    icon: "trash",
     action: "Annuler",
     onAction: async () => {
       await call("restore_item", { id });
@@ -1626,13 +1694,17 @@ function toggleAi() {
   $("#ai-dots").hidden = true;
 }
 
+let menuAnchor = null;
+
 function openMenu(anchor, options, currentValue, onPick, footer) {
   closeFloating();
+  menuAnchor = anchor;
   const menu = $("#board-menu");
   menu.replaceChildren(
     ...options.map((option) => {
       if (option.separator) return el("div", { class: "menu-sep" });
-      const current = option.value === currentValue;
+      if (option.heading) return el("p", { class: "menu-heading", text: option.heading });
+      const current = option.current ?? option.value === currentValue;
       const check = current ? icon("check") : null;
       check?.classList.add("check");
       return el(
@@ -1984,9 +2056,9 @@ const ACTIONS = [
   { label: "Ajouter ou retirer des révisions", icon: "restore", when: () => state.view === "note", run: () => toggleNoteReview() },
   { label: "Tâches", icon: "square-check", kbd: "⌘ 3", run: () => go("tasks") },
   { label: "Synchroniser maintenant", icon: "cloud", run: () => window.BrainSync?.syncNow() },
-  { label: "Basculer la barre latérale", icon: "panel-left", kbd: "⌘ \\", run: () => toggleSidebar() },
+  { label: "Basculer la barre latérale", icon: "panel-left", kbd: "⌘ \\", when: () => !state.platform?.mobile, run: () => toggleSidebar() },
   { label: "Basculer le thème", icon: "palette", run: () => cycleTheme() },
-  { label: "Mode focus", icon: "maximize", kbd: "⌘ ⇧ F", when: () => state.view === "note", run: () => toggleFocus(true) },
+  { label: "Mode focus", icon: "maximize", kbd: "⌘ ⇧ F", when: () => state.view === "note" && !state.platform?.mobile, run: () => toggleFocus(true) },
   { label: "Panneau latéral", icon: "panel-right", kbd: "⌘ ⇧ I", when: () => state.view === "note", run: () => setInspector(!state.inspector) },
   { label: "Réglages", icon: "settings", kbd: "⌘ ,", run: () => openSettings() },
 ];
@@ -2151,9 +2223,6 @@ async function openSettings(section) {
   $("#model").value = state.settings.model;
   const backendSel = $("#chat-backend");
   if (backendSel) {
-    for (const opt of backendSel.options) {
-      opt.hidden = mobile && opt.value !== "api";
-    }
     backendSel.value = mobile ? "api" : state.settings.chat_backend ?? "auto";
   }
   if ($("#chat-cli-model")) $("#chat-cli-model").value = state.settings.chat_cli_model ?? "";
@@ -2162,10 +2231,7 @@ async function openSettings(section) {
   updateChatBackendFields();
 
   if ($("#chat-backend-hint")) {
-    if (mobile) {
-      $("#chat-cli-pills")?.replaceChildren();
-      $("#chat-backend-hint").textContent = "Sur iOS, le chat utilise l'API HTTP (OpenRouter ou un serveur Ollama sur ton réseau).";
-    } else {
+    if (!mobile) {
       invoke("detect_chat_backends")
         .then((info) => {
           const clis = info?.clis ?? [];
@@ -2236,7 +2302,7 @@ async function indexPending() {
 }
 
 async function installUpdate(version) {
-  toast(`Téléchargement de Brain ${version}...`, { sticky: true });
+  toast(`Téléchargement de Brain ${version}...`, { icon: "download", sticky: true });
   try {
     await invoke("install_update");
   } catch (error) {
@@ -2251,6 +2317,7 @@ async function checkUpdate({ manual = false } = {}) {
     if (update) {
       if (hint) hint.textContent = `Brain ${update.version} disponible (installée : ${update.current}).`;
       toast(`Brain ${update.version} est disponible`, {
+        icon: "download",
         action: "Mettre à jour",
         onAction: () => installUpdate(update.version),
         sticky: true,
@@ -2390,6 +2457,7 @@ $("#bulk-trash").addEventListener("click", async () => {
   const ids = [...state.selected];
   await bulkApply((id) => call("trash_item", { id }), (n) => `${n} note${n > 1 ? "s" : ""} à la corbeille`);
   toast("Mises à la corbeille", {
+    icon: "trash",
     action: "Annuler",
     onAction: async () => {
       for (const id of ids) await call("restore_item", { id });
@@ -2425,8 +2493,11 @@ $("#tour-next").addEventListener("click", () => {
 $("#feed-new").addEventListener("click", newNote);
 $("#empty-action").addEventListener("click", newNote);
 $("#sort").addEventListener("change", renderFeed);
+$("#feed-display").addEventListener("click", (event) => openDisplayMenu(event.currentTarget));
+new ResizeObserver(([entry]) => document.body.style.setProperty("--toasts-height", `${entry.contentRect.height}px`)).observe($("#toasts"));
 armable($("#empty-trash"), async () => {
   const count = await call("empty_trash");
+  window.BrainSync?.scheduleAutoSync?.();
   toast(`${count} note${count > 1 ? "s" : ""} supprimée${count > 1 ? "s" : ""} définitivement`);
   await Promise.all([loadFeed(), refreshBoards()]);
 });
@@ -2461,6 +2532,24 @@ $("#palette-close").addEventListener("click", () => $("#palette").close());
 $("#palette").addEventListener("click", (event) => {
   if (event.target === event.currentTarget) event.currentTarget.close();
 });
+
+// Pressing the button of an open menu closes it. The press is noted before the listener below
+// closes the menu, otherwise the click that follows would open it again.
+const isMenuButton = (target) => !$("#board-menu").hidden && Boolean(menuAnchor?.contains(target));
+let pressedMenuButton = false;
+document.addEventListener("pointerdown", (event) => (pressedMenuButton = isMenuButton(event.target)), true);
+document.addEventListener(
+  "click",
+  (event) => {
+    const closes = event.detail === 0 ? isMenuButton(event.target) : pressedMenuButton && menuAnchor?.contains(event.target);
+    pressedMenuButton = false;
+    if (!closes) return;
+    event.stopPropagation();
+    event.preventDefault();
+    closeFloating();
+  },
+  true,
+);
 
 document.addEventListener("pointerdown", (event) => {
   if (event.target.closest("#link-preview")) return;
@@ -2594,7 +2683,7 @@ window.__TAURI__.event?.listen("capture-saved", async ({ payload: [item, line] }
   if (state.view !== "note") await loadFeed();
   const tag = window.BrainReminders?.extractFirstTag(line);
   const due = tag && window.BrainReminders.describeTag(tag.inner)?.label;
-  toast(due ? `Rappel programmé · ${due}` : "Ajouté à la note du jour", { action: "Ouvrir", onAction: () => openNote(item.id) });
+  toast(due ? "Rappel programmé" : "Ajouté à la note du jour", { icon: due && "bell", detail: due, action: "Ouvrir", onAction: () => openNote(item.id) });
 });
 
 function setMobileDrawer(open) {
@@ -2619,6 +2708,14 @@ function applyMobilePlatformCopy(mobile) {
   if ($("#keychain-hint")) $("#keychain-hint").textContent = "Stockée dans le trousseau iOS.";
   if ($("#about-keychain")) $("#about-keychain").textContent = "Trousseau iOS";
   if ($("#about-reminders")) $("#about-reminders").textContent = "Programmés, même app fermée";
+  $("#chat-engine-hint").textContent = "Le chat passe par OpenRouter, ou par un serveur Ollama de ton réseau.";
+  $("#chat-url-hint").textContent = "Par défaut OpenRouter. Pour Ollama, l'adresse de l'ordinateur sur ton réseau, par exemple http://192.168.1.20:11434/v1.";
+  $("#connectors-hint").textContent = "GitHub, GitLab, Google Drive, Notion, Linear, Jira et serveurs MCP en ligne.";
+  SETTINGS_SECTIONS.general.sub = "Thème visuel de l'espace de travail.";
+  SETTINGS_SECTIONS.ai.sub = "Modèle de chat, embeddings et clé OpenRouter.";
+  SETTINGS_SECTIONS.integrations.title = "Intégrations";
+  SETTINGS_SECTIONS.integrations.sub = "Connecte tes outils externes.";
+  SETTINGS_SECTIONS.app.sub = "Stockage local et confidentialité.";
 }
 
 function runMobileEditorAction(action) {

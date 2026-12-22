@@ -1809,7 +1809,7 @@ fn import_sync_backup(state: State<AppState>) -> CmdResult<Option<BackupImportRe
             .store
             .lock()
             .unwrap()
-            .merge_snapshot(&snapshot)
+            .import_backup(&snapshot)
             .map_err(err)?;
         Ok(Some(BackupImportResult {
             items_merged: report.items_merged,
@@ -1847,7 +1847,7 @@ fn import_sync_snapshot_json(
         .store
         .lock()
         .unwrap()
-        .merge_snapshot(&snapshot)
+        .import_backup(&snapshot)
         .map_err(err)?;
     Ok(BackupImportResult {
         items_merged: report.items_merged,
@@ -2134,6 +2134,23 @@ fn status_for_connector(id: &str, configs: &[ConnectorConfig]) -> ConnectorStatu
     }
 }
 
+/// A phone has no command line tools and no folders to scan: only the online services remain, with a token.
+#[cfg(any(mobile, test))]
+fn mobile_connector_specs() -> Vec<ConnectorSpec> {
+    let mut specs = native_connectors::all_specs();
+    specs.retain(|spec| !["git_local", "local_files"].contains(&spec.id.as_str()));
+    for spec in specs.iter_mut().filter(|spec| spec.supports_cli_auth) {
+        spec.supports_cli_auth = false;
+        spec.one_click_hint = format!("Un token {} suffit.", spec.name);
+        for field in spec.fields.iter_mut().filter(|field| field.label.starts_with("Personal Access Token")) {
+            field.label = "Personal Access Token".into();
+            field.required = true;
+            field.hint = None;
+        }
+    }
+    specs
+}
+
 #[derive(Serialize)]
 struct ConnectorsCatalogView {
     specs: Vec<ConnectorSpec>,
@@ -2143,7 +2160,10 @@ struct ConnectorsCatalogView {
 #[tauri::command]
 fn connectors_catalog(state: State<AppState>) -> CmdResult<ConnectorsCatalogView> {
     let configs = load_connector_configs(&state.store.lock().unwrap());
+    #[cfg(desktop)]
     let specs = native_connectors::all_specs();
+    #[cfg(mobile)]
+    let specs = mobile_connector_specs();
     let statuses = specs
         .iter()
         .map(|s| status_for_connector(&s.id, &configs))
@@ -2916,6 +2936,15 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phones_only_get_online_connectors() {
+        let specs = mobile_connector_specs();
+        assert!(specs.iter().any(|spec| spec.id == "github"));
+        assert!(!specs.iter().any(|spec| spec.id == "git_local" || spec.id == "local_files"));
+        let text = serde_json::to_string(&specs).unwrap();
+        assert!(!text.contains("CLI") && !text.contains("glab"), "{text}");
+    }
 
     #[test]
     fn spoken_context_lists_reminders_and_leaves_private_notes_out() {

@@ -184,6 +184,19 @@ CREATE INDEX reminders_item ON reminders(item_id);
 ALTER TABLE boards ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
 ", "
 ALTER TABLE boards ADD COLUMN parent_id TEXT REFERENCES boards(id) ON DELETE SET NULL;
+", "
+CREATE TABLE deletions (
+    id TEXT PRIMARY KEY,
+    version INTEGER NOT NULL
+);
+CREATE TRIGGER items_deleted AFTER DELETE ON items BEGIN
+    INSERT INTO deletions (id, version) VALUES (OLD.id, OLD.updated_at)
+    ON CONFLICT(id) DO UPDATE SET version = MAX(version, excluded.version);
+END;
+CREATE TRIGGER boards_deleted AFTER DELETE ON boards BEGIN
+    INSERT INTO deletions (id, version) VALUES (OLD.id, OLD.updated_at)
+    ON CONFLICT(id) DO UPDATE SET version = MAX(version, excluded.version);
+END;
 "];
 
 pub const STATUSES: &[&str] = &["active", "on_hold", "done", "dropped"];
@@ -262,6 +275,14 @@ pub struct SyncEdge {
     pub created_at: i64,
 }
 
+/// A note or board deleted for good, so that other devices delete it too instead of sending it back.
+/// `version` is the `updated_at` it had: a change made elsewhere after that one is kept.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SyncDeletion {
+    pub id: String,
+    pub version: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SyncSnapshot {
     pub version: u32,
@@ -274,6 +295,8 @@ pub struct SyncSnapshot {
     pub drawings: Vec<Drawing>,
     #[serde(default)]
     pub reminders: Vec<SyncReminder>,
+    #[serde(default)]
+    pub deletions: Vec<SyncDeletion>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -1783,6 +1806,11 @@ impl Store {
             })?
             .collect::<Result<_, _>>()?;
 
+        let mut deletion_stmt = self.conn.prepare("SELECT id, version FROM deletions")?;
+        let deletions = deletion_stmt
+            .query_map([], |row| Ok(SyncDeletion { id: row.get(0)?, version: row.get(1)? }))?
+            .collect::<Result<_, _>>()?;
+
         Ok(SyncSnapshot {
             version: 1,
             device_id: device_id.into(),
@@ -1793,7 +1821,33 @@ impl Store {
             board_nodes,
             drawings,
             reminders,
+            deletions,
         })
+    }
+
+    /// Merges a backup file. Unlike a sync, it brings back what was deleted since, on every device:
+    /// a restored note counts as changed after its deletion.
+    pub fn import_backup(&self, backup: &SyncSnapshot) -> Result<MergeReport> {
+        let mut backup = backup.clone();
+        backup.deletions.clear();
+        for item in &mut backup.items {
+            if let Some(version) = self.deleted_version(&item.id)? {
+                item.updated_at = item.updated_at.max(version + 1);
+            }
+        }
+        for board in &mut backup.boards {
+            if let Some(version) = self.deleted_version(&board.id)? {
+                board.updated_at = board.updated_at.max(version + 1);
+            }
+        }
+        self.merge_snapshot(&backup)
+    }
+
+    fn deleted_version(&self, id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row("SELECT version FROM deletions WHERE id = ?1", [id], |row| row.get(0))
+            .optional()?)
     }
 
     /// Merges a remote snapshot into this store using Last-Write-Wins (LWW) on `updated_at`.
@@ -1801,9 +1855,25 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         let mut report = MergeReport::default();
 
+        // 0. Deletions first, so that nothing below brings a deleted note or board back.
+        let mut boards_deleted = 0;
+        for deletion in &remote.deletions {
+            let known = params![deletion.id, deletion.version];
+            report.items_merged += tx.execute("DELETE FROM items WHERE id = ?1 AND updated_at <= ?2", known)?;
+            boards_deleted += tx.execute("DELETE FROM boards WHERE id = ?1 AND updated_at <= ?2", known)?;
+            tx.execute(
+                "INSERT INTO deletions (id, version) VALUES (?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET version = MAX(version, excluded.version)",
+                known,
+            )?;
+        }
+
         // 1. Boards: insert if missing, or update if the remote change is newer.
         let mut merged_boards = std::collections::HashSet::new();
         for board in &remote.boards {
+            if self.deleted_version(&board.id)?.is_some_and(|version| version >= board.updated_at) {
+                continue;
+            }
             let changed = tx.execute(
                 "INSERT INTO boards (id, workspace_id, name, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)
@@ -1848,10 +1918,13 @@ impl Store {
                 tx.execute("UPDATE boards SET parent_id = NULL WHERE id = ?1", [id])?;
             }
         }
-        report.boards_merged = merged_boards.len();
+        report.boards_merged = merged_boards.len() + boards_deleted;
 
         // 2. Items: insert if missing, or update all fields if remote.updated_at > local.updated_at.
         for item in &remote.items {
+            if self.deleted_version(&item.id)?.is_some_and(|version| version >= item.updated_at) {
+                continue;
+            }
             let board_id = match item.board_id.as_deref() {
                 Some(bid) => {
                     let exists: bool = tx
@@ -2854,7 +2927,8 @@ mod tests {
             store
                 .conn
                 .execute_batch(
-                    "DROP TABLE wiki_links; DROP INDEX items_daily_date;
+                    "DROP TRIGGER items_deleted; DROP TRIGGER boards_deleted; DROP TABLE deletions;
+                     DROP TABLE wiki_links; DROP INDEX items_daily_date;
                      ALTER TABLE items DROP COLUMN daily_date; ALTER TABLE items DROP COLUMN pinned_at;
                      ALTER TABLE items DROP COLUMN status;
                      ALTER TABLE items DROP COLUMN private; ALTER TABLE items DROP COLUMN review_count;
@@ -3121,6 +3195,44 @@ mod tests {
             .create_note("Plan de lancement de la version 1.0", &"une phrase sans rapport. ".repeat(40), None)
             .unwrap();
         assert_eq!(store.search_text("plan", 10).unwrap()[0].id, wanted.id);
+    }
+
+    #[test]
+    fn deletions_sync_instead_of_coming_back() {
+        let mac = Store::open_in_memory().unwrap();
+        let phone = Store::open_in_memory().unwrap();
+        let sync = |from: &Store, to: &Store| to.merge_snapshot(&from.export_snapshot("x").unwrap()).unwrap();
+        let count = |store: &Store| store.list_items(None).unwrap().len() + store.list_trash().unwrap().len();
+
+        let board = mac.create_board("Projet").unwrap().id;
+        let [gone, edited] = ["Partie", "Modifiée"].map(|title| mac.create_note(title, "", Some(&board)).unwrap().id);
+        sync(&mac, &phone);
+        let backup = mac.export_snapshot("backup").unwrap();
+        mac.trash_item(&gone).unwrap();
+        mac.trash_item(&edited).unwrap();
+        sync(&mac, &phone);
+
+        mac.empty_trash().unwrap();
+        mac.delete_board(&board).unwrap();
+        sync(&phone, &mac);
+        assert_eq!(count(&mac), 0);
+        assert!(mac.list_boards().unwrap().is_empty());
+
+        phone.restore_item(&edited).unwrap();
+        sync(&mac, &phone);
+        assert!(phone.get_item(&gone).unwrap().is_none());
+        assert!(phone.list_boards().unwrap().is_empty());
+        sync(&phone, &mac);
+        assert_eq!(mac.list_items(None).unwrap()[0].id, edited);
+        assert_eq!(count(&mac), 1);
+
+        mac.import_backup(&backup).unwrap();
+        assert!(mac.get_item(&gone).unwrap().is_some());
+        assert_eq!(mac.list_boards().unwrap().len(), 1);
+        sync(&phone, &mac);
+        sync(&mac, &phone);
+        assert!(mac.get_item(&gone).unwrap().is_some());
+        assert!(phone.get_item(&gone).unwrap().is_some());
     }
 
     fn parent_of(store: &Store, id: &str) -> Option<String> {

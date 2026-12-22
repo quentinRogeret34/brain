@@ -1809,8 +1809,9 @@
       chat.refs.backendBtn.title = `Moteur actif : ${backendShortLabel(eff)} (${info?.configured === "auto" ? "auto" : "manuel"}). Cliquer pour changer.`;
       if (!chat.messages.length) renderMessages();
     } catch {
-      chat.effectiveBackend = "claude";
-      renderBackendBtn("claude");
+      const fallback = state.platform?.mobile ? "api" : "claude";
+      chat.effectiveBackend = fallback;
+      renderBackendBtn(fallback);
     }
   }
 
@@ -1980,14 +1981,10 @@
       "button",
       {
         type: "button",
-        class: "chat-context-pill chat-backend-btn",
+        class: "chat-context-pill chat-backend-btn desktop-only",
         title: "Choisir le moteur IA (CLI local ou API)",
         onclick: async (event) => {
           event.stopPropagation();
-          if (state.platform?.mobile) {
-            if (typeof openSettings === "function") openSettings("ai");
-            return;
-          }
           const info = await invoke("detect_chat_backends").catch(() => null);
           const clis = info?.clis ?? [];
           const options = [

@@ -1,5 +1,13 @@
 # Changelog
 
+## À venir
+
+- iPhone : en-tête plus court, avec la vue et le tri dans un seul menu, et des filtres plus légers qui indiquent le nombre de notes.
+- Synchronisation : une note supprimée définitivement ou un board supprimé ne revient plus depuis un autre appareil. Tous les appareils doivent être à jour.
+- iPhone : plus de réglages réservés à l'ordinateur (Claude Code et autres CLI, Git local, serveurs MCP à lancer, raccourcis clavier).
+- Un deuxième appui sur le bouton d'un menu le referme.
+- Messages de l'app plus clairs : une icône, le détail sur une deuxième ligne, et un nouveau message remplace le précédent au lieu de s'empiler.
+
 ## 0.8.0 - 2026-12-22
 
 - Boards en arborescence : déplie un board dans le menu pour voir ses notes, crée des sous-boards et range un board dans un autre.

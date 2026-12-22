@@ -10,7 +10,7 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 - Text: `--text` (titles), `--text-body` (long text), `--text-secondary` (meta), `--text-muted` (placeholders, counts). All pass 4.5:1 on their surfaces.
 - Accent: `--accent` / `--accent-hover` for the single primary action of a view, `--on-accent` for its label, `--accent-soft` / `--accent-ink` for selection and tinted states.
 - AI: `--ai` only for things the AI detected (dots indicator, signal badge, AI popover icon, tour highlight).
-- Inverse: `--inverse-*` for dark floating helpers (AI popover, tour, toasts), in both themes.
+- Inverse: `--inverse-*` for dark floating helpers (AI popover, tour), in both themes.
 - Type: `--font-serif` (Newsreader) for page titles, note titles, dialog titles and the brand; `--font-sans` (Inter) for everything else. Scale `--text-xs` 12 to `--text-3xl` 40.
 - Space: 4 px grid, `--space-1` to `--space-16` (2 px only between list rows). Control heights: `--control-sm` 32 (nav, menus, icon buttons), `--control-md` 34 (buttons, selects), `--control-lg` 40 (palette search); 44 px minimum on coarse pointers.
 - Radius: `--radius-xs` 4 (checkboxes, highlights), `--radius-sm` 6 (chips, kbd), `--radius-md` 8 (buttons, inputs, list items), `--radius-lg` 12 (entries, popovers), `--radius-xl` 16 (panel, dialogs), `--radius-pill` (nav items, floating bars).
@@ -27,9 +27,9 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 - Two-step destructive buttons: `armable()` in `app.js` swaps the content for "Confirmer" with `.is-armed` for 3 s. No native `confirm()`.
 - `.chip` (board label), `.chip-quiet` (Beta badge), `.kbd`, `.input`, `.select`.
 - Sidebar: `.brand`, `.nav-item` (pill, `.is-active`), `.section-head`, `.nav-list`, `.board-row` and `.tree-note` form the board tree, indented by `--depth`, unfolded with `.tree-toggle` (on boards, the count swaps for a "..." button on hover: rename, add a sub-board, move, delete). `.sidebar-toggle` folds the sidebar to an 84 px column of icons.
-- Feed: `.page-head` + serif `.page-title`, `.entry` (title, `.entry-meta` with dots and chip, 1-line `.entry-body` without the repeated title, `.feed-filters` of `.filter-pill` on phones, hover `.entry-actions`), `.empty-state`.
+- Feed: `.page-head` + serif `.page-title`, `.entry` (title, `.entry-meta` with dots and chip, 1-line `.entry-body` without the repeated title, `.feed-filters` of `.filter-pill` with counts on phones, where `.feed-display` opens the view and sort menu, hover `.entry-actions`), `.empty-state`.
 - Editor: `.note-bar` (back, board crumb picker, title, word count, tools; rare actions live in the "..." menu, and the bar is a container that drops its least useful parts when narrow), `.note-doc` (700 px reading column, serif autosized title, body with contextual Bear-style Markdown hiding and Focus mode dimming/typewriter scrolling), `.ai-dots` indicator.
-- Floating layers: `.menu` (light), `.popover-inverse` (dark, with arrow via `--arrow-x` / `--arrow-y`), `.tour` (progress segments, Passer / Suivant), `.palette` (⌘K), `.dialog`, `.toast` (with optional action, e.g. Annuler).
+- Floating layers: `.menu` (light), `.popover-inverse` (dark, with arrow via `--arrow-x` / `--arrow-y`), `.tour` (progress segments, Passer / Suivant), `.palette` (⌘K), `.dialog`, `.toast` (light: round `.toast-icon`, title, optional `.toast-detail` and action, e.g. Annuler; a new one replaces the last unless that one has an action, and phones show one at a time).
 
 - Status: `.status-dot` / `.status-chip` / `.status-pill`, colour from `[data-status]` (`active` accent, `on_hold` `--warning`, `done` muted, `dropped` dashed).
 - `.segmented` (Liste / Kanban / Canvas), `.check-label`, `.kanban` + `.kanban-col` + `.kanban-card`, `.tasks` + `.task-row`.

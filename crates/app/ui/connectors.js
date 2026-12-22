@@ -105,7 +105,9 @@ function renderServerDetail(server) {
   const detail = $("#mcp-detail");
   if (!server) {
     detail.replaceChildren(
-      el("p", { class: "sidebar-hint", text: "Ajoute un serveur MCP pour utiliser ses outils depuis Brain : par exemple un serveur GitHub, un serveur de fichiers ou un outil maison." }),
+      el("p", { class: "sidebar-hint", text: state.platform?.mobile
+          ? "Ajoute l'adresse d'un serveur MCP en ligne pour utiliser ses outils depuis Brain."
+          : "Ajoute un serveur MCP pour utiliser ses outils depuis Brain : par exemple un serveur GitHub, un serveur de fichiers ou un outil maison." }),
     );
     return;
   }
@@ -223,7 +225,7 @@ function renderServerDetail(server) {
 
   detail.replaceChildren(
     field("Nom", name),
-    el("div", { class: "field" }, el("span", { class: "field-label", text: "Type" }), transport),
+    ...(mobile ? [] : [el("div", { class: "field" }, el("span", { class: "field-label", text: "Type" }), transport)]),
     stdioFields,
     httpFields,
     actions,

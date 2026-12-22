@@ -119,7 +119,7 @@ function nodeElement(node) {
       drawingTitles.set(node.ref_id, drawing.title);
       title.textContent = drawing.title;
       if (drawing.svg) visual.innerHTML = drawing.svg;
-      else visual.replaceChildren(el("span", { class: "cm-block-placeholder", text: "Double-clic pour dessiner" }));
+      else visual.replaceChildren(el("span", { class: "cm-block-placeholder", text: state.platform?.mobile ? "Touche deux fois pour dessiner" : "Double-clic pour dessiner" }));
     });
   } else {
     const item = canvas.items.get(node.ref_id);

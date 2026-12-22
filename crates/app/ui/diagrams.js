@@ -125,7 +125,7 @@ function renderBlock(block, body, tools, position) {
   getDrawing(id).then((drawing) => {
     if (!drawing) return body.replaceChildren(el("div", { class: "cm-block-error", text: "Dessin introuvable." }));
     if (drawing.svg) body.innerHTML = drawing.svg;
-    else body.replaceChildren(el("div", { class: "cm-block-placeholder", text: "Dessin vide : clique pour dessiner." }));
+    else body.replaceChildren(el("div", { class: "cm-block-placeholder", text: state.platform?.mobile ? "Dessin vide : touche pour dessiner." : "Dessin vide : clique pour dessiner." }));
     body.append(el("div", { class: "cm-block-caption", text: drawing.title }));
   });
   tools.append(

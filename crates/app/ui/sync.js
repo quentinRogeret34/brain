@@ -13,7 +13,7 @@
     { label: "AWS S3", endpoint: "https://s3.eu-west-3.amazonaws.com", region: "eu-west-3", path_style: false },
     { label: "Scaleway", endpoint: "https://s3.fr-par.scw.cloud", region: "fr-par", path_style: true },
     { label: "Backblaze B2", endpoint: "https://s3.eu-central-003.backblazeb2.com", region: "eu-central-003", path_style: true },
-    { label: "MinIO local", endpoint: "http://localhost:9000", region: "us-east-1", path_style: true },
+    { label: "MinIO local", endpoint: "http://localhost:9000", region: "us-east-1", path_style: true, desktopOnly: true },
   ];
 
   const WEBDAV_PRESETS = [
@@ -288,7 +288,7 @@
     if (provider === "none") {
       return el("p", {
         class: "field-hint sync-none-hint",
-        text: "Tes notes et rappels restent uniquement sur ce Mac. Clique sur un service détecté ci-dessus ou choisis un mode pour activer la synchronisation.",
+        text: "Tes notes et rappels restent uniquement sur cet appareil. Choisis un mode ci-dessus pour activer la synchronisation.",
       });
     }
 
@@ -401,7 +401,7 @@
           { class: "sync-advanced" },
           el("summary", { class: "sync-advanced-toggle", text: "Options avancées (Gist ID, token manuel)" }),
           el("div", { class: "sync-grid" }, buildField("Nom du fichier", refs.githubFileName), buildField("Gist ID (optionnel)", refs.githubGistId)),
-          buildField("Personal Access Token (optionnel)", refs.githubToken, "Stocké dans le trousseau macOS."),
+          buildField("Personal Access Token (optionnel)", refs.githubToken, "Stocké dans le trousseau."),
         ),
       );
     }
@@ -456,7 +456,7 @@
         "div",
         { class: "sync-presets" },
         el("span", { class: "sync-presets-label", text: "Pré-remplir :" }),
-        ...S3_PRESETS.map((p) =>
+        ...S3_PRESETS.filter((p) => !p.desktopOnly || !state.platform?.mobile).map((p) =>
           el("button", {
             type: "button",
             class: "sync-preset-chip",
@@ -485,7 +485,7 @@
           buildField("Clé du fichier", refs.s3Key),
           el("label", { class: "check-label sync-check" }, refs.s3PathStyle, "Utiliser des URL path-style (MinIO, R2, Scaleway)"),
         ),
-        el("span", { class: "field-hint", text: "Clés stockées dans le trousseau macOS. Laisse vide pour conserver les clés actuelles." }),
+        el("span", { class: "field-hint", text: "Clés stockées dans le trousseau. Laisse vide pour conserver les clés actuelles." }),
       );
     }
 
@@ -534,7 +534,7 @@
         presetBar,
         buildField("URL WebDAV", refs.webdavUrl),
         el("div", { class: "sync-grid" }, buildField("Utilisateur", refs.webdavUser), buildField("Mot de passe", refs.webdavPassword)),
-        el("span", { class: "field-hint", text: "Mot de passe stocké dans le trousseau macOS." }),
+        el("span", { class: "field-hint", text: "Mot de passe stocké dans le trousseau." }),
       );
     }
 
@@ -1196,7 +1196,13 @@
 
       if (merged > 0 || !silent) {
         await refreshBoards();
-        if (state.view === "note" && state.note && merged > 0) {
+        if (state.view === "note" && state.note && !state.allItems.some((item) => item.id === state.note.id)) {
+          const gone = state.note.id;
+          state.note = null;
+          state.tabs = state.tabs.filter((id) => id !== gone);
+          state.tabIndex = Math.max(0, Math.min(state.tabIndex, state.tabs.length - 1));
+          await back();
+        } else if (state.view === "note" && state.note && merged > 0) {
           await openNote(state.note.id);
         } else if (state.view !== "note" && merged > 0) {
           await loadFeed();

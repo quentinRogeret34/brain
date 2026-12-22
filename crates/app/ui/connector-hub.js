@@ -706,7 +706,7 @@
     const filterRow = el(
       "div",
       { class: "conn-filters", role: "tablist", "aria-label": "Catégories" },
-      ...CATEGORIES.map((cat) =>
+      ...CATEGORIES.filter((cat) => cat.id === "all" || hub.specs.some((spec) => matchesCategory(spec, cat.id))).map((cat) =>
         el("button", {
           type: "button",
           role: "tab",
@@ -734,7 +734,7 @@
           "div",
           { class: "conn-empty" },
           el("p", { class: "conn-empty-title", text: "Chargement du catalogue..." }),
-          el("p", { class: "conn-empty-desc", text: "Détection des connecteurs et CLI disponibles." }),
+          el("p", { class: "conn-empty-desc", text: "Recherche des connecteurs disponibles." }),
         ),
       );
       panel.replaceChildren(...nodes);
@@ -1284,7 +1284,9 @@
           el("p", { class: "conn-empty-title", text: "Aucun connecteur installé" }),
           el("p", {
             class: "conn-empty-desc",
-            text: "Installe GitHub, Git Local, Drive ou Fichiers locaux en 1 clic pour explorer et mentionner tes ressources.",
+            text: state.platform?.mobile
+              ? "Ajoute GitHub, Drive ou Notion pour explorer et mentionner tes ressources."
+              : "Installe GitHub, Git Local, Drive ou Fichiers locaux en 1 clic pour explorer et mentionner tes ressources.",
           }),
           el("button", {
             type: "button",
@@ -1457,7 +1459,8 @@
 
   function renderMcpPresets() {
     const bar = hub.refs.mcpPresets;
-    if (!bar) return;
+    // Every preset starts a local program through npx.
+    if (!bar || state.platform?.mobile) return;
 
     const list = el(
       "div",
@@ -1519,7 +1522,7 @@
       "div",
       { class: "segmented", role: "tablist", "aria-label": "Sections des connecteurs" },
       ...[
-        ["catalog", "Catalogue (1-clic)"],
+        ["catalog", state.platform?.mobile ? "Catalogue" : "Catalogue (1-clic)"],
         ["explorer", "Explorer & Mentionner"],
         ["mcp", "Serveurs MCP"],
       ].map(([id, label]) =>

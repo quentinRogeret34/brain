@@ -607,7 +607,7 @@
       allowRemove: Boolean(existing),
       onSave: async (ms, rec) => {
         await call("set_note_reminder", { itemId: note.id, remindAt: ms, recurrence: rec });
-        toast(`Rappel programmé · ${formatLabel(ms, rec).label}`);
+        toast("Rappel programmé", { icon: "bell", detail: formatLabel(ms, rec).label });
         await refresh();
       },
       onRemove: async () => {
@@ -650,7 +650,7 @@
   async function completeReminder(rem) {
     const updated = await call("complete_reminder", { id: rem.id });
     if (rem.recurrence && updated) {
-      toast(`Fait · prochain rappel ${formatLabel(updated.remind_at, updated.recurrence).label}`);
+      toast("Rappel fait", { detail: `Prochain : ${formatLabel(updated.remind_at, updated.recurrence).label}` });
     } else {
       toast("Rappel marqué comme fait");
     }
@@ -665,7 +665,7 @@
 
   async function snoozeReminder(rem, newMs) {
     await call("snooze_reminder", { id: rem.id, remindAt: newMs });
-    toast(`Reporté · ${formatLabel(newMs, rem.recurrence).label}`);
+    toast("Rappel reporté", { icon: "clock", detail: formatLabel(newMs, rem.recurrence).label });
     await refreshBoards();
     if (state.view === "note" && state.note?.id === rem.item_id) {
       await openNote(rem.item_id);
@@ -1160,7 +1160,9 @@
       // iOS already shows its own banner, and missed reminders are listed on the home view.
       if (!payload || state.platform?.mobile) return;
       const text = payload.source === "note" ? payload.item_title || UNTITLED : payload.line_text;
-      toast(`Rappel · ${text}`, {
+      toast(text, {
+        icon: "bell",
+        detail: "Rappel",
         action: "Ouvrir",
         onAction: () => jumpToReminder(payload),
         sticky: true,
@@ -1173,9 +1175,11 @@
       if (state.platform?.mobile) return;
       const count = payload?.open_tasks_count ?? 0;
       const msg = count > 0
-        ? `Préparer demain · ${count} tâche${count > 1 ? "s" : ""} restante${count > 1 ? "s" : ""}`
-        : "Préparer ta journée de demain";
-      toast(msg, {
+        ? `${count} tâche${count > 1 ? "s" : ""} restante${count > 1 ? "s" : ""} aujourd'hui`
+        : null;
+      toast("Préparer demain", {
+        icon: "sunrise",
+        detail: msg,
         action: "Préparer",
         onAction: () => prepareTomorrow({ carryOver: true }),
         sticky: true,

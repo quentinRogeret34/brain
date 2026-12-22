@@ -134,6 +134,9 @@
                   <input type="checkbox" id="show-done" />
                   Afficher les terminées
                 </label>
+                <button class="icon-btn feed-display" id="feed-display" aria-label="Affichage et tri" title="Affichage et tri">
+                  <svg class="icon" aria-hidden="true"><use href="#i-sliders" /></svg>
+                </button>
                 <button id="empty-trash" class="btn btn-secondary" hidden>Vider la corbeille</button>
                 <button id="feed-new" class="btn btn-primary" title="Nouvelle note (⌘N)">
                   <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
@@ -429,7 +432,7 @@
           <p id="diagram-error" class="diagram-error" hidden></p>
         </div>
       </div>
-      <p class="diagram-help">Syntaxe Mermaid : <span class="kbd">flowchart</span> <span class="kbd">sequenceDiagram</span> <span class="kbd">mindmap</span> <span class="kbd">gantt</span>... ⌘ Entrée pour enregistrer.</p>
+      <p class="diagram-help desktop-only">Syntaxe Mermaid : <span class="kbd">flowchart</span> <span class="kbd">sequenceDiagram</span> <span class="kbd">mindmap</span> <span class="kbd">gantt</span>... ⌘ Entrée pour enregistrer.</p>
     </dialog>
 
     <dialog id="drawing-dialog" class="drawing-dialog" aria-label="Dessin">
@@ -576,9 +579,9 @@
                 <div class="settings-card">
                   <div class="settings-card-head">
                     <h4 class="settings-card-title">Chat & Agents</h4>
-                    <span class="field-hint">Utilise tes CLIs locaux sans clé API, ou une API compatible OpenAI.</span>
+                    <span class="field-hint" id="chat-engine-hint">Utilise tes CLIs locaux sans clé API, ou une API compatible OpenAI.</span>
                   </div>
-                  <label class="field">
+                  <label class="field desktop-only">
                     <span class="field-label">Moteur principal</span>
                     <span class="select">
                       <select id="chat-backend">
@@ -614,7 +617,7 @@
                         <input id="chat-base-url" class="input" type="text" autocomplete="off" placeholder="https://openrouter.ai/api/v1" />
                       </label>
                     </div>
-                    <span class="field-hint">Par défaut OpenRouter. Pour Ollama en local : http://localhost:11434/v1.</span>
+                    <span class="field-hint" id="chat-url-hint">Par défaut OpenRouter. Pour Ollama en local : http://localhost:11434/v1.</span>
                   </div>
                 </div>
 
@@ -672,7 +675,7 @@
                 <div class="settings-card settings-card-inline">
                   <div>
                     <h4 class="settings-card-title">Connecteurs externes</h4>
-                    <p class="field-hint">GitHub, GitLab, Git local, Google Drive, Notion, Linear, Jira et serveurs MCP personnalisés.</p>
+                    <p class="field-hint" id="connectors-hint">GitHub, GitLab, Git local, Google Drive, Notion, Linear, Jira et serveurs MCP personnalisés.</p>
                   </div>
                   <button type="button" class="btn btn-secondary btn-sm" id="open-connectors">Gérer</button>
                 </div>
@@ -718,6 +721,8 @@
 
     <svg class="sprite" aria-hidden="true">
       <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 8h9" /><path d="M19 8h1" /><circle cx="16" cy="8" r="3" /><path d="M4 16h1" /><path d="M11 16h9" /><circle cx="8" cy="16" r="3" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 7v6" /><path d="M12 16.5v.01" /></symbol>
       <symbol id="i-sort" viewBox="0 0 24 24"><path d="m3 16 4 4 4-4" /><path d="M7 20V4" /><path d="m21 8-4-4-4 4" /><path d="M17 4v16" /></symbol>
       <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><path d="M12 19v3" /></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
