@@ -282,7 +282,7 @@
     const board = boardName(item.board_id);
     return el(
       "li",
-      {},
+      { "data-id": item.id },
       el(
         "button",
         { type: "button", class: item.pinned_at ? "memory-row is-pinned" : "memory-row", onclick: (event) => openNote(item.id, { newTab: event.metaKey || event.ctrlKey }) },

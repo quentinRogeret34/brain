@@ -1367,6 +1367,15 @@
     ta?.focus();
   }
 
+  /** Joins the notes that a text links to with [[Titre]], so that the model gets their content. */
+  function attachLinkedNotes(text) {
+    for (const [, title] of text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)) {
+      const item = findByTitle(title);
+      if (item && !chat.attachedIds.includes(item.id)) chat.attachedIds.push(item.id);
+    }
+    renderContextBar();
+  }
+
   function renderMentionPicker() {
     const pop = chat.refs.mentionPop;
     if (!pop) return;
@@ -1544,6 +1553,7 @@
     const ta = chat.refs.input;
     const text = (explicitPrompt ?? ta?.value ?? "").trim();
     if (!text) return;
+    attachLinkedNotes(text);
 
     if (!explicitPrompt && ta) {
       ta.value = "";
@@ -1942,6 +1952,8 @@
       updateComposerState();
       checkMentionTrigger();
     });
+
+    textarea.addEventListener("paste", (event) => attachLinkedNotes(event.clipboardData?.getData("text/plain") ?? ""));
 
     textarea.addEventListener("keydown", (event) => {
       if (chat.mention.open) {

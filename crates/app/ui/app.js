@@ -289,7 +289,7 @@ function renderSidebar() {
     ...pinned.map((item) =>
       el(
         "li",
-        {},
+        { "data-id": item.id },
         el(
           "button",
           {
@@ -420,7 +420,7 @@ function boardTree() {
       ...notes.slice(0, TREE_NOTES).map((item) =>
         treeRow(
           depth + 1,
-          { class: "tree-note" },
+          { class: "tree-note", "data-id": item.id },
           el(
             "button",
             {
@@ -1080,6 +1080,7 @@ async function togglePin(item) {
 function openEntryMenu(anchor, item) {
   const actions = {
     pin: () => togglePin(item),
+    link: () => copyLink(item.title),
     copy: () => copyMarkdown(item),
     move: () =>
       openBoardMenu(anchor, item.board_id, async (boardId) => {
@@ -1092,6 +1093,7 @@ function openEntryMenu(anchor, item) {
     anchor,
     [
       { value: "pin", label: item.pinned_at ? "Désépingler" : "Épingler", icon: "pin" },
+      ...linkOption(item.title),
       { value: "copy", label: "Copier en Markdown", icon: "copy" },
       { value: "move", label: "Déplacer vers un board", icon: "folder" },
       { value: "trash", label: "Mettre à la corbeille", icon: "trash" },
@@ -1099,6 +1101,16 @@ function openEntryMenu(anchor, item) {
     null,
     (action) => actions[action](),
   );
+}
+
+/** Notes are linked by title, so one without a title, or with a character of the link syntax, has no link. */
+function linkOption(title) {
+  return title.trim() && !/[[\]|]/.test(title) ? [{ value: "link", label: "Copier le lien", icon: "link" }] : [];
+}
+
+async function copyLink(title) {
+  await navigator.clipboard.writeText(`[[${title.trim()}]]`);
+  toast("Lien copié", { detail: "Colle-le dans le chat ou dans une note" });
 }
 
 async function copyMarkdown(item) {
@@ -1295,6 +1307,7 @@ function openNoteMenu(anchor) {
     pin: toggleNotePin,
     private: toggleNotePrivate,
     review: toggleNoteReview,
+    link: () => copyLink($("#title").value),
     copy: () => copyMarkdown({ title: $("#title").value, body: editor.getDoc() }),
     focus: () => toggleFocus(true),
     trash: () => trashNote(note.id),
@@ -1306,6 +1319,7 @@ function openNoteMenu(anchor) {
       { value: "pin", label: note.pinned_at ? "Désépingler" : "Épingler", icon: "pin" },
       { value: "private", label: note.private ? "Rendre accessible à l'IA" : "Marquer comme privée", icon: "lock" },
       { value: "review", label: note.next_review_at ? "Retirer des révisions" : "Ajouter aux révisions", icon: "restore" },
+      ...linkOption($("#title").value),
       { value: "copy", label: "Copier en Markdown", icon: "copy" },
       { value: "focus", label: "Mode focus", icon: "maximize" },
       { separator: true },
@@ -2598,6 +2612,16 @@ document.addEventListener("pointerdown", (event) => {
   if ($("#link-preview")?.classList.contains("is-mobile-pill")) hidePreview();
   if (event.target.closest("#reminder-popover, #ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node, .kanban-status-btn")) return;
   closeFloating();
+});
+
+document.addEventListener("contextmenu", (event) => {
+  const row = event.target.closest("li[data-id]");
+  const item = row && state.allItems.find((note) => note.id === row.dataset.id);
+  if (!item) return;
+  event.preventDefault();
+  const anchor = row.querySelector(".entry-title") ?? row;
+  if (item.id === state.note?.id) openNoteMenu(anchor);
+  else openEntryMenu(anchor, item);
 });
 
 document.addEventListener("keydown", (event) => {
