@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.3 - 2026-12-23
+
+- Clic droit sur une note, dans la barre latérale, une liste ou l'accueil : son menu s'ouvre, avec « Copier le lien ».
+- Colle ce lien dans le chat pour parler de la note : elle est jointe à la conversation. Écrire `[[Titre]]` marche aussi. Dans une autre note, il crée un lien.
+
 ## 0.12.2 - 2026-12-23
 
 - Le chat crée des boards : demande « dans Recherche, fais un board IA et une note », vérifie la carte, puis valide. Le board et la note sont créés ensemble.
