@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1 - 2026-12-23
+
+- Chat avec Antigravity (`agy`) : la réponse s'affiche de nouveau. `agy` s'arrêtait sans rien dire quand il voulait utiliser un outil.
+- Avec un CLI, une réponse vide affiche maintenant une erreur dans le chat.
+
 ## 0.12.0 - 2026-12-23
 
 - Accueil : tes tâches ouvertes ont leur propre partie, « Tâches », sous les rappels du jour.
