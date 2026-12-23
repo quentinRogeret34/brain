@@ -1,14 +1,11 @@
-/* Home page: today's agenda, the notes worth rereading today, and a field to write or to ask. */
+/* Home page: today's agenda and the notes worth rereading today. */
 (() => {
   const MAX_LATE = 3;
   const MAX_TASKS = 5;
   const MAX_USEFUL = 3;
   const MAX_RECENT = 4;
   const MAX_PINNED = 2;
-  const MAX_PASSAGES = 3;
-  const MAX_CONTEXT_NOTES = 5;
   const PHONE_ROWS = 2;
-  const PASSAGE_CHARS = 220;
   const REASON_ICONS = { link: "link", near: "sparkles", review: "restore" };
 
   const home = {
@@ -16,15 +13,8 @@
     renderedOn: null,
     unfolded: false,
     memoryRun: 0,
-    mode: "note",
-    reminder: null,
-    refused: false,
-    saving: false,
-    askRun: 0,
-    ask: null,
   };
 
-  const field = $("#home-input");
   const todayKey = () => dateKey(new Date());
   const timeOf = (ms) => new Date(ms).toTimeString().slice(0, 5);
   const plural = (count, word) => `${count} ${word}${count > 1 ? "s" : ""}`;
@@ -63,7 +53,7 @@
     return el(
       "li",
       { class: late ? "day-row is-late" : "day-row" },
-      el("span", { class: "day-time", text: time ?? "", title }),
+      time && el("span", { class: "day-time", text: time, title }),
       mark,
       el("button", { type: "button", class: "day-main", onclick: onOpen }, el("span", { class: "day-text", text }), el("span", { class: "day-source", text: source })),
       action,
@@ -162,7 +152,7 @@
     const nodes = (rows) => rows.sort((a, b) => a.at - b.at).map(({ node }) => node);
 
     const tasks = openTasks();
-    const undated = tasks.slice(0, MAX_TASKS).map(({ item, task }) =>
+    let undated = tasks.slice(0, MAX_TASKS).map(({ item, task }) =>
       dayRow({
         mark: doneBox(task.text, () => toggleTaskLine(item, task.index)),
         text: task.text,
@@ -171,11 +161,13 @@
       }),
     );
 
-    let next = [...nodes(after), ...undated];
-    const folded = isPhone() && !home.unfolded && next.length > PHONE_ROWS + 1 ? next.length - PHONE_ROWS : 0;
-    if (folded) next = next.slice(0, PHONE_ROWS);
-    const firstUndated = next.findIndex((node) => undated.includes(node));
-    if (firstUndated >= 0) next.splice(firstUndated, 0, el("li", { class: "home-label day-label", text: "Sans heure" }));
+    let next = nodes(after);
+    const total = next.length + undated.length;
+    const folded = isPhone() && !home.unfolded && total > PHONE_ROWS + 1 ? total - PHONE_ROWS : 0;
+    if (folded) {
+      next = next.slice(0, PHONE_ROWS);
+      undated = undated.slice(0, PHONE_ROWS - next.length);
+    }
 
     const time = timeOf(now);
     const list = el(
@@ -190,14 +182,11 @@
     return [
       hiddenLate > 0 && link(`${plural(hiddenLate, "autre")} en retard`, () => go("tasks")),
       list,
+      undated.length > 0 && el("h2", { class: "home-label day-tasks-title", text: "Tâches" }),
+      undated.length > 0 && el("ul", { class: "day-list day-tasks" }, ...undated),
       !due.length &&
         !tasks.length &&
-        el("p", {
-          class: "home-hint",
-          text: state.platform?.mobile
-            ? "Rien de prévu. Touche le micro pour dicter un rappel."
-            : "Rien de prévu. Écris « Rappelle-moi d'appeler Paul demain à 9h » dans le champ pour créer un rappel.",
-        }),
+        el("p", { class: "home-hint", text: `Rien de prévu. ${state.platform?.mobile ? "Touche" : "Clique sur"} le micro pour dicter un rappel.` }),
       folded > 0 &&
         el(
           "button",
@@ -381,285 +370,6 @@
     );
   }
 
-  /* Field */
-
-  function renderField() {
-    const asking = home.mode === "ask";
-    const text = field.value.trim();
-    const pending = text && text !== home.ask?.question;
-    document.querySelectorAll("#home-modes button").forEach((button) => {
-      const active = button.dataset.mode === home.mode;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-    });
-    field.placeholder = asking ? "à ta mémoire" : "dans la note du jour";
-    field.enterKeyHint = asking ? "search" : "done";
-    field.setAttribute("aria-label", asking ? "Demander à ta mémoire" : "Noter dans la note du jour");
-    const send = asking ? "Demander" : "Ajouter à la note du jour";
-    $("#home-send").hidden = !pending;
-    $("#home-send").title = send;
-    $("#home-send").setAttribute("aria-label", send);
-    $("#home-clear").hidden = !home.ask;
-    $("#home-voice").hidden = Boolean(pending || home.ask);
-    const chip = $("#home-reminder");
-    chip.hidden = !home.reminder;
-    if (!home.reminder) return;
-    chip.classList.toggle("is-today", !home.refused);
-    chip.setAttribute("aria-pressed", String(!home.refused));
-    chip.title = home.refused ? "Cliquer pour créer un rappel" : "Cliquer pour garder une simple note";
-    chip.replaceChildren(icon("bell"), el("span", { text: window.BrainReminders.formatLabel(home.reminder.at, home.reminder.recurrence).label }));
-  }
-
-  async function detectReminder() {
-    const text = field.value.trim();
-    const plain = home.mode === "note" && text && !window.BrainReminders.extractFirstTag(text);
-    const intent = plain ? await invoke("interpret_dictation", { text }).catch(() => null) : null;
-    if (text !== field.value.trim()) return;
-    const morning = addDays(new Date(), 1).setHours(9, 0, 0, 0);
-    home.reminder = intent?.is_reminder ? { text: intent.text, at: intent.remind_at ?? morning, recurrence: intent.recurrence } : null;
-    if (!home.reminder) home.refused = false;
-    renderField();
-  }
-
-  async function writeInDaily() {
-    await detectReminder();
-    const text = field.value.trim();
-    const { formatCanonicalTag, extractFirstTag } = window.BrainReminders;
-    const now = new Date();
-    let line = `- ${timeOf(now)} ${text}`;
-    if (TASK_LINE.test(text)) line = text;
-    else if (home.reminder && !home.refused) line = `- [ ] ${home.reminder.text} ${formatCanonicalTag(home.reminder.at, home.reminder.recurrence)}`;
-    else if (extractFirstTag(text)) line = `- [ ] ${text}`;
-    await call("capture_to_daily", { date: dateKey(now), title: dailyTitle(now), line });
-    field.value = "";
-    await detectReminder();
-  }
-
-  function setMode(mode) {
-    home.mode = mode;
-    if (mode === "note") clearAsk();
-    detectReminder();
-    field.focus();
-  }
-
-  /* Ask */
-
-  const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
-  /** Same word or its plural: "four" must not mark "fournil". */
-  function matches(word, terms) {
-    const wanted = fold(word);
-    return terms.some((term) => wanted.startsWith(term) && wanted.length <= term.length + 2);
-  }
-
-  /** The line of the note that answers best, with the searched words marked. */
-  function bestPassage(item, terms) {
-    const lines = plainText(item.body)
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-    const score = (line) => new Set((line.match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => matches(word, terms)).map(fold)).size;
-    const best = lines.reduce((found, line) => (score(line) > score(found) ? line : found), "") || entryPreview(item);
-    const words = best.split(/([\p{L}\p{N}]+)/u);
-    let start = 0;
-    const first = words.findIndex((word) => matches(word, terms));
-    if (first > 0 && best.length > PASSAGE_CHARS) {
-      start = first;
-      for (let length = 0; start > 0 && length < PASSAGE_CHARS / 3; start -= 1) length += words[start - 1].length;
-    }
-    let length = 0;
-    const kept = words.slice(start).filter((word) => (length += word.length) <= PASSAGE_CHARS);
-    return el(
-      "span",
-      { class: "passage-text" },
-      ...[start > 0 && "... ", ...kept.map((word) => (matches(word, terms) ? el("mark", { text: word }) : word)), length > PASSAGE_CHARS && "..."].filter(Boolean),
-    );
-  }
-
-  function passageRow(item, terms) {
-    const board = boardName(item.board_id);
-    return el(
-      "li",
-      {},
-      el(
-        "button",
-        { type: "button", class: "passage", onclick: (event) => openNote(item.id, { newTab: event.metaKey || event.ctrlKey }) },
-        el("span", { class: "passage-title", text: item.title || UNTITLED }),
-        el("span", { class: "passage-reason", text: [shortDate(item.updated_at), board].filter(Boolean).join(", ") }),
-        bestPassage(item, terms),
-      ),
-    );
-  }
-
-  function answerLabel({ pending, error, citations }) {
-    if (pending) return "Réflexion en cours...";
-    if (error) return "Pas de réponse";
-    return citations.length ? `À partir de ${plural(citations.length, "note")}` : "Réponse de l'IA";
-  }
-
-  /** The sources are listed under the answer, so "([[Titre]])" would say them twice. */
-  const withoutSources = (text) => text.replace(/\s*\(\[\[[^()]*(?:\)|$)/g, "");
-
-  function answerNodes(ask) {
-    return [
-      el("p", { class: ask.error ? "ask-label is-error" : "ask-label", role: "status" }, icon(ask.error ? "alert" : "sparkles"), el("span", { text: answerLabel(ask) })),
-      ask.error ? el("p", { class: "ask-text", text: ask.error }) : el("div", { class: "ask-text" }, window.BrainChat.renderMarkdown(withoutSources(ask.text))),
-      !ask.pending && window.BrainChat.renderCitations(ask.citations),
-      ask.error && /Réglages/.test(ask.error) && el("div", { class: "ask-actions" }, el("button", { type: "button", class: "btn btn-secondary", text: "Ouvrir les réglages", onclick: () => openSettings("ai") })),
-      !ask.pending &&
-        !ask.error &&
-        el(
-          "div",
-          { class: "ask-actions" },
-          el("button", { type: "button", class: "btn btn-secondary", text: "Garder dans une note", onclick: () => keepAnswer(ask) }),
-          el("button", { type: "button", class: "btn btn-secondary", text: "Continuer dans le chat", onclick: () => window.BrainChat.open({ threadId: ask.threadId }) }),
-        ),
-    ].filter(Boolean);
-  }
-
-  const renderAnswer = () => $("#ask-answer")?.replaceChildren(...answerNodes(home.ask));
-
-  function renderAsk() {
-    const { ask } = home;
-    const host = $("#home-ask");
-    host.hidden = !ask;
-    $("#home-columns").hidden = Boolean(ask) || !state.allItems.length;
-    if (!ask) return host.replaceChildren();
-    const passages = ask.items?.slice(0, MAX_PASSAGES) ?? [];
-    const others = ask.items?.slice(MAX_PASSAGES) ?? [];
-    const shown = ask.showAll ? others : others.slice(0, MAX_RECENT);
-    host.replaceChildren(
-      ...[
-        el("section", { id: "ask-answer", class: "ask-answer", "aria-label": "Réponse" }),
-        ask.items &&
-          el(
-            "section",
-            { class: "ask-passages" },
-            el("h2", { class: "home-title", text: "Passages retrouvés" }),
-            passages.length ? el("ul", { class: "passages" }, ...passages.map((item) => passageRow(item, ask.terms))) : el("p", { class: "home-hint", text: "Aucune note ne parle de ça." }),
-          ),
-        others.length > 0 &&
-          el(
-            "section",
-            { class: "ask-others" },
-            el(
-              "div",
-              { class: "home-label-row" },
-              el("h2", { class: "home-label", text: "Aussi dans ta mémoire" }),
-              shown.length < others.length &&
-                link("Tous les résultats", () => {
-                  ask.showAll = true;
-                  renderAsk();
-                }),
-            ),
-            el("ul", { class: "memory-list" }, ...shown.map(memoryRow)),
-          ),
-      ].filter(Boolean),
-    );
-    renderAnswer();
-  }
-
-  async function askMemory(question) {
-    clearAsk();
-    const run = ++home.askRun;
-    const ask = { question, pending: true, text: "", citations: [], error: null, items: null, terms: [], threadId: null };
-    home.ask = ask;
-    renderField();
-    renderAsk();
-    try {
-      const found = await call("search_question", { question });
-      if (run !== home.askRun) return;
-      ask.items = found.items;
-      ask.terms = found.terms.map(fold);
-      renderAsk();
-      const title = question.length > 48 ? `${question.slice(0, 48).trim()}...` : question;
-      const thread = await invoke("create_chat_thread", { title, agent: "chat", scopeKind: "all", scopeId: null });
-      ask.threadId = thread.id;
-      if (run !== home.askRun) return dropThread(thread.id);
-      const attachedIds = found.items.filter((item) => !item.private).slice(0, MAX_CONTEXT_NOTES).map((item) => item.id);
-      const message = await invoke("send_chat_message", { threadId: thread.id, agent: "chat", prompt: question, scopeKind: "all", scopeId: null, attachedIds });
-      ask.text = message.content;
-      ask.citations = JSON.parse(message.citations_json || "[]");
-      const cited = ask.citations.map(({ id }) => state.allItems.find((item) => item.id === id)).filter(Boolean);
-      ask.items = [...new Map([...cited, ...ask.items].map((item) => [item.id, item])).values()];
-    } catch (error) {
-      ask.error = String(error);
-      if (ask.threadId) dropThread(ask.threadId);
-    }
-    ask.pending = false;
-    window.BrainChat.refreshThreads();
-    if (run === home.askRun) renderAsk();
-  }
-
-  const dropThread = (id) => invoke("delete_chat_thread", { id }).then(() => window.BrainChat.refreshThreads(), () => {});
-
-  function clearAsk() {
-    const { ask } = home;
-    if (!ask) return;
-    home.askRun += 1;
-    home.ask = null;
-    if (ask.pending && ask.threadId) invoke("stop_chat_stream", { threadId: ask.threadId }).catch(() => {});
-    renderAsk();
-  }
-
-  async function keepAnswer({ question, text }) {
-    const item = await call("create_note", { boardId: null });
-    await call("save_item", { id: item.id, title: question, body: text });
-    await refreshBoards();
-    await openNote(item.id);
-    toast("Réponse gardée dans une note");
-  }
-
-  /* Wiring */
-
-  $("#home-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const text = field.value.trim();
-    if (!text || home.saving) return;
-    if (home.mode === "ask") {
-      if (state.platform?.mobile) field.blur();
-      return askMemory(text);
-    }
-    home.saving = true;
-    try {
-      await writeInDaily();
-    } finally {
-      home.saving = false;
-    }
-  });
-  field.addEventListener("input", () => {
-    renderField();
-    detectReminder();
-  });
-  field.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || (!field.value && !home.ask)) return;
-    event.stopPropagation();
-    clearField();
-  });
-  function clearField() {
-    field.value = "";
-    clearAsk();
-    detectReminder();
-  }
-  document.querySelectorAll("#home-modes button").forEach((button) => button.addEventListener("click", () => setMode(button.dataset.mode)));
-  $("#home-clear").addEventListener("click", () => {
-    clearField();
-    field.focus();
-  });
-  $("#home-voice").addEventListener("click", () => window.BrainVoiceMode?.open());
-  $("#home-reminder").addEventListener("click", () => {
-    home.refused = !home.refused;
-    renderField();
-    field.focus();
-  });
-
-  window.__TAURI__.event?.listen("chat-delta", ({ payload }) => {
-    const { ask } = home;
-    if (!ask?.pending || payload?.thread_id !== ask.threadId) return;
-    ask.text += payload.text;
-    renderAnswer();
-  });
-
   setInterval(() => {
     if (state.view !== "home" || document.hidden) return;
     if (home.renderedOn !== todayKey()) renderFeed();
@@ -668,8 +378,7 @@
 
   window.BrainHome = {
     render() {
-      renderField();
-      renderAsk();
+      $("#home-columns").hidden = !state.allItems.length;
       renderDay();
       if (state.allItems.length) renderMemory();
       window.BrainReminders.refresh();
@@ -678,7 +387,6 @@
     reset() {
       home.day = null;
       home.unfolded = false;
-      clearField();
     },
     title: () => longDate(new Date()),
   };

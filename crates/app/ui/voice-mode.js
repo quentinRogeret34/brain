@@ -434,6 +434,11 @@
 
   function bind() {
     if (state.platform?.mobile) return;
+    document.body.classList.add("has-voice");
+    const button = $("#voice-fab");
+    button.title = "Mode vocal (⌘⇧J)";
+    button.setAttribute("aria-label", "Mode vocal");
+    button.addEventListener("click", open);
     $("#nav-voice").addEventListener("click", open);
     dialog().addEventListener("cancel", (event) => {
       event.preventDefault();

@@ -30,7 +30,7 @@ pub use reminders::{
 };
 pub use store::{
     Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NoteRevision, STATUSES,
-    Scored, Store, Suggestion, SyncEdge, SyncSnapshot, question_terms, rrf,
+    Scored, Store, Suggestion, SyncEdge, SyncSnapshot, rrf,
 };
 pub use sync::{
     DEFAULT_SYNC_KEY, DetectedSyncTarget, S3RequestParams, SignedS3Request, SyncClient, SyncConfig,

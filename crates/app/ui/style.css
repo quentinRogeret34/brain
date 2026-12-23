@@ -2012,77 +2012,15 @@ body.is-mobile .palette-close {
   max-width: calc(1024px + (100% - 1024px) * var(--page-stretch));
 }
 
-.home-field {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 52px;
-  margin: var(--space-5) 0;
-  padding: var(--space-1);
-  border-radius: var(--radius-lg);
-  background: var(--surface-sunken);
-}
-
-.home-field:has(input:focus) {
-  outline: 2px solid var(--accent);
-}
-
-.home-field .segmented {
-  flex: none;
-  padding: 0;
-}
-
-.home-field .segmented button {
-  height: 44px;
-  border-radius: var(--radius-md);
-  font-size: var(--text-base);
-}
-
-.home-field input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0 var(--space-2);
-  border: 0;
-  background: none;
-  font-size: var(--text-md);
-  outline: none;
-}
-
-.home-field input::placeholder {
-  color: var(--text-muted);
-}
-
-.home-field .icon-btn {
-  margin-right: var(--space-1);
-}
-
-.home-field .task-reminder-pill {
-  flex: none;
-  white-space: nowrap;
-}
-
-.home-field .task-reminder-pill[aria-pressed="false"] {
-  text-decoration: line-through;
-}
-
-.home-columns,
-.home-ask {
+.home-columns {
   display: grid;
+  grid-template-columns: minmax(0, 424fr) minmax(0, 472fr);
   gap: 0 var(--space-12);
   align-items: start;
+  margin-top: var(--space-5);
 }
 
-.home-columns {
-  grid-template-columns: minmax(0, 424fr) minmax(0, 472fr);
-}
-
-.home-ask {
-  grid-template: "answer passages" auto "others passages" 1fr / minmax(0, 496fr) minmax(0, 400fr);
-}
-
-.home-columns[hidden],
-.home-ask[hidden] {
+.home-columns[hidden] {
   display: none;
 }
 
@@ -2308,8 +2246,12 @@ body.is-mobile .palette-close {
   background: var(--accent);
 }
 
-.day-label {
-  padding: var(--space-3) 0 var(--space-1);
+.day-tasks-title {
+  margin: var(--space-5) 0 var(--space-1);
+}
+
+.day-tasks .day-row {
+  grid-template-columns: var(--icon-md) minmax(0, 1fr) auto;
 }
 
 .day-unfold {
@@ -2389,16 +2331,6 @@ body.is-mobile .palette-close {
   line-height: 1.55;
 }
 
-.ask-passages .passage-text {
-  -webkit-line-clamp: 4;
-}
-
-.passage-text mark {
-  background: none;
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
 .memory-list {
   display: flex;
   flex-direction: column;
@@ -2453,76 +2385,14 @@ body.is-mobile .palette-close {
   white-space: nowrap;
 }
 
-.ask-answer {
-  grid-area: answer;
-  display: grid;
-  gap: var(--space-3);
-  padding-bottom: var(--space-6);
-}
-
-.ask-passages {
-  grid-area: passages;
-}
-
-.ask-others {
-  grid-area: others;
-}
-
-.ask-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  color: var(--ai);
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
-
-.ask-label .icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-
-.ask-label.is-error {
-  color: var(--text-secondary);
-}
-
-.ask-text {
-  color: var(--text-body);
-  font-size: var(--text-note);
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
-.ask-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 @container feed (max-width: 859px) {
   .home-columns {
     grid-template-columns: minmax(0, 1fr);
     row-gap: var(--space-6);
   }
-
-  .home-ask {
-    grid-template: "answer" auto "passages" auto "others" auto / minmax(0, 1fr);
-    row-gap: var(--space-4);
-  }
 }
 
 @media (pointer: coarse) {
-  .home-field input {
-    font-size: var(--text-note);
-  }
-
-  .home-field .task-reminder-pill {
-    min-height: var(--control-sm);
-  }
-
   .home-link,
   .memory-row {
     min-height: 44px;
@@ -4312,8 +4182,8 @@ body.is-mobile .desktop-only {
     border-bottom: 0;
   }
 
-  .home-field {
-    margin-top: var(--space-1);
+  .home-columns {
+    margin-top: 0;
   }
 
   .feed-display.is-layout-only {
@@ -4761,6 +4631,17 @@ body.has-voice .voice-fab {
 
 body.has-voice .voice-fab:active {
   background: var(--inverse-hover);
+}
+
+@media (min-width: 769px) {
+  body.has-voice .voice-fab {
+    right: var(--space-8);
+    bottom: var(--space-8);
+  }
+
+  body.has-voice .voice-fab:hover {
+    background: var(--inverse-hover);
+  }
 }
 
 .voice-fab .icon {

@@ -463,7 +463,7 @@ const QUESTION_STOPWORDS: &[&str] = &[
 ];
 
 /// The words of a question worth searching, lowercase and without their plural.
-pub fn question_terms(question: &str) -> Vec<String> {
+fn question_terms(question: &str) -> Vec<String> {
     let question = question.to_lowercase();
     let words = question.split(|c: char| !c.is_alphanumeric());
     let mut terms: Vec<String> = words

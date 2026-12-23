@@ -2098,7 +2098,7 @@
 
   /* Public API */
 
-  async function open({ agent, prompt, threadId, focus = true } = {}) {
+  async function open({ agent, prompt, focus = true } = {}) {
     if (!chat.initialized) init(document.getElementById("chat-panel"));
     if (!chat.container) return;
 
@@ -2108,10 +2108,6 @@
     window.dispatchEvent(new CustomEvent("brain:chat-toggle", { detail: { open: true } }));
 
     await ensureLoaded();
-    if (threadId) {
-      await refreshThreads();
-      await selectThread(threadId);
-    }
 
     if (agent && chat.agents.some((a) => a.id === agent)) {
       if (prompt && chat.messages.length && chat.agent !== agent) {
@@ -2169,7 +2165,5 @@
     isOpen,
     onContextChange,
     refreshBackend,
-    renderMarkdown: renderMarkdownDom,
-    renderCitations,
   };
 })();
