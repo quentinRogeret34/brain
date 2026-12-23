@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0 - 2026-12-23
+
+- Accueil : tes tâches ouvertes ont leur propre partie, « Tâches », sous les rappels du jour.
+- Mac et Linux : le champ « Noter / Demander » de l'accueil laisse la place à un bouton micro en bas à droite, comme sur iPhone. Il ouvre le mode vocal, pour prendre une note, créer un rappel ou questionner tes notes.
+
 ## 0.11.0 - 2026-12-22
 
 - Nouvel accueil, sur Mac, Linux et iPhone. D'un côté ta journée : la semaine, tes rappels à leur heure, tes tâches ouvertes et « Préparer demain ». De l'autre ta mémoire : trois notes utiles aujourd'hui, avec la raison, puis tes dernières notes.
