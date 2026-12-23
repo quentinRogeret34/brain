@@ -87,6 +87,7 @@
     propose_edit: "Proposition d'édition",
     propose_insert: "Proposition d'insertion",
     propose_note: "Proposition de note",
+    propose_board: "Proposition de board",
     propose_classify: "Proposition de classement",
   };
 
@@ -653,6 +654,11 @@
           onAction: itemId ? () => openNote(itemId) : undefined,
         });
         if (state.view !== "note") await loadFeed();
+      } else if (proposal.kind === "create_board") {
+        toast(result?.message || "Board créé", {
+          action: itemId ? "Ouvrir" : undefined,
+          onAction: itemId ? () => go("board", itemId) : undefined,
+        });
       } else if (proposal.kind === "edit_note" || proposal.kind === "insert_snippet") {
         if (itemId && state.view === "note" && state.note?.id === itemId) {
           await openNote(itemId);
@@ -686,6 +692,16 @@
     }
   }
 
+  function boardPathChip(path) {
+    const name = path.map((part) => String(part).trim()).join(" / ");
+    const known = state.boards.some((board) => boardPathName(board.id).toLowerCase() === name.toLowerCase());
+    return el(
+      "div",
+      { class: "chat-classify-chips" },
+      el("span", { class: "chip chat-classify-chip" }, uiIcon("folder"), el("span", { text: known ? name : `${name} (nouveau)` })),
+    );
+  }
+
   function renderProposalCard(proposal) {
     const propId = proposal.id ?? `${proposal.kind}-${proposal.title}`;
     const status = chat.proposalStates.get(propId) ?? proposal.status ?? "pending";
@@ -695,6 +711,7 @@
       edit_note: "Modification proposée",
       insert_snippet: "Insertion proposée",
       create_note: "Nouvelle note proposée",
+      create_board: "Nouveau board proposé",
       classify_note: "Classement proposé",
     };
 
@@ -722,6 +739,7 @@
     }
 
     if (status === "pending") {
+      if (Array.isArray(payload.board_path) && payload.board_path.length) card.append(boardPathChip(payload.board_path));
       if (proposal.kind === "edit_note") {
         const target = findItemById(payload.item_id) ?? state.note;
         const oldTitle = target?.title ?? "";
@@ -801,6 +819,7 @@
         edit_note: "Appliquer",
         insert_snippet: "Insérer",
         create_note: "Créer la note",
+        create_board: "Créer le board",
         classify_note: "Appliquer",
       };
 

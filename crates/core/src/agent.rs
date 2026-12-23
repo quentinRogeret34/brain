@@ -968,7 +968,22 @@ impl ChatClient {
                         "title": title,
                         "body": body,
                         "board_id": board_id,
+                        "board_path": args.get("board_path"),
                     }),
+                    status: "pending".into(),
+                };
+                queue_proposal(proposal, proposals, on_event)
+            }
+            "propose_board" => {
+                let path: Vec<String> = serde_json::from_value(args["board_path"].clone())
+                    .context("board_path doit être une liste de noms")?;
+                let name = path.last().context("board_path est vide")?;
+                let proposal = Proposal {
+                    id: Uuid::new_v4().to_string(),
+                    kind: "create_board".into(),
+                    title: format!("Créer le board « {} »", name.trim()),
+                    summary: optional_str(args, "summary").unwrap_or_default().to_string(),
+                    payload: json!({ "board_path": path }),
                     status: "pending".into(),
                 };
                 queue_proposal(proposal, proposals, on_event)
@@ -1153,7 +1168,7 @@ fn build_system_prompt(agent_id: &str, context_block: &str) -> String {
         "- Cite les notes consultées avec la syntaxe `[[Titre]]`.\n",
         "- Utilise les outils de lecture (`search_notes`, `read_note`, `list_boards`, `get_backlinks`, `list_due_reviews`, `list_reminders`, `web_search`) quand il manque des informations.\n",
         "- Pour programmer un rappel dans une note, utilise la syntaxe inline `@rappel(YYYY-MM-DD HH:MM)` (ou `@rappel(YYYY-MM-DD HH:MM | daily)` pour une récurrence `daily`, `weekdays`, `weekly`, `monthly`).\n",
-        "- Ne prétends jamais avoir modifié, créé ou classé une note directement : utilise toujours les outils `propose_edit`, `propose_insert`, `propose_note` ou `propose_classify` pour soumettre une proposition validée par l'utilisateur.\n",
+        "- Ne prétends jamais avoir modifié, créé ou classé une note directement : utilise toujours les outils `propose_edit`, `propose_insert`, `propose_note`, `propose_board` ou `propose_classify` pour soumettre une proposition validée par l'utilisateur.\n",
         "- Si une note est privée (`read_note` renvoie une erreur), respecte cette restriction sans en inventer le contenu."
     );
 
@@ -1310,10 +1325,34 @@ fn tool_definitions() -> Vec<Value> {
                     "properties": {
                         "title": { "type": "string", "description": "Titre de la nouvelle note." },
                         "body": { "type": "string", "description": "Contenu Markdown complet avec sources et liens [[Titre]]." },
-                        "board_id": { "type": "string", "description": "Optionnel : identifiant du board cible." },
+                        "board_id": { "type": "string", "description": "Optionnel : identifiant du board cible, s'il existe déjà." },
+                        "board_path": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Optionnel, à la place de board_id : noms des boards depuis la racine. Ceux qui manquent sont créés à la validation."
+                        },
                         "summary": { "type": "string", "description": "Résumé court de la note proposée." }
                     },
                     "required": ["title", "body", "summary"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "propose_board",
+                "description": "Soumet la création d'un board sans note, à valider par l'utilisateur. Pour un nouveau board et sa note, `propose_note` avec `board_path` suffit.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "board_path": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "Noms des boards depuis la racine, celui à créer en dernier."
+                        },
+                        "summary": { "type": "string", "description": "Résumé court de la proposition." }
+                    },
+                    "required": ["board_path"]
                 }
             }
         }),
@@ -1356,6 +1395,7 @@ fn tool_label(name: &str) -> &'static str {
         "propose_edit" => "Proposition de modification",
         "propose_insert" => "Proposition d'insertion",
         "propose_note" => "Proposition de note",
+        "propose_board" => "Proposition de board",
         "propose_classify" => "Proposition de classification",
         _ => "Outil",
     }
@@ -1372,7 +1412,7 @@ fn summarize_tool_call(name: &str, args: &Value) -> String {
         "list_boards" => "Chargement des boards…".into(),
         "list_due_reviews" => "Vérification des révisions…".into(),
         "list_reminders" => "Vérification des rappels…".into(),
-        "propose_edit" | "propose_insert" | "propose_note" | "propose_classify" => {
+        "propose_edit" | "propose_insert" | "propose_note" | "propose_board" | "propose_classify" => {
             optional_str(args, "summary")
                 .map(|s| truncate_chars(s, 80))
                 .unwrap_or_else(|| "Préparation de la proposition…".into())
@@ -1421,7 +1461,7 @@ fn summarize_tool_result(name: &str, value: &Value) -> String {
                 format!("{count} résultat(s) web")
             }
         }
-        "propose_edit" | "propose_insert" | "propose_note" | "propose_classify" => {
+        "propose_edit" | "propose_insert" | "propose_note" | "propose_board" | "propose_classify" => {
             "Proposition prête".into()
         }
         _ => "Terminé".into(),

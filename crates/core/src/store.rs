@@ -1035,6 +1035,43 @@ impl Store {
         Ok(path)
     }
 
+    /// Every board's id with its names, from the top level down.
+    pub fn board_paths(&self) -> Result<Vec<(String, Vec<String>)>> {
+        let names: HashMap<String, String> = self.list_boards()?.into_iter().map(|b| (b.id, b.name)).collect();
+        let mut paths = names
+            .keys()
+            .map(|id| {
+                let path = self.board_path(id)?.iter().rev().filter_map(|b| names.get(b).cloned()).collect();
+                Ok((id.clone(), path))
+            })
+            .collect::<Result<Vec<(String, Vec<String>)>>>()?;
+        paths.sort_by_cached_key(|(_, path)| path.join("\n").to_lowercase());
+        Ok(paths)
+    }
+
+    /// The board at the end of a path of names, creating the missing ones. `None` when the path is empty.
+    pub fn ensure_board_path(&self, path: &[String]) -> Result<Option<String>> {
+        let boards = self.list_boards()?;
+        let mut parent: Option<String> = None;
+        for name in path.iter().map(|name| name.trim()).filter(|name| !name.is_empty()) {
+            let known = boards
+                .iter()
+                .find(|b| b.parent_id == parent && b.name.trim().to_lowercase() == name.to_lowercase());
+            let id = match known {
+                Some(board) => board.id.clone(),
+                None => {
+                    let board = self.create_board(name)?;
+                    if parent.is_some() {
+                        self.move_board(&board.id, parent.as_deref())?;
+                    }
+                    board.id
+                }
+            };
+            parent = Some(id);
+        }
+        Ok(parent)
+    }
+
     /// Deletes the board only: its notes stay, without a board, and its sub-boards move up one level.
     pub fn delete_board(&self, id: &str) -> Result<()> {
         let tx = self.conn.unchecked_transaction()?;
@@ -3243,6 +3280,24 @@ mod tests {
 
     fn parent_of(store: &Store, id: &str) -> Option<String> {
         store.list_boards().unwrap().into_iter().find(|b| b.id == id).unwrap().parent_id
+    }
+
+    #[test]
+    fn a_board_path_reuses_boards_and_creates_the_missing_ones() {
+        let store = Store::open_in_memory().unwrap();
+        let path = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let research = store.create_board("Études").unwrap().id;
+        let elsewhere = store.create_board("IA").unwrap().id;
+
+        let nested = store.ensure_board_path(&path(&["études", " IA "])).unwrap().unwrap();
+        assert_ne!(nested, elsewhere);
+        assert_eq!(parent_of(&store, &nested), Some(research));
+        assert_eq!(store.ensure_board_path(&path(&["Études", "ia"])).unwrap(), Some(nested.clone()));
+        assert_eq!(store.ensure_board_path(&path(&["", " "])).unwrap(), None);
+        assert_eq!(store.list_boards().unwrap().len(), 3);
+
+        let paths = store.board_paths().unwrap();
+        assert!(paths.contains(&(nested, path(&["Études", "IA"]))) && paths.contains(&(elsewhere, path(&["IA"]))));
     }
 
     #[test]

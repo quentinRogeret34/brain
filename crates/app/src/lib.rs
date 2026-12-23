@@ -1347,12 +1347,19 @@ async fn send_chat_message(
         (history, ctx, known)
     };
 
-    // For local CLIs without tool callbacks, include boards list when classifying.
+    // Local CLIs have no tool to list the boards, so the agents that file notes get them up front.
     if backend != "api"
-        && agent == "classifieur"
-        && let Ok(boards) = state.store.lock().unwrap().list_boards()
+        && !spoken
+        && matches!(agent.as_str(), "chat" | "recherche" | "classifieur")
+        && let Ok(boards) = state.store.lock().unwrap().board_paths()
     {
-        let names: Vec<String> = boards.into_iter().map(|b| format!("- {} (id: {})", b.name, b.id)).collect();
+        let names: Vec<String> = boards
+            .into_iter()
+            .map(|(id, path)| {
+                let name = path.last().cloned().unwrap_or_default();
+                format!("- {name} (chemin: {}, id: {id})", serde_json::json!(path))
+            })
+            .collect();
         if !names.is_empty() {
             context_block.push_str("\n\n### Boards disponibles\n");
             context_block.push_str(&names.join("\n"));
@@ -1466,14 +1473,24 @@ async fn send_chat_message(
 
 #[derive(Serialize)]
 struct ApplyProposalResult {
+    /// The note, or the board for `create_board`.
     item_id: String,
     revision_id: Option<String>,
     message: String,
 }
 
+fn proposal_board_path(proposal: &Proposal) -> CmdResult<Vec<String>> {
+    serde_json::from_value::<Option<Vec<String>>>(proposal.payload["board_path"].clone())
+        .map(Option::unwrap_or_default)
+        .map_err(|_| "board_path invalide dans la proposition".into())
+}
+
 #[tauri::command]
 fn apply_agent_proposal(state: State<AppState>, proposal: Proposal) -> CmdResult<ApplyProposalResult> {
-    let store = state.store.lock().unwrap();
+    apply_proposal(&state.store.lock().unwrap(), &proposal)
+}
+
+fn apply_proposal(store: &Store, proposal: &Proposal) -> CmdResult<ApplyProposalResult> {
     match proposal.kind.as_str() {
         "edit_note" => {
             let item_id = proposal.payload["item_id"]
@@ -1525,12 +1542,27 @@ fn apply_agent_proposal(state: State<AppState>, proposal: Proposal) -> CmdResult
         "create_note" => {
             let title = proposal.payload["title"].as_str().unwrap_or("Sans titre");
             let body = proposal.payload["body"].as_str().unwrap_or("");
-            let board_id = proposal.payload["board_id"].as_str();
-            let item = store.create_note(title, body, board_id).map_err(err)?;
+            let board_id = store
+                .ensure_board_path(&proposal_board_path(proposal)?)
+                .map_err(err)?
+                .or_else(|| proposal.payload["board_id"].as_str().map(str::to_string));
+            let item = store.create_note(title, body, board_id.as_deref()).map_err(err)?;
             Ok(ApplyProposalResult {
                 item_id: item.id,
                 revision_id: None,
                 message: format!("Note « {} » créée", item.title),
+            })
+        }
+        "create_board" => {
+            let path = proposal_board_path(proposal)?;
+            let board_id = store
+                .ensure_board_path(&path)
+                .map_err(err)?
+                .ok_or("board_path manquant dans la proposition")?;
+            Ok(ApplyProposalResult {
+                item_id: board_id,
+                revision_id: None,
+                message: format!("Board « {} » créé", path.join(" / ")),
             })
         }
         "classify_note" => {
@@ -2970,6 +3002,37 @@ mod tests {
         let context = |limit| build_chat_context(&store, limit, "note", Some(&note.id), &[], "question").0;
         assert!(context(50).contains(&"é".repeat(50)) && !context(50).contains("Note coupée"));
         assert!(context(40).contains("il manque 10 caractères"), "{}", context(40));
+    }
+
+    #[test]
+    fn a_proposed_note_is_filed_in_a_board_created_with_it() {
+        let store = Store::open_in_memory().unwrap();
+        let research = store.create_board("Recherche").unwrap().id;
+        let apply = |kind: &str, payload: serde_json::Value| {
+            let proposal = Proposal {
+                id: "p".into(),
+                kind: kind.into(),
+                title: String::new(),
+                summary: String::new(),
+                payload,
+                status: "pending".into(),
+            };
+            apply_proposal(&store, &proposal)
+        };
+
+        let path = serde_json::json!(["Recherche", "IA"]);
+        let note = apply("create_note", serde_json::json!({ "title": "Inférence", "body": "", "board_path": path })).unwrap();
+        let board_id = store.get_item(&note.item_id).unwrap().unwrap().board_id.unwrap();
+        let board = store.list_boards().unwrap().into_iter().find(|b| b.id == board_id).unwrap();
+        assert_eq!((board.name.as_str(), board.parent_id), ("IA", Some(research.clone())));
+        assert_eq!(apply("create_board", serde_json::json!({ "board_path": path })).unwrap().item_id, board_id);
+
+        let loose = apply("create_note", serde_json::json!({ "title": "Libre", "board_path": null })).unwrap();
+        assert_eq!(store.get_item(&loose.item_id).unwrap().unwrap().board_id, None);
+        let known = apply("create_note", serde_json::json!({ "title": "Connue", "board_id": research })).unwrap();
+        assert_eq!(store.get_item(&known.item_id).unwrap().unwrap().board_id, Some(research));
+        assert!(apply("create_note", serde_json::json!({ "title": "Mal formée", "board_path": "Recherche" })).is_err());
+        assert!(apply("create_board", serde_json::json!({})).is_err());
     }
 
     #[test]
