@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.2 - 2026-12-23
+
+- Le chat crée des boards : demande « dans Recherche, fais un board IA et une note », vérifie la carte, puis valide. Le board et la note sont créés ensemble.
+- La carte d'une note proposée indique le board où elle sera rangée.
+
 ## 0.12.1 - 2026-12-23
 
 - Chat avec Antigravity (`agy`) : la réponse s'affiche de nouveau. `agy` s'arrêtait sans rien dire quand il voulait utiliser un outil.
