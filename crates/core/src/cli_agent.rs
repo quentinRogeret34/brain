@@ -25,6 +25,12 @@ const KNOWN_CLIS: &[(&str, &str, &str)] = &[
     ("codex", "Codex CLI (local)", "codex"),
 ];
 
+/// Without a terminal, agy cancels the whole turn when a tool needs a permission, and still reports a success.
+/// A denied tool only fails its own call, so the answer still comes.
+const AGY_SETTINGS: &str =
+    r#"{"permissions":{"deny":["mcp(*)","command(*)","read_file(*)","write_file(*)","read_url(*)"]}}"#;
+const AGY_NO_TOOLS: &str = "\nTu n'as accès à aucun outil : n'appelle ni outil, ni serveur MCP, ni commande, ni fichier. Réponds directement avec le contexte fourni et tes connaissances.";
+
 /// GUI apps on macOS start with a minimal PATH; search standard Homebrew/user bin dirs too.
 pub fn resolve_binary(name: &str) -> Option<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
@@ -307,7 +313,7 @@ fn build_cli_command(
             }
         }
         "agy" => {
-            cmd.args(["-p", prompt, "--output-format", "stream-json"]);
+            cmd.args(["-p", prompt, "--output-format", "stream-json", "--settings", AGY_SETTINGS]);
             if let Some(m) = model {
                 cmd.args(["--model", m]);
             }
@@ -404,7 +410,10 @@ where
         }
     }
 
-    let system = format!("{}{}", agent_system_prompt(agent_id), proposal_instructions(agent_id));
+    let mut system = format!("{}{}", agent_system_prompt(agent_id), proposal_instructions(agent_id));
+    if backend == "agy" {
+        system.push_str(AGY_NO_TOOLS);
+    }
     let include_system_inline = backend != "claude";
     let prompt = build_cli_prompt(&system, history, &full_context, user_prompt, include_system_inline);
 
@@ -459,7 +468,7 @@ where
             }
         }
 
-        let status = child.wait()?;
+        child.wait()?;
         let err_out = stderr_handle.join().unwrap_or_default();
         let text = if !streamed.is_empty() {
             streamed
@@ -467,11 +476,11 @@ where
             final_fallback.unwrap_or_default()
         };
 
-        if !status.success() && text.is_empty() {
+        if text.trim().is_empty() {
             let msg = err_out
                 .lines()
                 .find(|l| !l.trim().is_empty())
-                .unwrap_or("le CLI s'est arrêté avec une erreur")
+                .unwrap_or("Le CLI n'a renvoyé aucune réponse. Réessaie, ou choisis un autre moteur dans Réglages.")
                 .to_string();
             return Ok((String::new(), Some(msg)));
         }
@@ -535,6 +544,16 @@ mod tests {
 
         let gemini_delta = r#"{"type":"message","role":"assistant","content":"Hello","delta":true}"#;
         assert_eq!(parse_cli_json_line("gemini", gemini_delta), (Some("Hello".into()), None));
+    }
+
+    #[test]
+    fn agy_runs_with_its_tools_denied() {
+        let cmd = build_cli_command("agy", Path::new("agy"), None, "", "Salut").unwrap();
+        let args: Vec<&str> = cmd.get_args().filter_map(|a| a.to_str()).collect();
+        let settings = args.iter().position(|a| *a == "--settings").map(|i| args[i + 1]).unwrap();
+        let settings: Value = serde_json::from_str(settings).unwrap();
+        let denied = settings["permissions"]["deny"].as_array().unwrap();
+        assert!(denied.contains(&Value::from("mcp(*)")));
     }
 
     #[test]
