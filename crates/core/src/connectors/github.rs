@@ -1,3 +1,4 @@
+use super::cli::run_cli;
 use crate::cli_agent::resolve_binary;
 use crate::connectors::{
     ConnectorConfig, ConnectorField, ConnectorSecrets, ConnectorSpec, ExternalResource,
@@ -8,9 +9,7 @@ use futures_util::future::{join, join3, join5};
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::io::Read;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const API_BASE: &str = "https://api.github.com";
 const USER_AGENT_VALUE: &str = "brain-app";
@@ -66,54 +65,8 @@ pub fn spec() -> ConnectorSpec {
 
 pub(crate) fn gh_cli_token() -> Option<String> {
     let bin = resolve_binary("gh")?;
-    let mut child = Command::new(bin)
-        .args(["auth", "token"])
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-
-    let mut stdout = child.stdout.take()?;
-    let reader_handle = std::thread::spawn(move || {
-        let mut out = String::new();
-        let _ = stdout.read_to_string(&mut out);
-        out
-    });
-
-    let deadline = Instant::now() + CLI_TIMEOUT;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break None;
-                }
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                break None;
-            }
-        }
-    }?;
-
-    if !status.success() {
-        return None;
-    }
-
-    let raw = reader_handle.join().ok()?;
-    let token = raw.trim();
-    if token.is_empty() {
-        None
-    } else {
-        Some(token.to_string())
-    }
+    let token = run_cli(&bin, &["auth", "token"], &[("GH_PROMPT_DISABLED", "1")], CLI_TIMEOUT)?;
+    Some(token.trim().to_string()).filter(|token| !token.is_empty())
 }
 
 pub fn detect_cli() -> Option<String> {

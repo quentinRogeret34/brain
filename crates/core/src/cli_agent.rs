@@ -2,11 +2,12 @@ use crate::agent::{
     AgentEvent, AgentResult, ChatTurn, Proposal, ToolStep, agent_system_prompt, web_search,
 };
 use anyhow::{Context, Result, bail};
+use futures_util::future::join;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -91,7 +92,7 @@ pub fn pick_auto_backend(has_api_key: bool, is_local_api: bool) -> String {
 
 fn proposal_instructions(agent_id: &str) -> &'static str {
     match agent_id {
-        "redacteur" => "\nSi tu proposes une modification de la note, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"edit_note\",\"title\":\"Modification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"new_title\":\"...\",\"new_body\":\"...\"}}\n```",
+        "redacteur" => "\nSi tu proposes une modification de la note, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"edit_note\",\"title\":\"Modification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"new_title\":\"...\",\"new_body\":\"...\"}}\n```\nnew_body remplace toute la note. Pour ajouter un texte à la fin, ou si tu n'as qu'une version coupée de la note, utilise plutôt :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Ajout proposé\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"...\"}}\n```",
         "mermaid" => "\nSi tu proposes un diagramme à insérer dans la note active, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Diagramme Mermaid\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"```mermaid\\n...\\n```\"}}\n```",
         "classifieur" => "\nAjoute à la fin un bloc exact avec tes recommandations :\n```brain-proposal\n{\"kind\":\"classify_note\",\"title\":\"Classification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"board_name\":\"...\",\"status\":\"active\",\"pin\":false,\"links\":[\"Titre\"]}}\n```",
         "recherche" => "\nSi l'utilisateur veut sauvegarder la synthèse, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"create_note\",\"title\":\"Créer une note sourcée\",\"summary\":\"...\",\"payload\":{\"title\":\"...\",\"body\":\"...\",\"board_path\":null}}\n```\nS'il nomme un board, board_path donne son chemin depuis la racine, par exemple [\"<board>\",\"<sous-board>\"] : les boards qui manquent sont créés à la validation.",
@@ -342,6 +343,48 @@ fn build_cli_command(
     Ok(cmd)
 }
 
+/// Dropping the future kills the CLI, so stopping a chat stops the process behind it.
+async fn stream_cli_answer(cmd: Command, backend: &str, on_event: &impl Fn(AgentEvent)) -> Result<String> {
+    let program = cmd.get_program().display().to_string();
+    let mut child = tokio::process::Command::from(cmd)
+        .kill_on_drop(true)
+        .spawn()
+        .with_context(|| format!("Impossible de lancer {program}"))?;
+    let stdout = child.stdout.take().context("stdout indisponible")?;
+    let mut stderr = child.stderr.take().context("stderr indisponible")?;
+
+    let answer = async {
+        let mut streamed = String::new();
+        let mut final_fallback = String::new();
+        let mut lines = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            let (delta, final_text) = parse_cli_json_line(backend, line.trim());
+            if let Some(chunk) = delta {
+                streamed.push_str(&chunk);
+                on_event(AgentEvent::Delta { text: chunk });
+            }
+            if let Some(full) = final_text {
+                final_fallback = full;
+            }
+        }
+        if streamed.is_empty() { final_fallback } else { streamed }
+    };
+    let mut err_out = String::new();
+    let (text, _) = join(answer, stderr.read_to_string(&mut err_out)).await;
+    child.wait().await?;
+
+    if text.trim().is_empty() {
+        bail!(
+            "{}",
+            err_out
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("Le CLI n'a renvoyé aucune réponse. Réessaie, ou choisis un autre moteur dans Réglages.")
+        );
+    }
+    Ok(text)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn run_cli_agent<F>(
     backend: &str,
@@ -436,74 +479,17 @@ where
         },
     });
 
-    let mut cmd = build_cli_command(backend, &bin_path, model, &system, &prompt)?;
-    let backend_owned = backend.to_string();
-
-    let (raw_text, exit_err) = std::thread::spawn(move || -> Result<(String, Option<String>)> {
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("Impossible de lancer {}", bin_path.display()))?;
-        let stdout = child.stdout.take().context("stdout indisponible")?;
-        let stderr = child.stderr.take();
-        let stderr_handle = std::thread::spawn(move || {
-            let mut buf = String::new();
-            if let Some(mut s) = stderr {
-                let _ = std::io::Read::read_to_string(&mut s, &mut buf);
-            }
-            buf
-        });
-
-        let mut streamed = String::new();
-        let mut final_fallback: Option<String> = None;
-        let reader = BufReader::new(stdout);
-        for line in reader.lines().map_while(Result::ok) {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let (delta, final_text) = parse_cli_json_line(&backend_owned, trimmed);
-            if let Some(chunk) = delta {
-                streamed.push_str(&chunk);
-                on_event(AgentEvent::Delta { text: chunk });
-            }
-            if let Some(full) = final_text {
-                final_fallback = Some(full);
-            }
-        }
-
-        child.wait()?;
-        let err_out = stderr_handle.join().unwrap_or_default();
-        let text = if !streamed.is_empty() {
-            streamed
-        } else {
-            final_fallback.unwrap_or_default()
-        };
-
-        if text.trim().is_empty() {
-            let msg = err_out
-                .lines()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("Le CLI n'a renvoyé aucune réponse. Réessaie, ou choisis un autre moteur dans Réglages.")
-                .to_string();
-            return Ok((String::new(), Some(msg)));
-        }
-
-        let done_step = ToolStep {
+    let cmd = build_cli_command(backend, &bin_path, model, &system, &prompt)?;
+    let raw_text = stream_cli_answer(cmd, backend, &on_event).await?;
+    on_event(AgentEvent::Step {
+        step: ToolStep {
             id: cli_step_id,
-            tool: backend_owned,
+            tool: backend.to_string(),
             label: cli_label,
             status: "done".to_string(),
             summary: "Réponse terminée".to_string(),
-        };
-        on_event(AgentEvent::Step { step: done_step });
-        Ok((text, None))
-    })
-    .join()
-    .map_err(|_| anyhow::anyhow!("Le thread CLI s'est interrompu"))??;
-
-    if let Some(err_msg) = exit_err {
-        bail!("{err_msg}");
-    }
+        },
+    });
 
     let (clean_content, proposals) = parse_cli_proposals(&raw_text);
     let final_step = ToolStep {
@@ -594,5 +580,66 @@ mod tests {
         let (_, examples) = parse_cli_proposals(chat);
         assert_eq!(examples.len(), 4);
         assert!(proposal_instructions("coach").is_empty());
+    }
+
+    #[test]
+    fn redacteur_can_add_to_a_note_without_rewriting_it() {
+        let (_, examples) = parse_cli_proposals(proposal_instructions("redacteur"));
+        let kinds: Vec<&str> = examples.iter().map(|p| p.kind.as_str()).collect();
+        assert_eq!(kinds, ["edit_note", "insert_snippet"]);
+    }
+
+    fn sh(script: &str) -> Command {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", script]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd
+    }
+
+    #[tokio::test]
+    async fn streams_the_answer_of_a_cli() {
+        let line = r#"{"type":"stream_event","event":{"delta":{"text":"Bonjour"}}}"#;
+        let deltas = std::sync::Mutex::new(Vec::new());
+        let on_event = |event| {
+            if let AgentEvent::Delta { text } = event {
+                deltas.lock().unwrap().push(text);
+            }
+        };
+        let answer = stream_cli_answer(sh(&format!("echo '{line}'; echo '{line}'")), "claude", &on_event).await;
+        assert_eq!(answer.unwrap(), "BonjourBonjour");
+        assert_eq!(*deltas.lock().unwrap(), ["Bonjour", "Bonjour"]);
+
+        let silent = stream_cli_answer(sh("echo 'quota atteint' >&2"), "claude", &|_| {}).await;
+        assert_eq!(silent.unwrap_err().to_string(), "quota atteint");
+    }
+
+    #[tokio::test]
+    async fn stopping_the_chat_kills_the_cli() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let run = tokio::spawn(async move {
+            let on_event = move |event| {
+                if let AgentEvent::Delta { text } = event {
+                    sender.send(text).unwrap();
+                }
+            };
+            let script = r#"printf '{"type":"stream_event","event":{"delta":{"text":"%s"}}}\n' $$; exec sleep 60"#;
+            stream_cli_answer(sh(script), "claude", &on_event).await
+        });
+        let pid = loop {
+            match receiver.try_recv() {
+                Ok(pid) => break pid,
+                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+            }
+        };
+        let alive = || Command::new("kill").args(["-0", &pid]).stderr(Stdio::null()).status().unwrap().success();
+        assert!(alive());
+        run.abort();
+        assert!(run.await.unwrap_err().is_cancelled());
+        for _ in 0..200 {
+            if !alive() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the CLI is still running");
     }
 }

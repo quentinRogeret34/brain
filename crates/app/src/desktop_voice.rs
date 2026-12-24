@@ -5,6 +5,7 @@
 //! interface follows along with `voice-level`, `voice-speaking`, `voice-heard`, `voice-silent` and
 //! `voice-failed`, and mutes the session while Brain talks, since nothing cancels the echo.
 
+use crate::state::lock;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use futures_util::StreamExt;
@@ -85,7 +86,7 @@ impl Voice {
     /// Waits for the model to be released: exiting while the GPU still holds it aborts the process.
     pub fn close(&self) {
         self.hush();
-        let session = self.session.lock().unwrap().take();
+        let session = lock(&self.session).take();
         if let Some(session) = session {
             session.stopped.store(true, Ordering::Relaxed);
             let _ = session.thread.join();
@@ -93,7 +94,7 @@ impl Voice {
     }
 
     fn hush(&self) {
-        let child = self.speech.lock().unwrap().take();
+        let child = lock(&self.speech).take();
         if let Some(mut child) = child {
             let _ = child.kill();
             let _ = child.wait();
@@ -185,7 +186,7 @@ pub async fn voice_session_start(app: AppHandle) -> Result<(), String> {
                 }
             })
         };
-        *voice.session.lock().unwrap() = Some(Session { muted, stopped, thread });
+        *lock(&voice.session) = Some(Session { muted, stopped, thread });
         opened.recv().map_err(|_| "Le mode vocal s'est arrêté.".to_string())?
     })
     .await
@@ -194,7 +195,7 @@ pub async fn voice_session_start(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn voice_session_mute(voice: State<Voice>, muted: bool) {
-    if let Some(session) = voice.session.lock().unwrap().as_ref() {
+    if let Some(session) = lock(&voice.session).as_ref() {
         session.muted.store(muted, Ordering::Relaxed);
     }
 }
@@ -477,10 +478,10 @@ pub async fn voice_speak(app: AppHandle, text: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let voice = app.state::<Voice>();
         voice.hush();
-        *voice.speech.lock().unwrap() = Some(start_speech(&text)?);
+        *lock(&voice.speech) = Some(start_speech(&text)?);
         loop {
             {
-                let mut speech = voice.speech.lock().unwrap();
+                let mut speech = lock(&voice.speech);
                 let Some(child) = speech.as_mut() else {
                     return Ok(());
                 };

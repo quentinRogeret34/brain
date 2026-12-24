@@ -4,6 +4,7 @@
 //! of time. `tauri-plugin-notification` is not used here: it crashes when the user taps a
 //! notification scheduled by a previous run of the app.
 
+use crate::state::lock;
 use brain_core::{AlertKind, ScheduledAlert, Store};
 use block2::{DynBlock, RcBlock};
 use chrono::{DateTime, Datelike, Local, Timelike};
@@ -83,7 +84,7 @@ define_class!(
             let id = response.notification().request().identifier().to_string();
             match CONTEXT.get() {
                 Some(context) => context.respond(&action, &id),
-                None => EARLY_RESPONSES.lock().unwrap().push((action, id)),
+                None => lock(&EARLY_RESPONSES).push((action, id)),
             }
             completion.call(());
         }
@@ -125,13 +126,13 @@ pub fn install_delegate() {
 /// Keeps the system's pending notifications in line with the store.
 pub fn start(app: AppHandle, store: Arc<Mutex<Store>>) {
     let context = CONTEXT.get_or_init(|| Context { app, store });
-    for (action, id) in std::mem::take(&mut *EARLY_RESPONSES.lock().unwrap()) {
+    for (action, id) in std::mem::take(&mut *lock(&EARLY_RESPONSES)) {
         context.respond(&action, &id);
     }
     std::thread::spawn(move || {
         let mut seen = None;
         loop {
-            let changes = context.store.lock().unwrap().total_changes();
+            let changes = lock(&context.store).total_changes();
             if seen != Some(changes) {
                 context.refresh(seen.is_none());
                 seen = Some(changes);
@@ -142,7 +143,7 @@ pub fn start(app: AppHandle, store: Arc<Mutex<Store>>) {
 }
 
 pub fn take_opened() -> Option<OpenedAlert> {
-    OPENED.lock().unwrap().take()
+    lock(&OPENED).take()
 }
 
 /// Asks for the permission when it was never decided, then sends a notification. Blocks until the
@@ -163,12 +164,12 @@ pub fn send_test() -> Result<(), String> {
 
 impl Context {
     fn refresh(&self, force: bool) {
-        let Ok(plan) = self.store.lock().unwrap().upcoming_alerts(Local::now(), MAX_ALERTS) else {
+        let Ok(plan) = lock(&self.store).upcoming_alerts(Local::now(), MAX_ALERTS) else {
             return;
         };
         let has_reminder = plan.iter().any(|a| matches!(a.kind, AlertKind::Reminder(_)));
         {
-            let mut current = PLAN.lock().unwrap();
+            let mut current = lock(&PLAN);
             if !force && *current == plan {
                 return;
             }
@@ -193,7 +194,7 @@ impl Context {
         }
         let item_id = parts.next().unwrap_or_default().to_string();
         let result = {
-            let store = self.store.lock().unwrap();
+            let store = lock(&self.store);
             match action {
                 ACTION_DONE => store.complete_reminder(reminder_id).map(|_| ()),
                 ACTION_SNOOZE => {
@@ -215,7 +216,7 @@ impl Context {
     }
 
     fn open(&self, alert: OpenedAlert) {
-        *OPENED.lock().unwrap() = Some(alert);
+        *lock(&OPENED) = Some(alert);
         let _ = self.app.emit("alert-opened", ());
     }
 }
@@ -230,7 +231,7 @@ fn request_permission(done: impl Fn(bool) + 'static) {
 }
 
 fn schedule_plan() {
-    let plan = PLAN.lock().unwrap();
+    let plan = lock(&PLAN);
     UNUserNotificationCenter::currentNotificationCenter().removeAllPendingNotificationRequests();
     for alert in plan.iter() {
         let Some(at) = DateTime::from_timestamp_millis(alert.at) else {

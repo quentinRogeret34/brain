@@ -1,0 +1,220 @@
+use brain_core::{Item, Store};
+use chrono::Local;
+use std::collections::HashMap;
+
+const SPOKEN_REMINDERS: usize = 15;
+const SPOKEN_FORMAT: &str = "### Format de la réponse
+La question vient d'être posée à voix haute et ta réponse sera lue par une voix de synthèse. \
+Réponds en français, en une à quatre phrases courtes, comme à l'oral : ni titre, ni liste, ni tableau, ni code, ni URL. \
+Commence par la réponse. Cite les notes utilisées sous la forme [[Titre]] à l'intérieur des phrases. \
+Si les notes ne contiennent pas la réponse, dis-le en une phrase. \
+N'ajoute aucun bloc brain-proposal : ce mode ne permet pas de valider un changement.";
+/// How many characters of the active note, then of all the attached ones, go in the prompt.
+#[derive(Clone, Copy)]
+pub(crate) struct NoteBudget {
+    active: usize,
+    attached: usize,
+}
+
+impl NoteBudget {
+    pub(crate) const API: Self = Self { active: 6_000, attached: ATTACHED_NOTE_CHARS };
+    /// Local CLIs have no tool to read the rest of a note. The prompt is a single argument, which Linux caps at 128 KiB.
+    pub(crate) const CLI: Self = Self { active: 40_000, attached: 20_000 };
+}
+
+/// What the conversation is about: a note, a board or everything.
+#[derive(Clone, Copy)]
+pub(crate) struct Scope<'a> {
+    pub(crate) kind: &'a str,
+    pub(crate) id: Option<&'a str>,
+}
+const ATTACHED_NOTE_CHARS: usize = 3_500;
+
+fn note_excerpt(body: &str, limit: usize) -> String {
+    let total = body.chars().count();
+    if total <= limit {
+        return body.to_string();
+    }
+    let start: String = body.chars().take(limit).collect();
+    format!("{start}\n[Note coupée ici : il manque {} caractères]", total - limit)
+}
+
+pub(crate) fn build_chat_context(
+    store: &Store,
+    budget: NoteBudget,
+    scope: Scope,
+    attached_ids: &[String],
+    prompt: &str,
+) -> (String, Vec<(String, String)>) {
+    let mut sections = Vec::new();
+    let mut included_ids = std::collections::HashSet::new();
+
+    if scope.kind == "note"
+        && let Some(id) = scope.id
+        && let Ok(Some(item)) = store.get_item(id)
+    {
+        if item.private {
+            sections.push("Note active : [PRIVÉE - contenu exclu du cloud par sécurité]".to_string());
+        } else {
+            included_ids.insert(item.id.clone());
+            let body = note_excerpt(&item.body, budget.active);
+            sections.push(format!(
+                "### Note active (id: {}, titre: « {} »)\n{}",
+                item.id, item.title, body
+            ));
+        }
+    } else if scope.kind == "board"
+        && let Some(bid) = scope.id
+        && let Ok(items) = store.list_items(Some(bid))
+    {
+        let list: Vec<String> = items
+            .into_iter()
+            .filter(|i| !i.private)
+            .take(20)
+            .map(|i| {
+                let snippet: String = i.body.chars().take(160).collect();
+                format!("- [[{}]] (id: {}) : {}", i.title, i.id, snippet.replace('\n', " "))
+            })
+            .collect();
+        if !list.is_empty() {
+            sections.push(format!("### Notes du board courant\n{}", list.join("\n")));
+        }
+    }
+
+    let attached_chars = ATTACHED_NOTE_CHARS.max(budget.attached / attached_ids.len().max(1));
+    for aid in attached_ids {
+        if included_ids.contains(aid) {
+            continue;
+        }
+        if let Ok(Some(item)) = store.get_item(aid)
+            && !item.private
+        {
+            included_ids.insert(item.id.clone());
+            let body = note_excerpt(&item.body, attached_chars);
+            sections.push(format!(
+                "### Note jointe (id: {}, titre: « {} »)\n{}",
+                item.id, item.title, body
+            ));
+        }
+    }
+
+    if let Ok(hits) = store.search_text(prompt, 6) {
+        let extra: Vec<String> = hits
+            .into_iter()
+            .filter(|i| !i.private && !included_ids.contains(&i.id))
+            .take(4)
+            .map(|i| {
+                let snippet: String = i.body.chars().take(240).collect();
+                format!("- [[{}]] (id: {}) : {}", i.title, i.id, snippet.replace('\n', " "))
+            })
+            .collect();
+        if !extra.is_empty() {
+            sections.push(format!("### Extraits pertinents trouvés localement\n{}", extra.join("\n")));
+        }
+    }
+
+    let known: Vec<(String, String)> = store
+        .list_items(None)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.private && !i.title.trim().is_empty())
+        .map(|i| (i.id, i.title))
+        .collect();
+
+    (sections.join("\n\n"), known)
+}
+
+/// Local CLIs have no tool to list the boards, so the agents that file notes get them up front.
+pub(crate) fn list_boards_for_filing(store: &Store) -> String {
+    let names: Vec<String> = store
+        .board_paths()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(id, path)| {
+            let name = path.last().cloned().unwrap_or_default();
+            format!("- {name} (chemin: {}, id: {id})", serde_json::json!(path))
+        })
+        .collect();
+    if names.is_empty() {
+        return String::new();
+    }
+    format!("\n\n### Boards disponibles\n{}", names.join("\n"))
+}
+
+/// What a spoken question needs up front, since local CLIs cannot search the notes themselves.
+pub(crate) fn build_spoken_context(store: &Store, now: chrono::DateTime<Local>) -> String {
+    let date = |ms: i64| {
+        chrono::DateTime::from_timestamp_millis(ms)
+            .map(|at| at.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
+            .unwrap_or_default()
+    };
+    let visible: HashMap<String, Item> = store
+        .list_items(None)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.private)
+        .map(|i| (i.id.clone(), i))
+        .collect();
+    let mut sections = vec![SPOKEN_FORMAT.to_string(), format!("### Maintenant\n{}", now.format("%Y-%m-%d %H:%M"))];
+
+    let reminders: Vec<String> = store
+        .list_reminders(false)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| visible.contains_key(&r.item_id))
+        .take(SPOKEN_REMINDERS)
+        .map(|r| format!("- {} : {} (note [[{}]])", date(r.remind_at), r.line_text, r.item_title))
+        .collect();
+    if !reminders.is_empty() {
+        sections.push(format!("### Rappels à venir\n{}", reminders.join("\n")));
+    }
+
+    let mut recent: Vec<&Item> = visible.values().filter(|i| !i.title.trim().is_empty()).collect();
+    recent.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
+    let recent: Vec<String> =
+        recent.iter().take(10).map(|i| format!("- {} : [[{}]]", date(i.updated_at), i.title)).collect();
+    if !recent.is_empty() {
+        sections.push(format!("### Notes modifiées récemment\n{}", recent.join("\n")));
+    }
+    sections.join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_context_says_when_the_active_note_is_cut() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store.create_note("Longue", &"é".repeat(50), None).unwrap();
+        let scope = Scope { kind: "note", id: Some(&note.id) };
+        let context = |active| build_chat_context(&store, NoteBudget { active, attached: 0 }, scope, &[], "question").0;
+        assert!(context(50).contains(&"é".repeat(50)) && !context(50).contains("Note coupée"));
+        assert!(context(40).contains("il manque 10 caractères"), "{}", context(40));
+    }
+
+    #[test]
+    fn attached_notes_share_what_the_backend_can_take() {
+        let store = Store::open_in_memory().unwrap();
+        let ids: Vec<String> = ["Un", "Deux"]
+            .map(|title| store.create_note(title, &"é".repeat(8_000), None).unwrap().id)
+            .to_vec();
+        let scope = Scope { kind: "all", id: None };
+        let context = |budget| build_chat_context(&store, budget, scope, &ids, "question").0;
+        assert!(!context(NoteBudget::CLI).contains("Note coupée"));
+        assert!(context(NoteBudget::API).contains("il manque 4500 caractères"));
+    }
+
+    #[test]
+    fn spoken_context_lists_reminders_and_leaves_private_notes_out() {
+        let store = Store::open_in_memory().unwrap();
+        let tag = "@rappel(2099-01-04 09:00)";
+        store.create_note("Appels", &format!("- [ ] Appeler Paul {tag}"), None).unwrap();
+        let secret = store.create_note("Santé", &format!("- [ ] Voir le docteur {tag}"), None).unwrap();
+        store.set_private(&secret.id, true).unwrap();
+
+        let context = build_spoken_context(&store, Local::now());
+        assert!(context.contains("2099-01-04 09:00 : ") && context.contains("Appeler Paul"), "{context}");
+        assert!(!context.contains("docteur") && !context.contains("Santé"), "{context}");
+    }
+}

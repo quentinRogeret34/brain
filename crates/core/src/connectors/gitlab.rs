@@ -1,3 +1,4 @@
+use super::cli::run_cli;
 use super::{
     ConnectorConfig, ConnectorField, ConnectorSecrets, ConnectorSpec, ExternalResource,
     format_mention_markdown, test_result_ok,
@@ -8,8 +9,7 @@ use futures_util::future::join4;
 use reqwest::StatusCode;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const DEFAULT_HOST: &str = "https://gitlab.com";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
@@ -295,54 +295,8 @@ fn load_glab_config() -> Option<GlabConfig> {
     None
 }
 
-fn run_glab_with_timeout(
-    bin: &Path,
-    args: &[&str],
-    timeout: Duration,
-    capture_stdout: bool,
-) -> Option<(bool, String)> {
-    let mut cmd = Command::new(bin);
-    cmd.args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GLAB_NO_PROMPT", "1")
-        .env("NO_COLOR", "1")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    if capture_stdout {
-        cmd.stdout(Stdio::piped());
-    } else {
-        cmd.stdout(Stdio::null());
-    }
-
-    let mut child = cmd.spawn().ok()?;
-    let deadline = Instant::now() + timeout;
-
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let mut out = String::new();
-                if capture_stdout
-                    && let Some(mut stdout) = child.stdout.take()
-                {
-                    let _ = std::io::Read::read_to_string(&mut stdout, &mut out);
-                }
-                return Some((status.success(), out));
-            }
-            Ok(None) => {
-                if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return None;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+fn run_glab(bin: &Path, args: &[&str]) -> Option<String> {
+    run_cli(bin, args, &[("GIT_TERMINAL_PROMPT", "0"), ("GLAB_NO_PROMPT", "1")], CLI_TIMEOUT)
 }
 
 pub fn detect_cli() -> Option<String> {
@@ -370,7 +324,7 @@ pub fn detect_cli() -> Option<String> {
         }
     }
 
-    if let Some((true, _)) = run_glab_with_timeout(&bin, &["auth", "status"], CLI_TIMEOUT, false) {
+    if run_glab(&bin, &["auth", "status"]).is_some() {
         return Some("glab CLI authentifié".to_string());
     }
 
@@ -400,12 +354,7 @@ fn resolve_token(secrets: &ConnectorSecrets, normalized_host: &str) -> Option<St
     }
 
     if let Some(bin) = resolve_binary("glab")
-        && let Some((true, stdout)) = run_glab_with_timeout(
-            &bin,
-            &["config", "get", "token", "--host", hostname],
-            CLI_TIMEOUT,
-            true,
-        )
+        && let Some(stdout) = run_glab(&bin, &["config", "get", "token", "--host", hostname])
     {
         let token = stdout.trim();
         if !token.is_empty() {

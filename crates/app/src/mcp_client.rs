@@ -1,5 +1,6 @@
 //! Minimal MCP client: connects Brain to external MCP servers over stdio or Streamable HTTP.
 
+use crate::state::lock;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -283,19 +284,17 @@ pub struct Clients {
 
 impl Clients {
     fn connection(&self, config: &ServerConfig) -> Result<Arc<Mutex<Connection>>> {
-        if let Some(existing) = self.connections.lock().unwrap().get(&config.id) {
+        if let Some(existing) = lock(&self.connections).get(&config.id) {
             return Ok(existing.clone());
         }
         let connection = Arc::new(Mutex::new(Connection::open(config, &Secrets::load(&config.id))?));
-        self.connections
-            .lock()
-            .unwrap()
+        lock(&self.connections)
             .insert(config.id.clone(), connection.clone());
         Ok(connection)
     }
 
     pub fn forget(&self, id: &str) {
-        self.connections.lock().unwrap().remove(id);
+        lock(&self.connections).remove(id);
     }
 
     /// Runs `work` on the server's connection; a failed connection is dropped so the next call reconnects.

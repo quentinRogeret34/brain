@@ -1,3 +1,4 @@
+mod cli;
 pub mod gdrive;
 pub mod git_local;
 pub mod github;
