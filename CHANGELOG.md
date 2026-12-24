@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.1 - 2026-12-24
+
+- « Contexte détecté par l'IA » : un titre long se coupe avec « … » au lieu de passer sous les boutons.
+- Même correction dans les rappels de « Tâches » et dans « Explorer » sur iPhone.
+- Sécurité : les composants de l'éditeur et des dessins sont à jour.
+
 ## 0.13.0 - 2026-12-24
 
 - Chat : une note mentionnée devient une pastille avec une coche dès que Brain l'a trouvée, pendant que tu écris et dans la conversation. Un titre qui ne correspond à aucune note reste entre crochets.
