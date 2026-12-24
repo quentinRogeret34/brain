@@ -224,8 +224,6 @@ function insertInNote(value, ownLine) {
 
 export function bindDictation() {
   if (state.platform?.os !== "ios") return;
-  document.body.classList.add("has-voice");
-  $("#voice-fab").addEventListener("click", startDictation);
   dialog().addEventListener("cancel", (event) => {
     event.preventDefault();
     close();

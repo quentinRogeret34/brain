@@ -138,7 +138,7 @@ impl GoogleAuthRequest {
                 respond(
                     &mut stream,
                     "200 OK",
-                    "Brain est connecté à Google Drive. Tu peux fermer cet onglet et revenir dans l'app.",
+                    "Brain est connecté à Google. Tu peux fermer cet onglet et revenir dans l'app.",
                 );
                 Ok(Some(Ok(code)))
             }

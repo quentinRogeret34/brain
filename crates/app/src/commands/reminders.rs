@@ -94,8 +94,8 @@ pub(crate) fn interpret_dictation(text: String) -> VoiceIntent {
 }
 
 #[tauri::command]
-pub(crate) fn route_dictation(text: String, dictating: bool) -> SpokenCommand {
-    route_speech(&text, dictating, Local::now())
+pub(crate) fn route_dictation(text: String, dictating: bool, confirming: bool) -> SpokenCommand {
+    route_speech(&text, dictating, confirming, Local::now())
 }
 
 #[tauri::command]

@@ -34,6 +34,7 @@ export async function openConnectors(initialTab) {
   connectors.tools = [];
   connectors.tool = null;
   $("#connectors").showModal();
+  $("#connectors").focus({ preventScroll: true });
   renderConnectors();
   renderHub($("#connectors"), { tab: initialTab });
 }

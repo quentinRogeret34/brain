@@ -14,19 +14,27 @@ import { codeLines } from "./markdown.js";
 import { renderMessages } from "./messages.js";
 import { chat, findItemById } from "./state.js";
 
-async function applyProposal(proposal, cardNode) {
-  const propId = proposal.id ?? `${proposal.kind}-${Date.now()}`;
-  const btn = cardNode.querySelector(".chat-proposal-apply");
-  if (btn) btn.disabled = true;
+async function showChanged(itemId) {
+  if (itemId && state.view === "note" && state.note?.id === itemId) await openNote(itemId);
+  else if (state.view !== "note") updateFeed();
+}
 
+export async function restoreRevision(revisionId, itemId) {
+  await call("restore_revision", { revisionId });
+  await refreshBoards();
+  await showChanged(itemId);
+}
+
+/** `onChange` gets the changed note and the revision that undoes it. Returns false when it failed. */
+export async function applyProposal(proposal, onChange) {
   try {
     await flushSave();
     const result = await call("apply_agent_proposal", { proposal });
-    chat.proposalStates.set(propId, "applied");
-    renderMessages();
+    chat.proposalStates.set(proposal.id, "applied");
 
     const itemId = result?.item_id ?? proposal.payload?.item_id ?? null;
     const revisionId = result?.revision_id ?? null;
+    onChange({ itemId, revisionId });
 
     await refreshBoards();
 
@@ -42,36 +50,31 @@ async function applyProposal(proposal, cardNode) {
         onAction: itemId ? () => go("board", itemId) : undefined,
       });
     } else if (proposal.kind === "edit_note" || proposal.kind === "insert_snippet") {
-      if (itemId && state.view === "note" && state.note?.id === itemId) {
-        await openNote(itemId);
-      } else if (state.view !== "note") {
-        updateFeed();
-      }
+      await showChanged(itemId);
       toast(proposal.kind === "insert_snippet" ? "Extrait inséré dans la note" : "Modifications appliquées", {
         action: revisionId ? "Annuler" : undefined,
         onAction: revisionId
           ? async () => {
-              await call("restore_revision", { revisionId });
-              await refreshBoards();
-              if (itemId && state.view === "note" && state.note?.id === itemId) await openNote(itemId);
-              else if (state.view !== "note") updateFeed();
+              await restoreRevision(revisionId, itemId);
               toast("Version précédente restaurée");
             }
           : undefined,
       });
     } else if (proposal.kind === "classify_note") {
-      if (itemId && state.view === "note" && state.note?.id === itemId) {
-        await openNote(itemId);
-      } else if (state.view !== "note") {
-        updateFeed();
-      }
+      await showChanged(itemId);
       toast("Classement appliqué");
     } else {
       toast("Proposition appliquée");
     }
+    return true;
   } catch {
-    if (btn) btn.disabled = false;
+    return false;
   }
+}
+
+export function ignoreProposal(proposal, onChange) {
+  chat.proposalStates.set(proposal.id, "ignored");
+  onChange();
 }
 
 function boardPathChip(path) {
@@ -84,9 +87,9 @@ function boardPathChip(path) {
   );
 }
 
-export function renderProposalCard(proposal) {
-  const propId = proposal.id ?? `${proposal.kind}-${proposal.title}`;
-  const status = chat.proposalStates.get(propId) ?? proposal.status ?? "pending";
+/** `onChange` runs once the proposal is applied or ignored, to draw its card again. */
+export function renderProposalCard(proposal, onChange = renderMessages) {
+  const status = chat.proposalStates.get(proposal.id) ?? proposal.status ?? "pending";
   const payload = proposal.payload ?? {};
 
   const kindLabels = {
@@ -212,9 +215,12 @@ export function renderProposalCard(proposal) {
         "button",
         {
           type: "button",
-          class: "btn btn-primary btn-sm chat-proposal-apply",
+          class: "btn btn-primary btn-sm",
           text: primaryLabels[proposal.kind] ?? "Appliquer",
-          onclick: () => applyProposal(proposal, card),
+          onclick: async ({ currentTarget }) => {
+            currentTarget.disabled = true;
+            if (!(await applyProposal(proposal, onChange))) currentTarget.disabled = false;
+          },
         },
       ),
       el(
@@ -223,10 +229,7 @@ export function renderProposalCard(proposal) {
           type: "button",
           class: "btn btn-secondary btn-sm",
           text: "Ignorer",
-          onclick: () => {
-            chat.proposalStates.set(propId, "ignored");
-            renderMessages();
-          },
+          onclick: () => ignoreProposal(proposal, onChange),
         },
       ),
     );

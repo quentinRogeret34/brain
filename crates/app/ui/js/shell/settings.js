@@ -8,6 +8,7 @@ import { toast } from "../core/toast.js";
 import { indexPending } from "../note/indexing.js";
 import { renderReminderSettings, saveReminderSettings } from "../reminders/settings.js";
 import { renderSyncSettings, saveSyncSettings } from "../sync/settings.js";
+import { saveVoiceEngine } from "../voice/voice-mode.js";
 import { applyTheme, pageWidthSlider, renderThemePicker, saveTheme, savedTheme } from "./theme.js";
 
 export const SETTINGS_SECTIONS = {
@@ -73,7 +74,7 @@ export async function openSettings(section) {
   state.settings = await call("get_settings");
   const mobile = Boolean(state.platform?.mobile);
   $("#api-key").value = "";
-  $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée (laisser vide pour conserver)" : "sk-or-...";
+  $("#api-key").placeholder = state.settings.has_key ? "Clé enregistrée (vide pour la garder)" : "sk-or-...";
   const keyBadge = $("#api-key-status");
   if (keyBadge) {
     keyBadge.textContent = state.settings.has_key ? "Enregistrée" : "Non configurée";
@@ -88,6 +89,7 @@ export async function openSettings(section) {
   if ($("#chat-model")) $("#chat-model").value = state.settings.chat_model ?? "";
   if ($("#chat-base-url")) $("#chat-base-url").value = state.settings.chat_base_url ?? "";
   updateChatBackendFields();
+  $("#voice-engine").value = state.settings.voice_engine ?? "local";
 
   if ($("#chat-backend-hint")) {
     if (!mobile) {
@@ -123,9 +125,8 @@ export async function openSettings(section) {
   $("#page-width").replaceChildren(pageWidthSlider());
   $("#settings").returnValue = "";
   $("#settings").showModal();
-  const activeTab = document.querySelector(".settings-tab.is-active");
-  activeTab?.focus({ preventScroll: true });
-  activeTab?.scrollIntoView({ block: "nearest", inline: "center" });
+  $("#settings").focus({ preventScroll: true });
+  $(".settings-tab.is-active")?.scrollIntoView({ block: "nearest", inline: "center" });
 }
 
 async function onSettingsClose() {
@@ -143,6 +144,8 @@ async function onSettingsClose() {
     chatModel: $("#chat-model")?.value ?? null,
     chatBaseUrl: $("#chat-base-url")?.value ?? null,
   });
+  const voiceEngine = $("#voice-engine").value;
+  if (voiceEngine !== (state.settings.voice_engine ?? "local")) await saveVoiceEngine(voiceEngine);
   await saveReminderSettings();
   await saveSyncSettings();
   state.settings = await call("get_settings");

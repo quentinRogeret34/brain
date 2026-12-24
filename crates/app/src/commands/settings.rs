@@ -12,6 +12,7 @@ pub(crate) struct Settings {
     chat_model: String,
     chat_cli_model: String,
     chat_base_url: String,
+    voice_engine: Option<String>,
 }
 
 #[tauri::command]
@@ -29,12 +30,13 @@ pub(crate) fn set_pref(state: State<AppState>, key: String, value: String) -> Cm
 #[tauri::command]
 pub(crate) fn get_settings(state: State<AppState>) -> Settings {
     Settings {
-        has_key: lock(&state.api_key).is_some(),
+        has_key: state.has_key(),
         model: state.model(),
         chat_backend: state.chat_backend(),
         chat_model: state.chat_model(),
         chat_cli_model: state.chat_cli_model(),
         chat_base_url: state.chat_base_url(),
+        voice_engine: state.voice_engine(),
     }
 }
 

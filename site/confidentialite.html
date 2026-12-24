@@ -41,7 +41,8 @@
       <p>Rien ne part sans une action ou un réglage de ta part. Selon ce que tu actives :</p>
       <ul>
         <li>Avec une clé OpenRouter, le texte des notes non privées est envoyé à OpenRouter pour calculer les liens entre notes, et les messages du chat partent vers le modèle que tu as choisi.</li>
-        <li>En mode vocal, ta voix est transcrite sur ta machine et le son n'est jamais envoyé. Le texte de tes questions suit le même chemin que les messages du chat. Au premier usage, le modèle de transcription est téléchargé depuis Hugging Face.</li>
+        <li>En mode vocal avec Whisper, le réglage de départ, ta voix est transcrite sur ta machine et le son n'est jamais envoyé. Au premier usage, le modèle de transcription est téléchargé depuis Hugging Face. Si tu choisis Voxtral, tes phrases enregistrées et les réponses lues à voix haute passent par OpenRouter et Mistral, chez des fournisseurs qui ne les conservent pas. Dans les deux cas, le texte de tes questions suit le même chemin que les messages du chat.</li>
+        <li>Si tu connectes un agenda, Brain lit tes réunions sans jamais les modifier et en garde une copie sur ta machine, qui n'est pas synchronisée. Tes réunions sont données au modèle de chat quand tu lui parles à voix haute, quand tu passes par un agent en ligne de commande ou quand il les demande pour te répondre.</li>
         <li>Les agents en ligne de commande que tu relies (Claude Code, Gemini CLI, Codex, Antigravity) reçoivent le texte nécessaire à ta demande et suivent leur propre politique.</li>
         <li>Les connecteurs et serveurs MCP que tu branches ne reçoivent que les requêtes que tu lances.</li>
         <li>La synchronisation envoie une copie de tes données vers le stockage que tu as choisi : un dossier, un bucket S3, un serveur WebDAV, un Gist GitHub secret ou Google Drive.</li>
@@ -52,9 +53,15 @@
       <h2>Google Drive</h2>
       <p>Si tu connectes Google Drive, Brain demande l'accès <code>drive.appdata</code> : un dossier caché, réservé à Brain, dans ton Drive. Brain y lit et y écrit un seul fichier, <code>brain-sync.json</code>, qui contient tes notes, boards et rappels. Avec cet accès, Brain ne voit aucun de tes autres fichiers.</p>
       <p>Si tu indiques un dossier Drive précis à la place, Brain demande l'accès à ton Drive pour pouvoir écrire dans ce dossier, et n'y lit ou n'écrit que son fichier de synchronisation.</p>
-      <p>Les jetons Google restent dans le trousseau de ta machine. Les données de Google Drive ne circulent qu'entre ta machine et Google : elles ne sont ni vendues, ni partagées, ni utilisées pour entraîner des modèles d'IA, ni lues par un humain.</p>
+      <p>Les données de Google Drive ne circulent qu'entre ta machine et Google : elles ne sont ni vendues, ni partagées, ni utilisées pour entraîner des modèles d'IA, ni lues par un humain.</p>
+
+      <h2>Google Agenda</h2>
+      <p>Si tu connectes Google Agenda, Brain demande l'accès <code>calendar.readonly</code>, en lecture seule. Il lit tes réunions (titre, heure, lieu, participants, lien de la visio) pour les afficher à côté de tes notes et répondre à tes questions. Elles ne vont qu'au modèle de chat que tu as choisi, dans les cas décrits plus haut. Elles ne sont ni vendues, ni utilisées par Brain pour entraîner des modèles d'IA.</p>
+
+      <h2>Accès à ton compte Google</h2>
+      <p>Les jetons Google restent dans le trousseau de ta machine.</p>
       <p>L'utilisation et le transfert vers d'autres applications des informations reçues des API Google respectent le <a href="https://developers.google.com/terms/api-services-user-data-policy">Règlement sur les données utilisateur des services d'API Google</a>, y compris les exigences d'utilisation limitée.</p>
-      <p>Tu peux retirer l'accès à tout moment depuis <a href="https://myaccount.google.com/permissions">les autorisations de ton compte Google</a>, puis supprimer les jetons dans les réglages de synchronisation de Brain.</p>
+      <p>Tu peux retirer l'accès à tout moment depuis <a href="https://myaccount.google.com/permissions">les autorisations de ton compte Google</a>, puis supprimer les jetons dans Brain : réglages de synchronisation pour Google Drive, connecteurs pour Google Agenda.</p>
 
       <h2>Ce site</h2>
       <p>Ce site n'utilise ni cookie, ni outil de mesure d'audience, ni police ou script chargé depuis un autre domaine. Au clic sur « Télécharger pour Mac », il demande à GitHub l'adresse de la dernière version.</p>

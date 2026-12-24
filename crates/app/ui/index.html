@@ -75,7 +75,7 @@
             <span class="nav-label">Chat & Agents</span>
             <kbd class="kbd">⌘ J</kbd>
           </button>
-          <button class="nav-item desktop-only" id="nav-voice">
+          <button class="nav-item" id="nav-voice">
             <svg class="icon" aria-hidden="true"><use href="#i-mic" /></svg>
             <span class="nav-label">Mode vocal</span>
             <kbd class="kbd">⌘ ⇧ J</kbd>
@@ -406,7 +406,7 @@
       </div>
     </div>
 
-    <dialog id="explore" class="dialog explore" aria-label="Explorer les notes proches">
+    <dialog id="explore" class="dialog explore" tabindex="-1" aria-label="Explorer les notes proches">
       <div class="explore-head">
         <h2 class="dialog-title">Explorer</h2>
         <button class="icon-btn" id="explore-close" aria-label="Fermer" title="Fermer">
@@ -474,7 +474,7 @@
       <div id="drawing-host" class="drawing-host"></div>
     </dialog>
 
-    <dialog id="connectors" class="dialog connectors" aria-label="Connecteurs">
+    <dialog id="connectors" class="dialog connectors" tabindex="-1" aria-label="Connecteurs">
       <div class="explore-head">
         <h2 class="dialog-title">Connecteurs</h2>
         <button class="icon-btn" id="connectors-close" aria-label="Fermer" title="Fermer">
@@ -507,7 +507,7 @@
       <ul id="palette-list" class="palette-list" role="listbox"></ul>
     </dialog>
 
-    <dialog id="settings" class="dialog settings-dialog" aria-label="Réglages">
+    <dialog id="settings" class="dialog settings-dialog" tabindex="-1" aria-label="Réglages">
       <form method="dialog" class="settings-form">
         <div class="settings-shell">
           <aside class="settings-nav" aria-label="Catégories de réglages">
@@ -694,6 +694,22 @@
                     </label>
                   </div>
                 </div>
+                <div class="settings-card">
+                  <div class="settings-card-head">
+                    <h4 class="settings-card-title">Mode vocal</h4>
+                    <span class="field-hint" id="voice-engine-hint">Voxtral comprend mieux et répond avec une voix naturelle, pour moins d'un centime par échange. Il demande la clé OpenRouter, et tes phrases passent par OpenRouter et Mistral, qui ne les conservent pas.</span>
+                  </div>
+                  <label class="field">
+                    <span class="field-label">Voix</span>
+                    <span class="select">
+                      <select id="voice-engine">
+                        <option value="local">Sur cette machine</option>
+                        <option value="voxtral">Voxtral, de Mistral</option>
+                      </select>
+                      <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
+                    </span>
+                  </label>
+                </div>
               </section>
 
               <!-- Section: Synchronisation -->
@@ -727,7 +743,7 @@
                 <div class="settings-card settings-card-inline">
                   <div>
                     <h4 class="settings-card-title">Connecteurs externes</h4>
-                    <p class="field-hint" id="connectors-hint">GitHub, GitLab, Git local, Google Drive, Notion, Linear, Jira et serveurs MCP personnalisés.</p>
+                    <p class="field-hint" id="connectors-hint">Agendas (Apple, Google, iCloud, Outlook, iCal), GitHub, GitLab, Git local, Google Drive, Notion, Linear, Jira et serveurs MCP personnalisés.</p>
                   </div>
                   <button type="button" class="btn btn-secondary btn-sm" id="open-connectors">Gérer</button>
                 </div>

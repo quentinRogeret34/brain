@@ -11,6 +11,7 @@ export async function openExplore(startId) {
   closeFloating();
   state.explore = { trail: [startId], boardId: state.note?.board_id ?? null };
   $("#explore").showModal();
+  $("#explore").focus({ preventScroll: true });
   await renderExplore();
 }
 

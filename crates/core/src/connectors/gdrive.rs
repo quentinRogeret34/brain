@@ -218,12 +218,12 @@ fn refresh_credentials(secrets: &ConnectorSecrets) -> Option<(&str, &str, &str)>
     Some((refresh_token, client_id, client_secret))
 }
 
-async fn refresh_access_token(
+pub(crate) async fn refresh_access_token(
     client: &reqwest::Client,
     secrets: &ConnectorSecrets,
 ) -> Result<String> {
     let (refresh_token, client_id, client_secret) = refresh_credentials(secrets).context(
-        "refresh_token, client_id et client_secret sont requis pour rafraîchir le jeton Google Drive",
+        "refresh_token, client_id et client_secret sont requis pour rafraîchir le jeton Google",
     )?;
 
     let response = client
@@ -236,7 +236,7 @@ async fn refresh_access_token(
         ])
         .send()
         .await
-        .context("rafraîchissement du jeton OAuth Google Drive impossible")?;
+        .context("rafraîchissement du jeton OAuth Google impossible")?;
 
     let status = response.status();
     let text = response.text().await.unwrap_or_default();

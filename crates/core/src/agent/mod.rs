@@ -15,6 +15,7 @@ pub use web_search::web_search;
 pub(crate) use prompts::agent_system_prompt;
 
 use anyhow::Result;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -92,5 +93,9 @@ pub trait AgentToolbox: Send + Sync {
     fn list_due_reviews(&self, limit: usize) -> Result<Value>;
     fn list_reminders(&self, _limit: usize) -> Result<Value> {
         Ok(json!({ "reminders": [] }))
+    }
+    /// The meetings from one day to another, both included.
+    fn list_events(&self, _from: NaiveDate, _to: NaiveDate) -> Result<Value> {
+        Ok(json!({ "events": [] }))
     }
 }

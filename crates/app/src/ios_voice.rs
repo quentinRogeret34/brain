@@ -9,8 +9,8 @@ use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
 use objc2_avf_audio::{
-    AVAudioEngine, AVAudioPCMBuffer, AVAudioSession, AVAudioSessionCategoryOptions,
-    AVAudioSessionCategoryRecord, AVAudioSessionModeMeasurement, AVAudioSessionSetActiveOptions,
+    AVAudioEngine, AVAudioPCMBuffer, AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
+    AVAudioSessionCategoryRecord, AVAudioSessionModeDefault, AVAudioSessionModeMeasurement, AVAudioSessionSetActiveOptions,
     AVAudioTime,
 };
 use objc2_foundation::{NSError, NSLocale, NSString};
@@ -119,6 +119,25 @@ fn microphone_allowed() -> bool {
         AVAudioSession::sharedInstance().requestRecordPermission(&block)
     };
     receiver.recv().unwrap_or(false)
+}
+
+/// Opens the microphone and the loudspeaker together. Blocks until the user answered the permission prompt.
+pub(crate) fn open_conversation() -> Result<(), String> {
+    if !microphone_allowed() {
+        return Err("Active le micro dans Réglages iOS > Brain.".into());
+    }
+    let (Some(category), Some(mode)) =
+        (unsafe { AVAudioSessionCategoryPlayAndRecord }, unsafe { AVAudioSessionModeDefault })
+    else {
+        return Err("Micro indisponible.".into());
+    };
+    // Without the first option, iOS plays the voice in the earpiece.
+    let options = AVAudioSessionCategoryOptions::DefaultToSpeaker | AVAudioSessionCategoryOptions::AllowBluetoothHFP;
+    let audio = unsafe { AVAudioSession::sharedInstance() };
+    unsafe {
+        audio.setCategory_mode_options_error(category, mode, options).map_err(describe)?;
+        audio.setActive_withOptions_error(true, AVAudioSessionSetActiveOptions::empty()).map_err(describe)
+    }
 }
 
 fn start(app: AppHandle) -> Result<(), String> {
@@ -260,7 +279,7 @@ impl Session {
 }
 
 /// Lets the music that was playing resume.
-fn release_audio() {
+pub(crate) fn release_audio() {
     let _ = unsafe {
         AVAudioSession::sharedInstance()
             .setActive_withOptions_error(false, AVAudioSessionSetActiveOptions::NotifyOthersOnDeactivation)

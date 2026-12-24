@@ -215,7 +215,7 @@ pub(crate) async fn google_drive_connect(
         Err("Connexion Google directe pas encore disponible sur iPhone. Sur le Mac : Réglages, Synchronisation, Copier la connexion, puis Coller la connexion ici.".into())
     }
     #[cfg(desktop)]
-    crate::google_drive::connect(&state, client_id, client_secret).await
+    crate::google::connect_drive(&state, client_id, client_secret).await
 }
 
 #[tauri::command]

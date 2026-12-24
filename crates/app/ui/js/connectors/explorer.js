@@ -8,6 +8,7 @@ import { connectorNameById, hub, installedCount } from "./state.js";
 
 const KIND_FILTERS = [
   { id: "all", label: "Tout", kinds: null },
+  { id: "event", label: "Événements", kinds: ["event"] },
   { id: "commit", label: "Commits", kinds: ["commit"] },
   { id: "branch", label: "Branches", kinds: ["branch"] },
   { id: "project", label: "Projets", kinds: ["repo", "project"] },
@@ -335,7 +336,7 @@ function renderResourceRow(resource) {
             class: "icon-btn",
             title: "Ouvrir le lien",
             "aria-label": "Ouvrir le lien",
-            onclick: () => window.open(openUrl, "_blank", "noopener,noreferrer"),
+            onclick: () => call("open_link", { url: openUrl }),
           },
           icon("external-link"),
         )

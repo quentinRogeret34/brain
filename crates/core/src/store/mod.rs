@@ -1,6 +1,7 @@
 //! The SQLite database of the notes. Each file holds the types and the queries of one domain.
 
 mod boards;
+mod calendar;
 mod chat;
 mod daily;
 mod drawings;

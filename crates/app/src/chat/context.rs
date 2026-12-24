@@ -1,14 +1,17 @@
-use brain_core::{Item, Store};
-use chrono::Local;
+use brain_core::{CalendarEvent, Item, Store, french_daily_title};
+use chrono::{DateTime, Days, Local, NaiveDate, NaiveTime};
 use std::collections::HashMap;
 
 const SPOKEN_REMINDERS: usize = 15;
+/// Local CLIs and spoken questions get the meetings of today and of the days after it.
+const COMING_DAYS: u64 = 7;
 const SPOKEN_FORMAT: &str = "### Format de la réponse
 La question vient d'être posée à voix haute et ta réponse sera lue par une voix de synthèse. \
 Réponds en français, en une à quatre phrases courtes, comme à l'oral : ni titre, ni liste, ni tableau, ni code, ni URL. \
 Commence par la réponse. Cite les notes utilisées sous la forme [[Titre]] à l'intérieur des phrases. \
 Si les notes ne contiennent pas la réponse, dis-le en une phrase. \
-N'ajoute aucun bloc brain-proposal : ce mode ne permet pas de valider un changement.";
+Si l'on te demande de créer ou de changer quelque chose dans les notes, prépare une seule proposition et dis en une phrase ce qu'elle change, \
+sans en lire le contenu ni prétendre que c'est fait : Brain demande ensuite l'accord à voix haute.";
 /// How many characters of the active note, then of all the attached ones, go in the prompt.
 #[derive(Clone, Copy)]
 pub(crate) struct NoteBudget {
@@ -141,10 +144,59 @@ pub(crate) fn list_boards_for_filing(store: &Store) -> String {
     format!("\n\n### Boards disponibles\n{}", names.join("\n"))
 }
 
+/// Today, which every question about a date depends on.
+pub(crate) fn build_now(now: DateTime<Local>) -> String {
+    format!("\n\n### Maintenant\n{}, {}", french_daily_title(now.date_naive()), now.format("%Y-%m-%d %H:%M"))
+}
+
+/// Local CLIs cannot ask for the meetings, and a spoken answer should not wait for a tool.
+pub(crate) fn list_coming_events(store: &Store, now: DateTime<Local>) -> String {
+    let today = now.date_naive();
+    let last = today.checked_add_days(Days::new(COMING_DAYS)).unwrap_or(today);
+    let events = describe_events(store, today, last).unwrap_or_default();
+    if events.is_empty() {
+        return String::new();
+    }
+    format!("\n\n### Agenda des {COMING_DAYS} prochains jours\n- {}", events.join("\n- "))
+}
+
+/// One line per event, from a day to another, both included.
+pub(crate) fn describe_events(store: &Store, from: NaiveDate, to: NaiveDate) -> anyhow::Result<Vec<String>> {
+    let midnight = |day: NaiveDate| {
+        day.and_time(NaiveTime::MIN).and_local_timezone(Local).earliest().map_or(0, |at| at.timestamp_millis())
+    };
+    let after = to.checked_add_days(Days::new(1)).unwrap_or(to);
+    Ok(store.calendar_events(midnight(from), midnight(after))?.iter().map(describe_event).collect())
+}
+
+fn describe_event(event: &CalendarEvent) -> String {
+    let local = |ms: i64| DateTime::from_timestamp_millis(ms).unwrap_or_default().with_timezone(&Local);
+    let (start, end) = (local(event.starts_at), local(event.ends_at));
+    let day = |at: DateTime<Local>| format!("{} ({})", french_daily_title(at.date_naive()), at.format("%Y-%m-%d"));
+    let last_day = local((event.ends_at - 1).max(event.starts_at));
+    let when = match (event.all_day, start.date_naive() == last_day.date_naive()) {
+        (true, true) => format!("{}, toute la journée", day(start)),
+        (true, false) => format!("du {} au {}", day(start), day(last_day)),
+        (false, true) => format!("{}, {} à {}", day(start), start.format("%H:%M"), end.format("%H:%M")),
+        (false, false) => format!("du {} {} au {} {}", day(start), start.format("%H:%M"), day(end), end.format("%H:%M")),
+    };
+    let mut line = format!("{when} : {}", event.title);
+    if !event.location.is_empty() {
+        line.push_str(&format!(", lieu : {}", event.location.replace('\n', " ")));
+    }
+    if !event.attendees.is_empty() {
+        line.push_str(&format!(", avec {}", event.attendees.join(", ")));
+    }
+    if event.join_url.is_some() {
+        line.push_str(", en visio");
+    }
+    format!("{line} (calendrier {})", event.calendar)
+}
+
 /// What a spoken question needs up front, since local CLIs cannot search the notes themselves.
-pub(crate) fn build_spoken_context(store: &Store, now: chrono::DateTime<Local>) -> String {
+pub(crate) fn build_spoken_context(store: &Store) -> String {
     let date = |ms: i64| {
-        chrono::DateTime::from_timestamp_millis(ms)
+        DateTime::from_timestamp_millis(ms)
             .map(|at| at.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
             .unwrap_or_default()
     };
@@ -155,7 +207,7 @@ pub(crate) fn build_spoken_context(store: &Store, now: chrono::DateTime<Local>) 
         .filter(|i| !i.private)
         .map(|i| (i.id.clone(), i))
         .collect();
-    let mut sections = vec![SPOKEN_FORMAT.to_string(), format!("### Maintenant\n{}", now.format("%Y-%m-%d %H:%M"))];
+    let mut sections = vec![SPOKEN_FORMAT.to_string()];
 
     let reminders: Vec<String> = store
         .list_reminders(false)
@@ -213,8 +265,39 @@ mod tests {
         let secret = store.create_note("Santé", &format!("- [ ] Voir le docteur {tag}"), None).unwrap();
         store.set_private(&secret.id, true).unwrap();
 
-        let context = build_spoken_context(&store, Local::now());
+        let context = build_spoken_context(&store);
         assert!(context.contains("2099-01-04 09:00 : ") && context.contains("Appeler Paul"), "{context}");
         assert!(!context.contains("docteur") && !context.contains("Santé"), "{context}");
+    }
+
+    #[test]
+    fn the_agenda_says_when_and_with_whom() {
+        let store = Store::open_in_memory().unwrap();
+        let now = NaiveDate::from_ymd_opt(2026, 12, 24).unwrap().and_hms_opt(8, 0, 0).unwrap().and_local_timezone(Local).unwrap();
+        let hour = 3_600_000;
+        let event = |title: &str, starts_at: i64, hours: i64| CalendarEvent {
+            id: title.into(),
+            connector: "ical".into(),
+            calendar: "Travail".into(),
+            title: title.into(),
+            starts_at,
+            ends_at: starts_at + hours * hour,
+            all_day: hours == 24,
+            location: String::new(),
+            join_url: None,
+            attendees: Vec::new(),
+        };
+        let start = now.timestamp_millis();
+        let mut meeting = event("Point produit", start + 2 * hour, 1);
+        meeting.attendees = vec!["Léa".into(), "Paul".into()];
+        let events = [meeting, event("Férié", start - 8 * hour, 24), event("Trop loin", start + 9 * 24 * hour, 1)];
+        store.replace_calendar_events("ical", &events).unwrap();
+
+        let agenda = list_coming_events(&store, now);
+        let today = now.format("%Y-%m-%d");
+        assert!(agenda.contains(&format!("({today}), 10:00 à 11:00 : Point produit, avec Léa, Paul (calendrier Travail)")), "{agenda}");
+        assert!(agenda.contains(&format!("({today}), toute la journée : Férié")), "{agenda}");
+        assert!(!agenda.contains("Trop loin"), "{agenda}");
+        assert_eq!(list_coming_events(&Store::open_in_memory().unwrap(), now), "");
     }
 }

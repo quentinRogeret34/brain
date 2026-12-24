@@ -128,6 +128,10 @@
   background: var(--accent);
 }
 
+.week-mark.is-event {
+  background: var(--ai);
+}
+
 .week-mark.is-late {
   background: var(--warning);
 }

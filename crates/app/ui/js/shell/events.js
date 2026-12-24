@@ -1,5 +1,5 @@
 import { closeChat, isChatOpen, toggleChat } from "../chat/panel.js";
-import { listen } from "../core/backend.js";
+import { call, listen } from "../core/backend.js";
 import { $ } from "../core/dom.js";
 import { closeFloating, moveMenuFocus } from "../core/menu.js";
 import { state } from "../core/state.js";
@@ -43,11 +43,30 @@ const MENU_ACTIONS = {
 };
 
 export function bindGlobalEvents() {
+  let dismissing = false;
   document.addEventListener("pointerdown", (event) => {
+    dismissing = false;
     if (event.target.closest("#link-preview")) return;
     if ($("#link-preview")?.classList.contains("is-mobile-pill")) hidePreview();
     if (event.target.closest("#reminder-popover, #ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node, .kanban-status-btn")) return;
+    dismissing = event.pointerType === "touch" && Boolean(document.querySelector("#board-menu:not([hidden]), #ai-pop:not([hidden]), #reminder-popover:not([hidden])"));
     closeFloating();
+  });
+  // As everywhere on iOS, a tap outside a menu only closes it.
+  document.addEventListener(
+    "touchend",
+    (event) => {
+      if (dismissing && event.cancelable) event.preventDefault();
+      dismissing = false;
+    },
+    { passive: false },
+  );
+
+  document.addEventListener("click", (event) => {
+    const link = event.target.closest("a[target='_blank']");
+    if (!link || event.defaultPrevented) return;
+    event.preventDefault();
+    call("open_link", { url: link.href });
   });
 
   document.addEventListener("contextmenu", (event) => {

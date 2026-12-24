@@ -163,6 +163,21 @@ CREATE TRIGGER boards_deleted AFTER DELETE ON boards BEGIN
     INSERT INTO deletions (id, version) VALUES (OLD.id, OLD.updated_at)
     ON CONFLICT(id) DO UPDATE SET version = MAX(version, excluded.version);
 END;
+", "
+CREATE TABLE calendar_events (
+    connector TEXT NOT NULL,
+    id TEXT NOT NULL,
+    calendar TEXT NOT NULL,
+    title TEXT NOT NULL,
+    starts_at INTEGER NOT NULL,
+    ends_at INTEGER NOT NULL,
+    all_day INTEGER NOT NULL,
+    location TEXT NOT NULL,
+    join_url TEXT,
+    attendees TEXT NOT NULL,
+    PRIMARY KEY (connector, id)
+);
+CREATE INDEX calendar_events_start ON calendar_events(starts_at);
 "];
 
 // The migration that creates wiki_links; existing bodies must be parsed in Rust once it runs.

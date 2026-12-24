@@ -1,3 +1,5 @@
+import { calendar, eventHours, eventPlace, eventsOfDay, openEventMenu } from "../calendar/calendar.js";
+import { CONNECTOR_NAMES } from "../connectors/logos.js";
 import { addDays, dateKey, parseKey } from "../core/dates.js";
 import { $, el, icon } from "../core/dom.js";
 import { UNTITLED, state } from "../core/state.js";
@@ -26,6 +28,7 @@ import {
 } from "./rows.js";
 
 const MAX_LATE = 3;
+const MAX_ENDED = 3;
 const MAX_TASKS = 5;
 
 export const home = {
@@ -58,6 +61,27 @@ function reminderRow(rem) {
     ),
   });
 }
+
+function eventRow(event) {
+  const ended = event.ends_at <= Date.now();
+  return dayRow({
+    time: event.all_day ? "Journée" : timeOf(event.starts_at),
+    mark: el("span", { class: "day-mark" }, icon("calendar")),
+    text: event.title,
+    source: [!event.all_day && eventHours(event), eventPlace(event), event.calendar].filter(Boolean).join(" · "),
+    onOpen: ({ currentTarget }) => openEventMenu(currentTarget, event),
+    action:
+      event.join_url &&
+      !ended &&
+      el("a", { class: "btn btn-secondary btn-sm", href: event.join_url, target: "_blank", rel: "noopener noreferrer", text: "Rejoindre", "aria-label": `Rejoindre ${event.title}` }),
+  });
+}
+
+/** Whole days come first, before what has an hour. */
+const byHour = (a, b) => b.all_day - a.all_day || a.starts_at - b.starts_at;
+
+const calendarProblems = () =>
+  calendar.problems.map(({ connector, message }) => el("p", { class: "home-hint", text: `${CONNECTOR_NAMES[connector]} : ${message}` }));
 
 /** The evening ritual, at its time of the day. */
 function ritual() {
@@ -108,6 +132,11 @@ function todayRows() {
   const row = (rem) => ({ at: rem.remind_at, node: reminderRow(rem) });
   const before = late.slice(-MAX_LATE).map(row);
   const after = due.filter((rem) => rem.remind_at > now).map(row);
+  const events = eventsOfDay(todayKey());
+  const eventAt = (event) => ({ at: event.all_day ? 0 : event.starts_at, node: eventRow(event) });
+  const ended = events.filter((event) => event.ends_at <= now).sort(byHour);
+  before.push(...ended.slice(-MAX_ENDED).map(eventAt), ...events.filter((event) => event.starts_at <= now && event.ends_at > now).map(eventAt));
+  after.push(...events.filter((event) => event.starts_at > now).map(eventAt));
   const evening = ritual();
   if (evening) (evening.at <= now ? before : after).push(evening);
   const nodes = (rows) => rows.sort((a, b) => a.at - b.at).map(({ node }) => node);
@@ -145,8 +174,10 @@ function todayRows() {
     list,
     undated.length > 0 && el("h2", { class: "home-label day-tasks-title", text: "Tâches" }),
     undated.length > 0 && el("ul", { class: "day-list day-tasks" }, ...undated),
+    ...calendarProblems(),
     !due.length &&
       !tasks.length &&
+      !events.length &&
       el("p", { class: "home-hint", text: `Rien de prévu. ${state.platform?.mobile ? "Touche" : "Clique sur"} le micro pour dicter un rappel.` }),
     folded > 0 &&
       el(
@@ -173,12 +204,14 @@ function otherDayRows(key) {
   const due = reminders()
     .filter((rem) => dateKey(new Date(rem.remind_at)) === key)
     .sort((a, b) => a.remind_at - b.remind_at);
+  const events = eventsOfDay(key).sort(byHour);
   const notes = state.allItems.filter((item) => dayOfNote(item) === key).sort((a, b) => Boolean(b.daily_date) - Boolean(a.daily_date));
   return [
     el("div", { class: "home-label-row" }, el("h2", { class: "home-label", text: longDate(date) }), homeLink("Aujourd'hui", () => selectDay(null))),
+    events.length > 0 && el("ul", { class: "day-list" }, ...events.map(eventRow)),
     due.length > 0 && el("ul", { class: "day-list" }, ...due.map(reminderRow)),
     notes.length > 0 && el("ul", { class: "memory-list" }, ...notes.map(memoryRow)),
-    !due.length && !notes.length && el("p", { class: "home-hint", text: key < todayKey() ? "Rien d'écrit ce jour-là." : "Rien de prévu ce jour-là." }),
+    !due.length && !notes.length && !events.length && el("p", { class: "home-hint", text: key < todayKey() ? "Rien d'écrit ce jour-là." : "Rien de prévu ce jour-là." }),
     !dailyOf(key) && el("button", { type: "button", class: "btn btn-secondary btn-sm", text: "Créer la note de ce jour", onclick: () => openDaily(date) }),
   ];
 }
@@ -208,7 +241,8 @@ function weekStrip(key) {
       const day = dateKey(date);
       const late = count(day, true);
       const ahead = count(day, false);
-      const marks = [noteDays.has(day) && ["note", "note écrite"], ahead > 0 && ["ahead", plural(ahead, "rappel")], late > 0 && ["late", `${plural(late, "rappel")} en retard`]].filter(Boolean);
+      const events = eventsOfDay(day).length;
+      const marks = [noteDays.has(day) && ["note", "note écrite"], events > 0 && ["event", plural(events, "événement")], ahead > 0 && ["ahead", plural(ahead, "rappel")], late > 0 && ["late", `${plural(late, "rappel")} en retard`]].filter(Boolean);
       return el(
         "button",
         {

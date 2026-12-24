@@ -35,9 +35,9 @@
 - Note du jour (⌘D) et capture rapide depuis n'importe où (⌘⇧Espace), qui comprend « rappelle-moi demain 9h de... ».
 - Historique des versions, notes privées, mode focus avec minuteur.
 
-**Parler (Mac et Linux)**
-- Mode vocal mains libres (⌘⇧J) : « prends une note... », « rappelle-moi demain à 9h de... », « qu'est-ce que j'ai noté sur... ? ». Brain range, cherche dans tes notes et répond à voix haute.
-- La voix est transcrite sur la machine avec Whisper. Le modèle se télécharge au premier usage (574 Mo sur Mac, 190 Mo sur Linux).
+**Parler**
+- Mode vocal mains libres (⌘⇧J) : « prends une note... », « rappelle-moi demain à 9h de... », « qu'est-ce que j'ai noté sur... ? ». Brain range, cherche dans tes notes et ton agenda, et répond à voix haute. Un changement dans une note attend ton « oui ».
+- Deux voix au choix : Voxtral, de Mistral, avec ta clé OpenRouter (Mac, Linux et iPhone), ou Whisper et la voix du système, sans rien envoyer (Mac et Linux). Le modèle Whisper se télécharge au premier usage (574 Mo sur Mac, 190 Mo sur Linux).
 
 **Illustrer**
 - Diagrammes Mermaid rendus dans la note, aux couleurs du thème : organigramme, séquence, carte mentale, Gantt, classes, états, entités-relations, chronologie, camembert, quadrant, parcours utilisateur.
@@ -45,7 +45,7 @@
 - Dessins à main levée Excalidraw, hors ligne, intégrés dans les notes et le canvas.
 
 **Se retrouver**
-- Accueil en deux colonnes : ta journée (semaine, rappels à l'heure, tâches ouvertes, « Préparer demain ») et ta mémoire (notes citées aujourd'hui, notes proches de ce que tu fais, notes à revoir, dernières notes).
+- Accueil en deux colonnes : ta journée (semaine, réunions et rappels à l'heure, tâches ouvertes, « Préparer demain ») et ta mémoire (notes citées aujourd'hui, notes proches de ce que tu fais, notes à revoir, dernières notes).
 
 **Organiser**
 - Boards affichés en liste, Kanban par statut ou canvas libre (sections, sous-boards, guides d'alignement, minimap, export PNG et JSON Canvas).
@@ -60,6 +60,7 @@
 **Connecter**
 - Serveur MCP `brain-mcp` : Claude Code, Claude Desktop ou tout agent MCP peut chercher, lire, créer et relier tes notes.
 - Client MCP : branche des serveurs externes (GitHub, fichiers, outils maison) et range leurs résultats dans tes notes.
+- Agendas en lecture seule : l'app Calendrier de ton Mac ou de ton iPhone (iCloud, Google, Outlook, Exchange), Google Agenda, iCloud, Outlook et tout lien iCal. Tes réunions s'affichent dans l'accueil, avec le lien de la visio et une note par réunion.
 - Synchronisation entre machines : dossier local, S3, WebDAV ou Google Drive.
 
 **Personnaliser**
@@ -192,12 +193,13 @@ crates/
     agent/       chat : outils proposés au modèle, boucle de tours, streaming, citations
     sync/        un fichier par stockage (Gist, S3, WebDAV, Google Drive, dossier)
     connectors/  un fichier par service (GitHub, GitLab, Notion, Linear...)
+    calendar/    agendas : liens iCal, Google, iCloud
   app/    app Tauri 2
     src/  commands/ (commandes appelées par le front), chat/ (moteurs du chat), rappels,
-          client MCP, mode vocal (micro, Whisper, voix du système)
+          client MCP, mode vocal (micro, Whisper ou Voxtral, réponses parlées), EventKit
     ui/   front sans étape de build
       js/   modules ES, un dossier par partie : core, shell, boards, feed, note, home,
-            reminders, chat, connectors, sync, diagrams, canvas, voice ; main.js lance tout
+            reminders, calendar, chat, connectors, sync, diagrams, canvas, voice ; main.js lance tout
       css/  tokens.css et un fichier par partie, dans l'ordre d'index.html
     web/  sources des bundles (CodeMirror, Mermaid, Excalidraw), build esbuild, lint et tests
   mcp/    binaire brain-mcp : serveur MCP stdio (JSON-RPC, sans SDK)
@@ -212,7 +214,8 @@ Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentiel
 - Base : `~/Library/Application Support/app.brain.notes/brain.db` (SQLite en mode WAL). Les migrations s'appliquent au lancement.
 - Clé OpenRouter, jetons MCP et identifiants de synchronisation : trousseau macOS, jamais dans la base ni dans le dépôt.
 - Une note marquée privée n'est envoyée ni aux modèles (embeddings, chat, agents) ni aux agents MCP.
-- En mode vocal, le son ne quitte pas la machine. Le texte d'une question part vers le modèle de chat choisi, comme dans Chat & Agents.
+- En mode vocal avec Whisper, le son ne quitte pas la machine. Avec Voxtral, tes phrases et les réponses passent par OpenRouter et Mistral, chez des fournisseurs qui ne les conservent pas. Dans les deux cas, le texte d'une question part vers le modèle de chat choisi, comme dans Chat & Agents.
+- Agendas : Brain les lit sans jamais les modifier et garde une copie locale, qui n'est pas synchronisée. Les réunions sont données au modèle de chat quand tu lui parles à voix haute, quand tu passes par un CLI local ou quand il les demande.
 - Sans clé OpenRouter, tout fonctionne sauf les suggestions IA, la recherche par le sens et les agents.
 
 ## Raccourcis

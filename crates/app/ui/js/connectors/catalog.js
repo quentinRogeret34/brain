@@ -1,3 +1,4 @@
+import { refreshCalendars } from "../calendar/calendar.js";
 import { call } from "../core/backend.js";
 import { el, icon } from "../core/dom.js";
 import { toast } from "../core/toast.js";
@@ -10,6 +11,7 @@ import { getStatus, hub } from "./state.js";
 
 const CATEGORIES = [
   { id: "all", label: "Tous" },
+  { id: "calendar", label: "Agendas" },
   { id: "code", label: "Code" },
   { id: "drive_docs", label: "Drive & Docs" },
   { id: "tasks", label: "Tâches" },
@@ -17,6 +19,7 @@ const CATEGORIES = [
 ];
 
 const CATEGORY_LABELS = {
+  calendar: "Agenda",
   code: "Code",
   drive: "Drive",
   docs: "Docs",
@@ -68,6 +71,14 @@ export async function loadCatalog() {
   }
 }
 
+/** To call once a connector is installed, changed or removed. */
+export async function onConnectorChanged(spec) {
+  invalidateCache();
+  hub.editingId = null;
+  await loadCatalog();
+  if (spec.category === "calendar") refreshCalendars().catch(() => {});
+}
+
 async function installOneClick(spec) {
   if (hub.busyIds.has(spec.id)) return;
   hub.busyIds.add(spec.id);
@@ -80,9 +91,8 @@ async function installOneClick(spec) {
       settings,
       secrets: {},
     });
-    invalidateCache();
     toast(`${spec.name} installé`);
-    await loadCatalog();
+    await onConnectorChanged(spec);
   } finally {
     hub.busyIds.delete(spec.id);
     renderCatalogPanel();

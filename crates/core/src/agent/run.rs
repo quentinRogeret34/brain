@@ -7,6 +7,7 @@ use super::tools::{
 use super::web_search::web_search;
 use super::{AgentEvent, AgentResult, AgentToolbox, Citation, ToolStep};
 use anyhow::{Context, Result, bail};
+use chrono::NaiveDate;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -129,6 +130,13 @@ impl<'a, F: Fn(AgentEvent) + Send + Sync> Run<'a, F> {
                 let reminders = self.toolbox.list_reminders(limit(args, 15, 30))?;
                 self.learn(&reminders);
                 Ok(reminders)
+            }
+            "list_events" => {
+                let day = |key: &str| -> Result<NaiveDate> {
+                    let text = required_str(args, key)?;
+                    text.parse().with_context(|| format!("date invalide : {text}, écris-la AAAA-MM-JJ"))
+                };
+                self.toolbox.list_events(day("from")?, day("to")?)
             }
             "web_search" => web_search(self.client, required_str(args, "query")?).await,
             _ => {

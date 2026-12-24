@@ -1,11 +1,11 @@
+#[cfg(target_vendor = "apple")]
+mod apple_calendar;
 mod chat;
 mod commands;
 #[cfg(desktop)]
 mod desktop;
 #[cfg(desktop)]
-mod desktop_voice;
-#[cfg(desktop)]
-mod google_drive;
+mod google;
 #[cfg(target_os = "ios")]
 mod ios_alerts;
 #[cfg(target_os = "ios")]
@@ -15,6 +15,7 @@ mod mcp_client;
 mod scheduler;
 mod secrets;
 mod state;
+mod voice;
 
 use brain_core::Store;
 use state::{AppState, lock};
@@ -36,8 +37,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
     app.manage(AppState::new(Arc::clone(&store)));
 
-    #[cfg(desktop)]
-    app.manage(desktop_voice::Voice::default());
+    app.manage(voice::Voice::default());
 
     scheduler::spawn_reminder_loop(app.handle().clone(), Arc::clone(&store));
     #[cfg(target_os = "ios")]
@@ -154,6 +154,9 @@ pub fn run() {
             commands::connectors::connector_uninstall,
             commands::connectors::connector_test,
             commands::connectors::connector_search,
+            commands::calendar::list_events,
+            commands::calendar::refresh_calendars,
+            commands::calendar::google_calendar_connect,
             commands::sync::get_sync_config,
             commands::sync::save_sync_config,
             commands::sync::google_drive_connect,
@@ -176,6 +179,7 @@ pub fn run() {
             commands::settings::detect_chat_backends,
             commands::system::platform_info,
             commands::system::quit,
+            commands::system::open_link,
             commands::system::save_export,
             commands::system::data_version,
             commands::system::check_update,
@@ -188,26 +192,21 @@ pub fn run() {
             #[cfg(target_os = "ios")]
             ios_voice::voice_cancel,
             #[cfg(desktop)]
-            desktop_voice::voice_engine_status,
-            #[cfg(desktop)]
-            desktop_voice::voice_engine_install,
-            #[cfg(desktop)]
-            desktop_voice::voice_session_start,
-            #[cfg(desktop)]
-            desktop_voice::voice_session_mute,
-            #[cfg(desktop)]
-            desktop_voice::voice_session_stop,
-            #[cfg(desktop)]
-            desktop_voice::voice_speak,
-            #[cfg(desktop)]
-            desktop_voice::voice_hush
+            voice::voice_engine_install,
+            voice::voice_engine_status,
+            voice::voice_session_start,
+            voice::voice_session_mute,
+            voice::voice_session_stop,
+            voice::voice_prepare,
+            voice::voice_speak,
+            voice::voice_hush
         ])
         .build(tauri::generate_context!())
         .expect("impossible de lancer Brain")
         .run(|_app, _event| {
             #[cfg(desktop)]
             if let tauri::RunEvent::Exit = _event {
-                _app.state::<desktop_voice::Voice>().close();
+                _app.state::<voice::Voice>().close();
             }
         });
 }

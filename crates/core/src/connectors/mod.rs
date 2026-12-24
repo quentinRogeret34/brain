@@ -8,6 +8,7 @@ pub mod linear;
 pub mod local_files;
 pub mod notion;
 
+use crate::calendar;
 use anyhow::{Result, bail};
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ pub struct ConnectorField {
 pub struct ConnectorSpec {
     pub id: String,
     pub name: String,
-    pub category: String, // "code" | "drive" | "tasks" | "docs" | "files"
+    pub category: String, // "code" | "drive" | "tasks" | "docs" | "files" | "calendar"
     pub description: String,
     pub icon: String,
     pub resource_kinds: Vec<String>,
@@ -55,7 +56,7 @@ pub struct ConnectorSecrets {
 pub struct ExternalResource {
     pub id: String,
     pub connector: String,
-    pub kind: String, // "repo" | "project" | "branch" | "commit" | "pr" | "issue" | "doc" | "image" | "file"
+    pub kind: String, // "repo" | "project" | "branch" | "commit" | "pr" | "issue" | "doc" | "image" | "file" | "event"
     pub title: String,
     pub subtitle: String,
     pub url: Option<String>,
@@ -97,7 +98,8 @@ pub fn test_result_ok(msg: impl Into<String>) -> Result<String> {
 }
 
 pub fn all_specs() -> Vec<ConnectorSpec> {
-    vec![
+    let mut specs = calendar::specs();
+    specs.extend([
         github::spec(),
         gitlab::spec(),
         git_local::spec(),
@@ -106,7 +108,8 @@ pub fn all_specs() -> Vec<ConnectorSpec> {
         linear::spec(),
         jira::spec(),
         local_files::spec(),
-    ]
+    ]);
+    specs
 }
 
 pub fn detect_cli_for(id: &str) -> Option<String> {
@@ -133,6 +136,7 @@ pub async fn test_connector(
         "linear" => linear::test_connection(client, config, secrets).await,
         "jira" => jira::test_connection(client, config, secrets).await,
         "local_files" => local_files::test_connection(client, config, secrets).await,
+        id if calendar::is_calendar(id) => calendar::test_connection(client, config, secrets).await,
         other => bail!("Connecteur inconnu : {other}"),
     }
 }

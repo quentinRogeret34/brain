@@ -32,7 +32,7 @@ export function setHubTab(nextTab) {
   if (hub.tab === "explorer") {
     renderExplorerPanel();
     runExplorerSearch();
-    requestAnimationFrame(() => hub.refs.searchInput?.focus());
+    if (!document.body.classList.contains("is-mobile")) requestAnimationFrame(() => hub.refs.searchInput?.focus());
   } else if (hub.tab === "mcp") {
     renderMcpPresets();
     renderConnectors();

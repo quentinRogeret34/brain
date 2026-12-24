@@ -1,5 +1,5 @@
 use crate::chat::backend::Backend;
-use crate::chat::context::{Scope, build_chat_context, build_spoken_context, list_boards_for_filing};
+use crate::chat::context::{Scope, build_chat_context, build_now, build_spoken_context, list_boards_for_filing, list_coming_events};
 use crate::chat::proposals::{ApplyProposalResult, apply_proposal};
 use crate::commands::search::{SEARCH_LIMIT, add_semantic_results};
 use crate::state::{AppState, CmdResult, err, lock};
@@ -151,9 +151,15 @@ pub(crate) async fn send_chat_message(
         let scope = Scope { kind: &scope_kind, id: scope_id.as_deref() };
         let (mut context, known_notes) =
             build_chat_context(&store, backend.note_budget(), scope, &attached_ids, &prompt);
+        let now = Local::now();
+        context.push_str(&build_now(now));
+        if spoken || !backend.has_tools() {
+            context.push_str(&list_coming_events(&store, now));
+        }
         if spoken {
-            context = format!("{context}\n\n{}", build_spoken_context(&store, Local::now()));
-        } else if !backend.has_tools() && FILING_AGENTS.contains(&agent.as_str()) {
+            context = format!("{context}\n\n{}", build_spoken_context(&store));
+        }
+        if !backend.has_tools() && FILING_AGENTS.contains(&agent.as_str()) {
             context.push_str(&list_boards_for_filing(&store));
         }
         (history, context, known_notes)

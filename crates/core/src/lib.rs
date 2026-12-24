@@ -1,4 +1,5 @@
 mod agent;
+pub mod calendar;
 mod cli_agent;
 pub mod connectors;
 mod embed;
@@ -7,6 +8,7 @@ pub mod reminders;
 mod store;
 mod sync;
 mod voice;
+mod voxtral;
 
 pub use agent::{
     AgentEvent, AgentResult, AgentSpec, AgentToolbox, ChatClient, ChatTurn, Citation,
@@ -16,6 +18,7 @@ pub use cli_agent::{
     CliBackendInfo, detect_cli_backends, parse_cli_json_line, parse_cli_proposals,
     pick_auto_backend, resolve_binary, run_cli_agent,
 };
+pub use calendar::{CalendarEvent, GOOGLE_CALENDAR_SCOPE};
 pub use connectors::{
     ConnectorConfig, ConnectorField, ConnectorSecrets, ConnectorSpec, ConnectorStatus,
     ExternalResource,
@@ -37,3 +40,4 @@ pub use sync::{
     SyncSecrets, SyncStatus, detect_sync_targets, expand_sync_path,
 };
 pub use voice::{SpokenCommand, Transcript, VoiceIntent, interpret_voice, route_speech};
+pub use voxtral::Voxtral;

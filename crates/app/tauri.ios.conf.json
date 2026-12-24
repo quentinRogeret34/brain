@@ -5,7 +5,7 @@
     "iOS": {
       "minimumSystemVersion": "15.0",
       "developmentTeam": "F3U4RGF55Z",
-      "frameworks": ["AVFAudio", "Speech", "UserNotifications"]
+      "frameworks": ["AVFAudio", "AudioToolbox", "CoreAudio", "EventKit", "Speech", "UserNotifications"]
     }
   }
 }

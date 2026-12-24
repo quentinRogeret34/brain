@@ -109,7 +109,7 @@ pub(super) fn build_system_prompt(agent_id: &str, context_block: &str) -> String
         "\n\nRègles communes :\n",
         "- Réponds en français, de manière concise, claire et directement exploitable.\n",
         "- Cite les notes consultées avec la syntaxe `[[Titre]]`.\n",
-        "- Utilise les outils de lecture (`search_notes`, `read_note`, `list_boards`, `get_backlinks`, `list_due_reviews`, `list_reminders`, `web_search`) quand il manque des informations.\n",
+        "- Utilise les outils de lecture (`search_notes`, `read_note`, `list_boards`, `get_backlinks`, `list_due_reviews`, `list_reminders`, `list_events`, `web_search`) quand il manque des informations.\n",
         "- Pour programmer un rappel dans une note, utilise la syntaxe inline `@rappel(YYYY-MM-DD HH:MM)` (ou `@rappel(YYYY-MM-DD HH:MM | daily)` pour une récurrence `daily`, `weekdays`, `weekly`, `monthly`).\n",
         "- Ne prétends jamais avoir modifié, créé ou classé une note directement : utilise toujours les outils `propose_edit`, `propose_insert`, `propose_note`, `propose_board` ou `propose_classify` pour soumettre une proposition validée par l'utilisateur.\n",
         "- Si une note est privée (`read_note` renvoie une erreur), respecte cette restriction sans en inventer le contenu."

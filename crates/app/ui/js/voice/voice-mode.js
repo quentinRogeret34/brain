@@ -1,3 +1,5 @@
+import { applyProposal, ignoreProposal, renderProposalCard, restoreRevision } from "../chat/proposals.js";
+import { normalizeMessage } from "../chat/state.js";
 import { refreshChatThreads } from "../chat/threads.js";
 import { invoke, listen } from "../core/backend.js";
 import { dailyTitle, dateKey } from "../core/dates.js";
@@ -11,7 +13,9 @@ import { openNote } from "../note/note.js";
 import { flushSave } from "../note/save.js";
 import { refreshReminders } from "../reminders/reminders.js";
 import { formatCanonicalTag, formatReminderLabel } from "../reminders/tags.js";
+import { openSettings } from "../shell/settings.js";
 import { refreshBoards } from "../shell/sidebar.js";
+import { startDictation } from "./dictation.js";
 import { createMeter } from "./meter.js";
 import { splitTitle, tomorrowMorning } from "./spoken.js";
 
@@ -19,15 +23,19 @@ const PHASE_HINTS = {
   loading: "Préparation...",
   listening: "Je t'écoute",
   dictating: "Je prends ta note. Dis « terminé » à la fin.",
+  confirming: "Dis « oui » pour valider, « non » pour ignorer.",
   thinking: "Je cherche dans tes notes...",
   speaking: "Espace pour m'interrompre",
   paused: "En pause. Espace pour reprendre.",
 };
 
+const TOUCH_HINTS = { speaking: "Touche le bouton pour m'interrompre", paused: "En pause. Touche le bouton pour reprendre." };
+
 const EXAMPLES = [
   "« Note que Paul préfère le mardi »",
   "« Prends une note », puis dicte et dis « terminé »",
   "« Qu'est-ce que j'ai noté sur le budget ? »",
+  "« Ajoute du lait à ma liste de courses »",
   "« Rappelle-moi demain à 9 h d'appeler Paul »",
   "« Annule » ou « stop »",
 ];
@@ -40,6 +48,9 @@ let phase = "closed";
 
 /** Null unless a note is being dictated over several utterances. */
 let draft = null;
+
+/** The changes shown on screen that wait for a yes, each with what draws its card again. */
+let proposed = [];
 let meter = null;
 let lastSaved = null;
 let threadId = null;
@@ -55,11 +66,14 @@ let speechRun = 0;
 const dialog = () => $("#voice-mode");
 const isOpen = () => phase !== "closed";
 
+const isPhone = () => Boolean(state.platform?.mobile);
+
 function setPhase(next) {
   phase = next;
   dialog().dataset.phase = next;
   const hint = $("#vm-hint");
-  if (hint) hint.textContent = PHASE_HINTS[next === "listening" && draft !== null ? "dictating" : next] ?? "";
+  const waiting = next !== "listening" ? next : draft !== null ? "dictating" : proposed.length ? "confirming" : next;
+  if (hint) hint.textContent = (isPhone() && TOUCH_HINTS[waiting]) || (PHASE_HINTS[waiting] ?? "");
   $("#vm-orb")?.setAttribute("aria-label", next === "listening" ? "Mettre en pause" : next === "paused" ? "Reprendre" : "Interrompre");
   if (next !== "listening") {
     $("#vm-orb")?.style.setProperty("--level", "0");
@@ -74,16 +88,19 @@ function setPhase(next) {
 const mute = (muted) => invoke("voice_session_mute", { muted }).catch(() => {});
 
 export async function openVoiceMode() {
-  if (state.platform?.mobile || isOpen()) return;
+  if (isOpen()) return;
   closeFloating();
   setPhase("loading");
   dialog().showModal();
   const current = run;
   try {
-    const engine = await invoke("voice_engine_status");
+    const { engine, has_key: hasKey, local } = await invoke("voice_engine_status");
     if (current !== run) return;
-    if (engine.ready) await startSession();
-    else renderInstall(engine);
+    // Who used the local model before Voxtral came, and has no key, has nothing to choose.
+    const usesLocal = Boolean(local) && (engine === "local" || (!engine && !hasKey && local.ready));
+    if (usesLocal ? local.ready : engine === "voxtral" && hasKey) await startSession();
+    else if (usesLocal) renderInstall(local);
+    else renderChoice(hasKey, local);
   } catch (error) {
     if (current === run) renderError(String(error));
   }
@@ -108,6 +125,7 @@ async function close() {
   run += 1;
   heard = [];
   draft = null;
+  proposed = [];
   lastSaved = null;
   stopAnswer();
   threadId = null;
@@ -129,9 +147,53 @@ function head() {
   );
 }
 
+const megabytes = (bytes) => `${Math.round(bytes / 1e6)} Mo`;
+
+function renderChoice(hasKey, local) {
+  setPhase("choice");
+  const pick = async (engine) => {
+    await saveVoiceEngine(engine);
+    retry();
+  };
+  const addKey = async () => {
+    await close();
+    openSettings("ai");
+  };
+  const option = (title, text, label, style, onclick) =>
+    el(
+      "li",
+      { class: "vm-engine" },
+      el("h3", { text: title }),
+      el("p", { class: "voice-message", text }),
+      el("button", { type: "button", class: `btn ${style}`, text: label, onclick }),
+    );
+  dialog().replaceChildren(
+    head(),
+    el(
+      "ul",
+      { class: "vm-engines" },
+      option(
+        "Voxtral, la voix de Mistral",
+        "Comprend mieux et répond avec une voix naturelle. Tes phrases et les réponses passent par OpenRouter et Mistral, qui ne les conservent pas. Moins d'un centime par échange, en plus du modèle de chat.",
+        hasKey ? "Utiliser Voxtral" : "Ajouter une clé OpenRouter",
+        "btn-primary",
+        hasKey ? () => pick("voxtral") : addKey,
+      ),
+      local &&
+        option(
+          "Sur cette machine",
+          `Ta voix ne sort pas d'ici.${local.ready ? "" : ` Il faut télécharger une fois le modèle vocal (${megabytes(local.bytes)}).`} Les réponses sont lues par la voix du système.`,
+          "Rester en local",
+          "btn-secondary",
+          () => pick("local"),
+        ),
+    ),
+  );
+}
+
 function renderInstall(engine) {
   setPhase("install");
-  const size = `${Math.round(engine.bytes / 1e6)} Mo`;
+  const size = megabytes(engine.bytes);
   const progress = el("progress", { class: "vm-progress", max: "100", value: "0", hidden: true, "aria-label": "Téléchargement" });
   const label = el("p", {
     class: "voice-message",
@@ -213,6 +275,7 @@ function say(text) {
   const spoken = plainText(text.replace(/```[\s\S]*?(```|$)/g, " ").replace(/https?:\/\/\S+/g, "")).trim();
   if (!spoken) return speech;
   const mine = speechRun;
+  invoke("voice_prepare", { text: spoken }).catch(() => {});
   speech = speech.then(async () => {
     if (mine !== speechRun) return;
     setPhase("speaking");
@@ -268,7 +331,7 @@ async function onHeard(text) {
 }
 
 async function handle(text, current) {
-  const command = await invoke("route_dictation", { text, dictating: draft !== null });
+  const command = await invoke("route_dictation", { text, dictating: draft !== null, confirming: proposed.length > 0 });
   if (current !== run) return;
   if (command.kind === "note" && draft !== null) return appendToDraft(command.text);
   if (command.kind === "stop") return close();
@@ -319,6 +382,16 @@ const ACTIONS = {
     lastSaved = null;
     await reply(message);
   },
+  async accept() {
+    for (const { proposal, onChange } of proposed) {
+      if (!(await applyProposal(proposal, onChange))) return reply("Je n'ai pas réussi à appliquer ce changement.");
+    }
+    await reply("C'est fait.");
+  },
+  async refuse() {
+    ignoreProposed();
+    await reply("D'accord, je ne change rien.");
+  },
   reminder: saveReminder,
   question: ask,
 };
@@ -340,16 +413,24 @@ async function saveNote(text) {
   return item;
 }
 
+const undoCreation = (id) => ({
+  message: "C'est annulé, la note est à la corbeille.",
+  undo: async () => {
+    await invoke("trash_item", { id });
+    await refreshBoards();
+    if (state.view !== "note") updateFeed();
+  },
+});
+
+function undoOf(proposal, { itemId, revisionId }) {
+  if (proposal.kind === "create_note") return undoCreation(itemId);
+  if (!revisionId) return null;
+  return { message: "C'est annulé, la note est revenue comme avant.", undo: () => restoreRevision(revisionId, itemId) };
+}
+
 async function confirmNote(text) {
   const item = await saveNote(text);
-  lastSaved = {
-    message: "C'est annulé, la note est à la corbeille.",
-    undo: async () => {
-      await invoke("trash_item", { id: item.id });
-      await refreshBoards();
-      if (state.view !== "note") updateFeed();
-    },
-  };
+  lastSaved = undoCreation(item.id);
   addTurn("brain", "C'est noté.", item);
   await say(`C'est noté : ${item.title}`);
 }
@@ -382,7 +463,28 @@ async function removeLine(id, line) {
   if (state.view !== "note") updateFeed();
 }
 
+function ignoreProposed() {
+  for (const { proposal, onChange } of proposed) ignoreProposal(proposal, onChange);
+}
+
+/** Shows a change on screen. Its buttons do the same as answering aloud. */
+function showProposal(proposal) {
+  const slot = el("li", { class: "vm-proposal" });
+  const onChange = (applied) => {
+    if (applied) lastSaved = undoOf(proposal, applied);
+    proposed = proposed.filter((entry) => entry.proposal !== proposal);
+    slot.replaceChildren(renderProposalCard(proposal, onChange));
+    if (phase === "listening") setPhase("listening");
+  };
+  slot.append(renderProposalCard(proposal, onChange));
+  proposed.push({ proposal, onChange });
+  const log = $("#vm-log");
+  log?.append(slot);
+  slot.scrollIntoView({ block: "nearest" });
+}
+
 async function ask(question, current) {
+  ignoreProposed();
   setPhase("thinking");
   await flushSave();
   const [scopeKind, scopeId] =
@@ -407,9 +509,12 @@ async function ask(question, current) {
       runId: mine.id,
     });
     if (answer !== mine) return;
-    mine.text = message.content;
+    const { content, proposals } = normalizeMessage(message);
+    mine.text = content;
     showAnswer(mine);
     say(mine.text.slice(mine.said));
+    proposals.forEach(showProposal);
+    if (proposals.length) say(`${content.trim() ? "" : `${proposals.map(({ title }) => title).join(", ")}. `}Je valide ?`);
     await speech;
   } catch (error) {
     if (answer !== mine) return;
@@ -442,13 +547,28 @@ function onDelta(chunk) {
   say(rest.slice(0, end));
 }
 
-export function bindVoiceMode() {
-  if (state.platform?.mobile) return;
-  document.body.classList.add("has-voice");
+/** On a phone, the button dictates until the user turns the assistant on. */
+const opensDictation = () => isPhone() && state.settings.voice_engine !== "voxtral";
+
+function labelVoiceButton() {
   const button = $("#voice-fab");
-  button.title = "Mode vocal (⌘⇧J)";
-  button.setAttribute("aria-label", "Mode vocal");
-  button.addEventListener("click", openVoiceMode);
+  button.title = isPhone() ? "" : "Mode vocal (⌘⇧J)";
+  button.setAttribute("aria-label", opensDictation() ? "Dicter une note ou un rappel" : "Mode vocal");
+}
+
+export async function saveVoiceEngine(engine) {
+  await invoke("set_pref", { key: "voice_engine", value: engine });
+  state.settings.voice_engine = engine;
+  labelVoiceButton();
+}
+
+export function bindVoiceMode() {
+  document.body.classList.add("has-voice");
+  labelVoiceButton();
+  $("#voice-fab").addEventListener("click", () => (opensDictation() ? startDictation() : openVoiceMode()));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && isPhone()) close();
+  });
   $("#nav-voice").addEventListener("click", openVoiceMode);
   dialog().addEventListener("cancel", (event) => {
     event.preventDefault();
@@ -460,6 +580,9 @@ export function bindVoiceMode() {
     if (!event.repeat) orbAction();
   });
   listen("voice-heard", ({ payload }) => onHeard(payload));
+  listen("voice-unheard", ({ payload }) => {
+    if (phase === "listening") $("#vm-hint").textContent = `Je n'ai pas pu t'écouter : ${payload}.`;
+  });
   listen("voice-level", ({ payload }) => {
     if (phase !== "listening") return;
     $("#vm-orb")?.style.setProperty("--level", payload.toFixed(2));

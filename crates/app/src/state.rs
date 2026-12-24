@@ -1,6 +1,6 @@
 use crate::mcp_client::Clients;
 use crate::secrets;
-use brain_core::{DEFAULT_BASE_URL, Item, OpenRouter, Store, SyncClient, pick_auto_backend};
+use brain_core::{DEFAULT_BASE_URL, Item, OpenRouter, Store, SyncClient, Voxtral, pick_auto_backend};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -12,6 +12,8 @@ pub(crate) const CHAT_BACKEND_SETTING: &str = "chat_backend";
 pub(crate) const CHAT_MODEL_SETTING: &str = "chat_model";
 pub(crate) const CHAT_CLI_MODEL_SETTING: &str = "chat_cli_model";
 pub(crate) const CHAT_BASE_URL_SETTING: &str = "chat_base_url";
+/// "local" or "voxtral". The interface writes it as a preference.
+const VOICE_ENGINE_SETTING: &str = "pref.voice_engine";
 const DEVICE_ID_SETTING: &str = "device_id";
 const EMBED_BATCH: usize = 32;
 
@@ -80,6 +82,23 @@ impl AppState {
         self.setting_or(CHAT_BASE_URL_SETTING, DEFAULT_BASE_URL)
     }
 
+    pub(crate) fn has_key(&self) -> bool {
+        lock(&self.api_key).as_deref().is_some_and(|key| !key.is_empty())
+    }
+
+    pub(crate) fn voice_engine(&self) -> Option<String> {
+        self.store().setting(VOICE_ENGINE_SETTING).ok().flatten()
+    }
+
+    /// The voice that understands and answers, once the user agreed to send the sound to Mistral.
+    pub(crate) fn voxtral(&self) -> Option<Voxtral> {
+        if self.voice_engine().as_deref() != Some("voxtral") {
+            return None;
+        }
+        let key = lock(&self.api_key).clone().filter(|key| !key.is_empty())?;
+        Some(Voxtral::new(self.http.clone(), key))
+    }
+
     /// The chat server runs on this machine, so it needs no key.
     pub(crate) fn has_local_api(&self) -> bool {
         let url = self.chat_base_url();
@@ -92,7 +111,7 @@ impl AppState {
             return "api".to_string();
         }
         match self.chat_backend().as_str() {
-            "auto" => pick_auto_backend(lock(&self.api_key).as_deref().is_some_and(|key| !key.is_empty()), self.has_local_api()),
+            "auto" => pick_auto_backend(self.has_key(), self.has_local_api()),
             configured => configured.to_string(),
         }
     }

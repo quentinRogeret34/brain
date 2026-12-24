@@ -21,6 +21,26 @@ pub(crate) fn platform_info() -> PlatformInfo {
     }
 }
 
+/// Opens a web address outside the app: the web view itself never opens a new window.
+#[tauri::command]
+pub(crate) fn open_link(url: String) -> CmdResult<()> {
+    let url = reqwest::Url::parse(&url).map_err(err)?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("Seules les adresses web peuvent s'ouvrir".into());
+    }
+    #[cfg(desktop)]
+    crate::desktop::open_in_browser(url.as_str())?;
+    #[cfg(target_os = "ios")]
+    {
+        use objc2_foundation::{MainThreadMarker, NSDictionary, NSString, NSURL};
+        let main = MainThreadMarker::new().ok_or("hors du fil principal")?;
+        let address = NSURL::URLWithString(&NSString::from_str(url.as_str())).ok_or("Adresse invalide")?;
+        let application = objc2_ui_kit::UIApplication::sharedApplication(main);
+        unsafe { application.openURL_options_completionHandler(&address, &NSDictionary::new(), None) };
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) fn quit(app: AppHandle) {
     app.exit(0);

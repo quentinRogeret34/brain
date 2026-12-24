@@ -339,6 +339,13 @@
   flex: none;
 }
 
+.conn-sign-in {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
 .conn-config-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -580,6 +587,10 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface-sunken);
   flex: none;
+}
+
+.mcp-presets:empty {
+  display: none;
 }
 
 .mcp-presets-head {

@@ -2,8 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Brain affiche tes réunions à côté de tes notes et répond à tes questions sur ton agenda.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Brain affiche tes réunions à côté de tes notes et répond à tes questions sur ton agenda. Il ne change rien dans tes calendriers.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Brain écoute quand tu dictes une note ou un rappel.</string>
+	<string>Brain écoute quand tu dictes une note ou un rappel, ou quand tu lui parles en mode vocal.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Brain transforme ta voix en texte pour créer tes notes et tes rappels.</string>
 </dict>

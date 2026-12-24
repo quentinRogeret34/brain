@@ -1,4 +1,5 @@
 import { bindBoardForm } from "./boards/actions.js";
+import { bindCalendar } from "./calendar/calendar.js";
 import { bindCanvas } from "./canvas/canvas.js";
 import { bindCanvasFiles } from "./canvas/files.js";
 import { bindCanvasNodes } from "./canvas/nodes.js";
@@ -127,6 +128,7 @@ async function boot() {
   syncMobileViewClasses();
   initChat($("#chat-panel"));
   refreshSyncStatus();
+  bindCalendar();
   await openReminderAlert();
   if (!platform?.mobile) startTourOnce();
   indexPending();

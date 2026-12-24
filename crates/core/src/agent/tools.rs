@@ -91,6 +91,21 @@ pub(super) fn tool_definitions() -> Vec<Value> {
         json!({
             "type": "function",
             "function": {
+                "name": "list_events",
+                "description": "Liste les réunions et événements des calendriers de l'utilisateur, du jour `from` au jour `to` inclus.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "from": { "type": "string", "description": "Premier jour, au format AAAA-MM-JJ." },
+                        "to": { "type": "string", "description": "Dernier jour, au format AAAA-MM-JJ." }
+                    },
+                    "required": ["from", "to"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
                 "name": "web_search",
                 "description": "Effectue une recherche web (DuckDuckGo) et retourne jusqu'à 5 résultats sourcés.",
                 "parameters": {
@@ -212,6 +227,7 @@ pub(super) fn tool_label(name: &str) -> &'static str {
         "get_backlinks" => "Liens entrants",
         "list_due_reviews" => "Notes à réviser",
         "list_reminders" => "Rappels planifiés",
+        "list_events" => "Agenda",
         "web_search" => "Recherche web",
         "propose_edit" => "Proposition de modification",
         "propose_insert" => "Proposition d'insertion",
@@ -233,6 +249,11 @@ pub(super) fn summarize_tool_call(name: &str, args: &Value) -> String {
         "list_boards" => "Chargement des boards…".into(),
         "list_due_reviews" => "Vérification des révisions…".into(),
         "list_reminders" => "Vérification des rappels…".into(),
+        "list_events" => match (optional_str(args, "from"), optional_str(args, "to")) {
+            (Some(from), Some(to)) if from != to => format!("Du {} au {}", truncate_chars(from, 10), truncate_chars(to, 10)),
+            (Some(day), _) => format!("Le {}", truncate_chars(day, 10)),
+            _ => "Lecture de l'agenda…".into(),
+        },
         "propose_edit" | "propose_insert" | "propose_note" | "propose_board" | "propose_classify" => {
             optional_str(args, "summary")
                 .map(|s| truncate_chars(s, 80))
@@ -270,6 +291,10 @@ pub(super) fn summarize_tool_result(name: &str, value: &Value) -> String {
             let count = count_items(value);
             format!("{count} rappel(s)")
         }
+        "list_events" => {
+            let count = count_items(value);
+            format!("{count} événement(s)")
+        }
         "web_search" => {
             if value.get("warning").is_some() {
                 "Recherche web indisponible".into()
@@ -293,7 +318,7 @@ fn count_items(value: &Value) -> usize {
     if let Some(arr) = value.as_array() {
         return arr.len();
     }
-    for key in ["items", "results", "notes", "boards"] {
+    for key in ["items", "results", "notes", "boards", "backlinks", "due", "reminders", "events"] {
         if let Some(arr) = value.get(key).and_then(Value::as_array) {
             return arr.len();
         }

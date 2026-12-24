@@ -1,4 +1,6 @@
+import { scrollToBottom } from "../chat/messages.js";
 import { isChatOpen, toggleChat } from "../chat/panel.js";
+import { chat } from "../chat/state.js";
 import { $ } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { editor } from "../note/editor.js";
@@ -34,7 +36,8 @@ export function applyMobilePlatformCopy(mobile) {
   if ($("#about-reminders")) $("#about-reminders").textContent = "Programmés, même app fermée";
   $("#chat-engine-hint").textContent = "Le chat passe par OpenRouter, ou par un serveur Ollama de ton réseau.";
   $("#chat-url-hint").textContent = "Par défaut OpenRouter. Pour Ollama, l'adresse de l'ordinateur sur ton réseau, par exemple http://192.168.1.20:11434/v1.";
-  $("#connectors-hint").textContent = "GitHub, GitLab, Google Drive, Notion, Linear, Jira et serveurs MCP en ligne.";
+  $("#connectors-hint").textContent = "Agendas (Apple, Google, iCloud, Outlook, iCal), GitHub, GitLab, Google Drive, Notion, Linear, Jira et serveurs MCP en ligne.";
+  $("#voice-engine [value='local']").textContent = "Dictée d'iOS, sans assistant";
   SETTINGS_SECTIONS.general.sub = "Thème visuel de l'espace de travail.";
   SETTINGS_SECTIONS.ai.sub = "Modèle de chat, embeddings et clé OpenRouter.";
   SETTINGS_SECTIONS.integrations.title = "Intégrations";
@@ -83,6 +86,7 @@ function runMobileEditorAction(action) {
 }
 
 function revealFocusedField() {
+  if (isChatOpen() && chat.messages.length) return scrollToBottom(true);
   if (editor?.view?.hasFocus) editor.view.dispatch({ scrollIntoView: true });
   else document.activeElement?.scrollIntoView?.({ block: "nearest" });
 }

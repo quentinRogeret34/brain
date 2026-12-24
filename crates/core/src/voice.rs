@@ -154,6 +154,10 @@ pub enum SpokenCommand {
     StartNote,
     /// Close the dictated note, after adding the words said before the closing phrase.
     EndNote(String),
+    /// Apply the change that Brain just proposed.
+    Accept,
+    /// Drop the change that Brain just proposed.
+    Refuse,
     Note(String),
     Reminder(String),
     Question(String),
@@ -185,12 +189,26 @@ const QUESTION_STARTS: &[&str] = &[
     "trouve", "retrouve", "explique", "liste", "dis moi", "donne moi", "parle moi", "montre moi", "lis moi", "compare",
     "question", "j'ai une question",
 ];
+/// Verbs that ask for a change in the notes, as opposed to something to write down.
+const CHANGE_STARTS: &[&str] = &[
+    "ajoute", "ajoutes", "rajoute", "modifie", "corrige", "complete", "remplace", "renomme", "reformule", "reecris",
+    "deplace", "classe", "range la note", "range cette note", "epingle", "archive", "mets a jour", "cree un board",
+    "cree un tableau",
+];
+const ACCEPT_PHRASES: &[&str] = &[
+    "ok", "okay", "d'accord", "c'est bon", "c'est ca", "c'est parfait", "parfait", "tres bien", "vas-y", "vas y", "allez-y",
+    "allez y", "valide", "je valide", "tu peux valider", "confirme", "je confirme", "applique", "fais-le", "fais le",
+    "ca marche", "ca me va", "bien sur",
+];
+const REFUSE_PHRASES: &[&str] =
+    &["laisse tomber", "laisse", "ignore", "pas maintenant", "surtout pas", "pas du tout", "oublie", "ne fais rien"];
 const ASKED_WORDS: &[&str] = &[
     "ce que", "ce qu'on", "ce qu'il", "ce qui", "quel", "quelle", "quels", "quelles", "comment", "pourquoi", "combien",
     "qui", "ou",
 ];
 
-pub fn route_speech(text: &str, dictating: bool, now: DateTime<Local>) -> SpokenCommand {
+/// What to do with an utterance. `confirming` tells that Brain just asked to validate a change.
+pub fn route_speech(text: &str, dictating: bool, confirming: bool, now: DateTime<Local>) -> SpokenCommand {
     let original = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let spoken = original.replace("-moi", " moi").replace("-tu", " tu").replace("-ce", " ce");
     // French typography isolates "?" and ":" as their own words.
@@ -217,6 +235,9 @@ pub fn route_speech(text: &str, dictating: bool, now: DateTime<Local>) -> Spoken
     }
     if is_one_of(STOP_PHRASES) {
         return SpokenCommand::Stop;
+    }
+    if confirming && let Some(answer) = read_confirmation(&norm) {
+        return answer;
     }
     if is_one_of(CANCEL_PHRASES) {
         return SpokenCommand::Cancel;
@@ -246,10 +267,26 @@ pub fn route_speech(text: &str, dictating: bool, now: DateTime<Local>) -> Spoken
         }
         return SpokenCommand::Question(original);
     }
-    if original.ends_with('?') || longest(QUESTION_STARTS).is_some() {
-        return SpokenCommand::Question(original);
+    // Whatever else is said about a proposal asks to change it.
+    let asks = original.ends_with('?') || longest(QUESTION_STARTS).is_some() || longest(CHANGE_STARTS).is_some();
+    if asks || confirming { SpokenCommand::Question(original) } else { SpokenCommand::Note(original) }
+}
+
+fn read_confirmation(norm: &[String]) -> Option<SpokenCommand> {
+    let polite = ["merci", "s'il", "te", "plait", "alors"];
+    let words: Vec<&str> = norm.iter().map(String::as_str).filter(|word| !polite.contains(word)).collect();
+    let after = |opening: &str| words.iter().skip_while(|word| **word == opening).copied().collect::<Vec<_>>().join(" ");
+    let answers = |opening: &str, phrases: &[&str]| {
+        let rest = after(opening);
+        phrases.contains(&rest.as_str()) || (rest.is_empty() && words.first() == Some(&opening))
+    };
+    if answers("oui", ACCEPT_PHRASES) {
+        Some(SpokenCommand::Accept)
+    } else if answers("non", REFUSE_PHRASES) || answers("non", CANCEL_PHRASES) {
+        Some(SpokenCommand::Refuse)
+    } else {
+        None
     }
-    SpokenCommand::Note(original)
 }
 
 fn hm(hour: u32, minute: u32) -> NaiveTime {
@@ -698,7 +735,7 @@ mod tests {
     #[test]
     fn routes_hands_free_speech() {
         use SpokenCommand::*;
-        let route = |said: &str| route_speech(said, false, monday());
+        let route = |said: &str| route_speech(said, false, false, monday());
         let note = |said: &str, text: &str| assert_eq!(route(said), Note(text.into()), "{said}");
         let question = |said: &str| assert_eq!(route(said), Question(said.into()), "{said}");
         let reminder = |said: &str| assert_eq!(route(said), Reminder(said.into()), "{said}");
@@ -721,15 +758,37 @@ mod tests {
         reminder("Est-ce que tu peux me rappeler dans 2 heures de relancer Julie ?");
         reminder("Rappelle-moi d'acheter du pain");
 
+        question("Ajoute du lait à ma liste de courses.");
+        question("Renomme la note budget en budget 2027.");
+        note("Ajoute une note : appeler Julie", "Appeler Julie");
+
         assert_eq!(route("Stop."), Stop);
         assert_eq!(route("Merci, c'est tout."), Stop);
         assert_eq!(route("Annule ça !"), Cancel);
+        assert_eq!(route("Oui, vas-y."), Note("Oui, vas-y.".into()));
+    }
+
+    #[test]
+    fn a_proposal_is_only_applied_on_a_clear_yes() {
+        use SpokenCommand::*;
+        let route = |said: &str| route_speech(said, false, true, monday());
+        for said in ["Oui.", "Oui, vas-y !", "Ok, merci.", "C'est bon.", "Je valide.", "Oui oui, d'accord."] {
+            assert_eq!(route(said), Accept, "{said}");
+        }
+        for said in ["Non.", "Non merci.", "Annule.", "Non, laisse tomber.", "Pas maintenant."] {
+            assert_eq!(route(said), Refuse, "{said}");
+        }
+        for said in ["Oui mais mets plutôt lundi.", "C'est pas bon.", "Bon.", "Non, dans l'autre note.", "Plutôt mardi."] {
+            assert_eq!(route(said), Question(said.into()), "{said}");
+        }
+        assert_eq!(route("Stop."), Stop);
+        assert_eq!(route("Note que Paul est d'accord."), Note("Paul est d'accord".into()));
     }
 
     #[test]
     fn a_dictated_note_keeps_everything_until_closed() {
         use SpokenCommand::*;
-        let route = |said: &str| route_speech(said, true, monday());
+        let route = |said: &str| route_speech(said, true, false, monday());
         for said in ["Pourquoi changer de fournisseur ?", "Rappelle-moi le contexte.", "Le projet est terminé."] {
             assert_eq!(route(said), Note(said.into()));
         }
