@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.1 - 2026-12-24
+
+- « Connecteurs » a sa place dans la barre latérale, au-dessus de Réglages. Tes agendas et tes outils sont à un clic, sur Mac comme sur iPhone.
+- Notes : le rond animé des notes proches disparaît, on aurait dit un chargement sans fin. Le point bleu sur l'étoile « Contexte IA » suffit.
+- Réglages > Intégrations : une commande à copier pour chaque agent (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, VS Code). Claude Code et Gemini CLI voient maintenant Brain dans tous tes dossiers, plus seulement dans celui où tu lances la commande.
+
 ## 0.14.0 - 2026-12-24
 
 - Mode vocal : parle à Brain avec Voxtral, la voix de Mistral, grâce à ta clé OpenRouter. Il comprend mieux et répond avec une voix naturelle. Whisper, qui n'envoie rien, reste au choix dans Réglages > IA & Modèles.
