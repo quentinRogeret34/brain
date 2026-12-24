@@ -107,6 +107,10 @@
         </div>
 
         <div class="sidebar-foot">
+          <button class="nav-item" id="open-connectors">
+            <svg class="icon" aria-hidden="true"><use href="#i-plug" /></svg>
+            <span class="nav-label">Connecteurs</span>
+          </button>
           <button class="nav-item" id="open-settings" title="Réglages (⌘,)">
             <svg class="icon" aria-hidden="true"><use href="#i-settings" /></svg>
             <span class="nav-label">Réglages</span>
@@ -526,7 +530,7 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-cloud" /></svg>
                 <span class="nav-label">Synchronisation</span>
               </button>
-              <button type="button" class="nav-item settings-tab" role="tab" aria-selected="false" data-settings-tab="integrations">
+              <button type="button" class="nav-item settings-tab desktop-only" role="tab" aria-selected="false" data-settings-tab="integrations">
                 <svg class="icon" aria-hidden="true"><use href="#i-plug" /></svg>
                 <span class="nav-label">Intégrations</span>
               </button>
@@ -719,30 +723,20 @@
                 <div class="settings-card desktop-only">
                   <div class="settings-card-head">
                     <h4 class="settings-card-title">Serveur MCP de Brain</h4>
-                    <span class="field-hint" id="mcp-server-hint">Donne accès à tes notes et rappels à Claude Code, Claude Desktop ou un autre agent.</span>
+                    <span class="field-hint" id="mcp-server-hint">Donne accès à tes notes et rappels à l'agent IA de ton choix.</span>
                   </div>
                   <div class="field">
-                    <span class="field-label">Ligne de commande</span>
-                    <div class="mcp-snippet">
-                      <code id="mcp-command"></code>
-                      <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-command">Copier</button>
-                    </div>
+                    <span class="field-label">À lancer une fois dans le terminal</span>
+                    <div id="mcp-commands"></div>
                   </div>
                   <div class="field">
-                    <span class="field-label">Configuration JSON</span>
+                    <span class="field-label">Claude Desktop, Cursor et les autres apps</span>
+                    <span class="field-hint">À coller dans le fichier de configuration MCP de l'app.</span>
                     <div class="mcp-snippet">
                       <code id="mcp-json"></code>
                       <button type="button" class="btn btn-secondary btn-sm" id="mcp-copy-json">Copier</button>
                     </div>
                   </div>
-                </div>
-
-                <div class="settings-card settings-card-inline">
-                  <div>
-                    <h4 class="settings-card-title">Connecteurs externes</h4>
-                    <p class="field-hint" id="connectors-hint">Agendas (Apple, Google, iCloud, Outlook, iCal), GitHub, GitLab, Git local, Google Drive, Notion, Linear, Jira et serveurs MCP personnalisés.</p>
-                  </div>
-                  <button type="button" class="btn btn-secondary btn-sm" id="open-connectors">Gérer</button>
                 </div>
               </section>
 

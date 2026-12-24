@@ -127,10 +127,10 @@ Pour les liens IA et les agents, ajoute ta clé [OpenRouter](https://openrouter.
 
 ### Brain comme serveur MCP
 
-Le binaire `brain-mcp` est livré dans l'app (`Brain.app/Contents/MacOS/brain-mcp`). Réglages affiche la commande exacte à copier. Pour Claude Code :
+Le binaire `brain-mcp` est livré dans l'app (`Brain.app/Contents/MacOS/brain-mcp`). Réglages > Intégrations affiche la commande exacte à copier pour chaque agent. Pour Claude Code :
 
 ```sh
-claude mcp add brain -- /Applications/Brain.app/Contents/MacOS/brain-mcp
+claude mcp add -s user brain -- /Applications/Brain.app/Contents/MacOS/brain-mcp
 ```
 
 Pour Claude Desktop, dans `claude_desktop_config.json` :
@@ -149,7 +149,7 @@ Le serveur lit la même base que l'app (variable `BRAIN_DB` pour en utiliser une
 
 ### Brain comme client MCP
 
-Réglages > Intégrations > Connecteurs externes : ajoute un serveur en commande locale (`npx`, `uvx`, `docker`...) ou en HTTP (Streamable HTTP). Les jetons et variables d'environnement vont dans le trousseau. Choisis un outil, remplis le formulaire généré depuis son schéma, puis crée une note avec le résultat ou insère-le dans la note ouverte.
+« Connecteurs », en bas de la barre latérale : ajoute un serveur en commande locale (`npx`, `uvx`, `docker`...) ou en HTTP (Streamable HTTP). Les jetons et variables d'environnement vont dans le trousseau. Choisis un outil, remplis le formulaire généré depuis son schéma, puis crée une note avec le résultat ou insère-le dans la note ouverte.
 
 ## Développement
 

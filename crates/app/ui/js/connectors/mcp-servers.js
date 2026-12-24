@@ -10,14 +10,37 @@ import { renderHub } from "./hub.js";
 
 export const connectors = { servers: [], selected: null, tools: [], tool: null, lastResult: null };
 
+const agentCommands = (path) => [
+  ["Claude Code", `claude mcp add -s user brain -- "${path}"`],
+  ["Codex CLI", `codex mcp add brain -- "${path}"`],
+  ["Gemini CLI", `gemini mcp add -s user brain "${path}"`],
+  ["Antigravity", `agy mcp add brain "${path}"`],
+  ["OpenCode", `opencode mcp add --global brain -- "${path}"`],
+  ["VS Code", `code --add-mcp '${JSON.stringify({ name: "brain", command: path })}'`],
+];
+
 export async function renderMcpServerInfo() {
   const info = await call("mcp_server_info");
-  const command = `claude mcp add brain -- "${info.path}"`;
-  const config = JSON.stringify({ mcpServers: { brain: { command: info.path } } }, null, 2);
-  $("#mcp-command").textContent = command;
-  $("#mcp-json").textContent = config;
+  $("#mcp-commands").replaceChildren(
+    ...agentCommands(info.path).map(([agent, command]) =>
+      el(
+        "div",
+        { class: "mcp-snippet mcp-command" },
+        el("span", { class: "mcp-command-agent", text: agent }),
+        el("code", { text: command, title: command }),
+        el("button", {
+          type: "button",
+          class: "btn btn-secondary btn-sm",
+          "aria-label": `Copier la commande pour ${agent}`,
+          text: "Copier",
+          onclick: () => copyText(command, `Commande pour ${agent} copiée`),
+        }),
+      ),
+    ),
+  );
+  $("#mcp-json").textContent = JSON.stringify({ mcpServers: { brain: { command: info.path } } }, null, 2);
   $("#mcp-server-hint").textContent = info.exists
-    ? "Donne accès à tes notes à Claude Code (commande), Claude Desktop ou un autre agent (configuration JSON)."
+    ? "Donne accès à tes notes et rappels à l'agent IA de ton choix."
     : "Le binaire brain-mcp n'est pas encore compilé : lance « cargo build -p brain-mcp » puis rouvre les réglages.";
 }
 
@@ -345,9 +368,8 @@ function toolRunner(server, tool) {
 }
 
 export function bindMcpServers() {
-  $("#mcp-copy-command").addEventListener("click", () => copyText($("#mcp-command").textContent, "Commande copiée"));
   $("#mcp-copy-json").addEventListener("click", () => copyText($("#mcp-json").textContent, "Configuration copiée"));
-  $("#open-connectors").addEventListener("click", openConnectors);
+  $("#open-connectors").addEventListener("click", () => openConnectors());
   $("#connectors-close").addEventListener("click", () => $("#connectors").close());
   $("#mcp-add").addEventListener("click", () => {
     connectors.selected = "new";

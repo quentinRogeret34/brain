@@ -116,7 +116,7 @@ impl AgentToolbox for StoreToolbox {
     fn list_events(&self, from: NaiveDate, to: NaiveDate) -> anyhow::Result<serde_json::Value> {
         let store = lock(&self.store);
         if installed_calendars(&store).is_empty() {
-            anyhow::bail!("aucun calendrier connecté : l'utilisateur peut en ajouter un dans Réglages > Intégrations > Connecteurs externes");
+            anyhow::bail!("aucun calendrier connecté : l'utilisateur peut en ajouter un dans « Connecteurs », en bas de la barre latérale");
         }
         Ok(serde_json::json!({ "events": describe_events(&store, from, to)? }))
     }

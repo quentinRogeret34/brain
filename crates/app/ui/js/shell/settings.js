@@ -30,7 +30,7 @@ export const SETTINGS_SECTIONS = {
   },
   integrations: {
     title: "Intégrations & MCP",
-    sub: "Expose Brain aux agents IA et connecte tes outils externes.",
+    sub: "Donne accès à Brain à tes agents IA.",
   },
   app: {
     title: "Application",

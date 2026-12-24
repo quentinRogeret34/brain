@@ -36,12 +36,9 @@ export function applyMobilePlatformCopy(mobile) {
   if ($("#about-reminders")) $("#about-reminders").textContent = "Programmés, même app fermée";
   $("#chat-engine-hint").textContent = "Le chat passe par OpenRouter, ou par un serveur Ollama de ton réseau.";
   $("#chat-url-hint").textContent = "Par défaut OpenRouter. Pour Ollama, l'adresse de l'ordinateur sur ton réseau, par exemple http://192.168.1.20:11434/v1.";
-  $("#connectors-hint").textContent = "Agendas (Apple, Google, iCloud, Outlook, iCal), GitHub, GitLab, Google Drive, Notion, Linear, Jira et serveurs MCP en ligne.";
   $("#voice-engine [value='local']").textContent = "Dictée d'iOS, sans assistant";
   SETTINGS_SECTIONS.general.sub = "Thème visuel de l'espace de travail.";
   SETTINGS_SECTIONS.ai.sub = "Modèle de chat, embeddings et clé OpenRouter.";
-  SETTINGS_SECTIONS.integrations.title = "Intégrations";
-  SETTINGS_SECTIONS.integrations.sub = "Connecte tes outils externes.";
   SETTINGS_SECTIONS.app.sub = "Stockage local et confidentialité.";
 }
 

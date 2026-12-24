@@ -21,6 +21,18 @@
   overflow: auto;
 }
 
+.mcp-command-agent {
+  flex: none;
+  width: 88px;
+  font-size: var(--text-sm);
+}
+
+.mcp-command code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .dialog {
   max-height: 90vh;
   overflow-y: auto;
