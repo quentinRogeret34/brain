@@ -186,13 +186,20 @@ Pousser le tag à la main (`git tag v0.1.0 && git push origin v0.1.0`) laisse Gi
 
 ```
 crates/
-  core/   bibliothèque partagée : SQLite (FTS5, migrations), embeddings OpenRouter,
-          liens wiki, boards, canvas, dessins, agents, synchronisation
+  core/   bibliothèque partagée
+    store/       base SQLite : schéma et migrations, puis un fichier par sujet
+                 (notes, boards, recherche, embeddings, révisions, fusion...)
+    agent/       chat : outils proposés au modèle, boucle de tours, streaming, citations
+    sync/        un fichier par stockage (Gist, S3, WebDAV, Google Drive, dossier)
+    connectors/  un fichier par service (GitHub, GitLab, Notion, Linear...)
   app/    app Tauri 2
-    src/  commandes Tauri, client MCP, mode vocal (micro, Whisper, voix du système)
-    ui/   front (HTML, CSS, JS) : app.js, canvas.js, diagrams.js, chat.js, sync.js,
-          connectors.js ; tokens.css + style.css forment le design system
-    web/  sources des bundles (CodeMirror, Mermaid, Excalidraw) et build esbuild
+    src/  commands/ (commandes appelées par le front), chat/ (moteurs du chat), rappels,
+          client MCP, mode vocal (micro, Whisper, voix du système)
+    ui/   front sans étape de build
+      js/   modules ES, un dossier par partie : core, shell, boards, feed, note, home,
+            reminders, chat, connectors, sync, diagrams, canvas, voice ; main.js lance tout
+      css/  tokens.css et un fichier par partie, dans l'ordre d'index.html
+    web/  sources des bundles (CodeMirror, Mermaid, Excalidraw), build esbuild, lint et tests
   mcp/    binaire brain-mcp : serveur MCP stdio (JSON-RPC, sans SDK)
 docs/     captures du README
 DESIGN.md design system : tokens, composants, thèmes

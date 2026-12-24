@@ -1,0 +1,235 @@
+.note-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.note-bar {
+  container: note-bar / inline-size;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: 52px;
+  flex: none;
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.day-nav {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.crumb-path {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.crumb-path .icon {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.crumb-link {
+  min-width: 0;
+  height: var(--control-sm);
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.crumb-link:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
+.crumb-board {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: var(--control-sm);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.crumb-board:hover {
+  background: var(--surface-active);
+}
+
+.crumb-board > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.crumb-board .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-secondary);
+}
+
+.crumb-title {
+  flex-shrink: 100;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.note-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  padding: 0 var(--space-1);
+}
+
+.tool-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--space-2);
+  background: var(--border-strong);
+}
+
+#ai-toggle {
+  position: relative;
+}
+
+#ai-toggle.has-signal::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ai);
+}
+
+.note-scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.note-doc {
+  --base-width: calc(var(--reading-width) + 2 * var(--space-8));
+  max-width: calc(var(--base-width) + (100% - var(--base-width)) * var(--page-stretch));
+  margin: 0 auto;
+  padding: var(--space-16) var(--space-8) 160px;
+  display: flex;
+  flex-direction: column;
+}
+
+.note-title,
+.note-body {
+  width: 100%;
+  border: none;
+  background: transparent;
+  resize: none;
+  outline: none;
+  padding: 0;
+  overflow: hidden;
+  caret-color: var(--accent);
+}
+
+/* WebKit positions editor tooltips absolutely, so clipping here would cut the format bar. */
+.note-body {
+  overflow: visible;
+}
+
+.note-title::placeholder,
+.note-body::placeholder {
+  color: var(--text-muted);
+}
+
+.note-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-3xl);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  margin-bottom: var(--space-5);
+}
+
+.note-body {
+  min-height: 50vh;
+  font-size: var(--text-note);
+  line-height: 1.7;
+  letter-spacing: -0.011em;
+  color: var(--text-body);
+}
+
+.ai-dots {
+  position: absolute;
+  top: calc(52px + var(--space-5));
+  right: var(--space-6);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  z-index: 1;
+}
+
+.ai-dots i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px;
+  border-radius: 50%;
+  background: var(--ai);
+  transform: rotate(calc(var(--n) * 60deg)) translateY(-8px);
+  animation: dot-breathe 1.8s var(--ease-out) infinite;
+  animation-delay: calc(var(--n) * 0.15s);
+}
+
+.ai-dots i:nth-child(1) { --n: 0; }
+.ai-dots i:nth-child(2) { --n: 1; }
+.ai-dots i:nth-child(3) { --n: 2; }
+.ai-dots i:nth-child(4) { --n: 3; }
+.ai-dots i:nth-child(5) { --n: 4; }
+.ai-dots i:nth-child(6) { --n: 5; }
+
+@keyframes dot-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}

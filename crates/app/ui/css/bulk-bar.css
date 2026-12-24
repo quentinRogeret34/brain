@@ -1,0 +1,135 @@
+.bulkbar,
+.focus-chip {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-5);
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4);
+  border-radius: var(--radius-pill);
+  background: var(--inverse-surface);
+  color: var(--inverse-text);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm);
+  animation: float-in var(--dur) var(--ease-out);
+}
+
+.bulk-count {
+  margin-right: var(--space-2);
+  font-weight: 500;
+}
+
+.bulk-close {
+  color: var(--inverse-muted);
+}
+
+.bulk-close:hover {
+  background: var(--inverse-raised);
+  color: var(--inverse-text);
+}
+
+.focus-chip {
+  position: fixed;
+  gap: var(--space-3);
+}
+
+.focus-mode .app {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sidebar-toggle {
+  margin-left: auto;
+}
+
+/* Keeps the navigation to about a third of the menu, and the boards to two thirds. */
+@media (min-width: 769px) and (max-height: 900px) {
+  .nav {
+    padding-bottom: var(--space-3);
+  }
+
+  .nav .nav-item {
+    height: 28px;
+  }
+}
+
+/* Wide enough for the macOS window buttons, which sit over the sidebar. */
+@media (min-width: 769px) {
+  .sidebar-collapsed {
+    --sidebar-width: 84px;
+  }
+
+  .sidebar-collapsed :is(.brand-name, .brand .chip, .sidebar .kbd, .sidebar .nav-count, .sidebar-scroll) {
+    display: none;
+  }
+
+  .sidebar-collapsed .brand {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .sidebar-collapsed .sidebar-toggle {
+    margin-left: 0;
+  }
+
+  .sidebar-collapsed .sidebar .nav-item {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .sidebar-collapsed .sidebar .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    flex: none;
+    clip-path: inset(50%);
+  }
+
+  .sidebar-collapsed .sidebar .nav {
+    border-bottom: 0;
+  }
+
+  .sidebar-collapsed .sidebar-foot {
+    margin-top: auto;
+  }
+}
+
+.focus-mode .sidebar,
+.focus-mode .note-bar,
+.focus-mode .tabs,
+.focus-mode .inspector,
+.focus-mode .ai-dots,
+.focus-mode .ai-heads {
+  display: none !important;
+}
+
+.focus-mode .panel {
+  margin: var(--space-2);
+}
+
+.focus-mode .note-doc {
+  padding-bottom: 45vh;
+}
+
+.focus-mode .note-body .cm-line {
+  transition: opacity var(--dur) var(--ease-out);
+}
+
+.focus-mode .note-body .cm-line:not(.cm-active-line) {
+  opacity: 0.34;
+}
+
+.focus-mode .note-body .cm-content:hover .cm-line:not(.cm-active-line) {
+  opacity: 0.6;
+}
+
+.focus-mode .note-links {
+  opacity: 0.34;
+  transition: opacity var(--dur) var(--ease-out);
+}
+
+.focus-mode .note-links:hover {
+  opacity: 1;
+}

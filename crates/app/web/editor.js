@@ -268,7 +268,7 @@ class TaskWidget extends WidgetType {
 }
 
 class MentionChipWidget extends WidgetType {
-  constructor({ connector, kind, title, url, from, to }) {
+  constructor({ connector, kind, title, url, from, to, createChip }) {
     super();
     this.connector = connector;
     this.kind = kind;
@@ -276,6 +276,7 @@ class MentionChipWidget extends WidgetType {
     this.url = url || null;
     this.from = from;
     this.to = to;
+    this.createChip = createChip;
   }
   eq(other) {
     return (
@@ -286,20 +287,7 @@ class MentionChipWidget extends WidgetType {
     );
   }
   toDOM(view) {
-    let chip;
-    if (typeof window !== "undefined" && window.BrainConnectors?.createMentionChip) {
-      chip = window.BrainConnectors.createMentionChip({
-        connector: this.connector,
-        kind: this.kind,
-        title: this.title,
-        url: this.url,
-        editable: true,
-      });
-    } else {
-      chip = document.createElement("span");
-      chip.className = `mention-chip is-conn-${this.connector} is-kind-${this.kind}`;
-      chip.textContent = this.title;
-    }
+    const chip = this.createChip({ connector: this.connector, kind: this.kind, title: this.title, url: this.url, editable: true });
     chip.addEventListener("mousedown", (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -320,22 +308,19 @@ class MentionChipWidget extends WidgetType {
 }
 
 class ReminderChipWidget extends WidgetType {
-  constructor({ raw, inner, done, onClick }) {
+  constructor({ raw, inner, done, onClick, describe }) {
     super();
     this.raw = raw;
     this.inner = inner;
     this.done = done;
     this.onClick = onClick;
+    this.describe = describe;
   }
   eq(other) {
     return other.raw === this.raw && other.done === this.done;
   }
   toDOM(view) {
-    const info =
-      typeof window !== "undefined" && window.BrainReminders?.describeTag
-        ? window.BrainReminders.describeTag(this.inner, this.done)
-        : { label: this.inner, state: "upcoming", recurrence: null };
-
+    const info = this.describe(this.inner, this.done);
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = `cm-reminder is-${info.state}`;
@@ -403,7 +388,7 @@ function fenceStateBefore(doc, pos) {
   return inFence;
 }
 
-function buildDecorations(view, isResolved, onReminderClick) {
+function buildDecorations(view, { isResolved, onReminderClick, describeReminder, createMentionChip }) {
   const marks = [];
   const doc = view.state.doc;
   const hidden = Decoration.replace({});
@@ -474,6 +459,7 @@ function buildDecorations(view, isResolved, onReminderClick) {
                 inner: match[1].trim(),
                 done: lineDone,
                 onClick: onReminderClick,
+                describe: describeReminder,
               }),
             }).range(start, end),
           );
@@ -510,6 +496,7 @@ function buildDecorations(view, isResolved, onReminderClick) {
                 url: match[4],
                 from: start,
                 to: end,
+                createChip: createMentionChip,
               }),
             }).range(start, end),
           );
@@ -529,6 +516,7 @@ function buildDecorations(view, isResolved, onReminderClick) {
                 url: null,
                 from: start,
                 to: end,
+                createChip: createMentionChip,
               }),
             }).range(start, end),
           );
@@ -552,6 +540,7 @@ function buildDecorations(view, isResolved, onReminderClick) {
                 url: imgUrl,
                 from: start,
                 to: end,
+                createChip: createMentionChip,
               }),
             }).range(start, end),
           );
@@ -574,16 +563,16 @@ function buildDecorations(view, isResolved, onReminderClick) {
   return Decoration.set(marks, true);
 }
 
-function decorations(isResolved, onReminderClick) {
+function decorations(hooks) {
   return ViewPlugin.fromClass(
     class {
       constructor(view) {
-        this.decorations = buildDecorations(view, isResolved, onReminderClick);
+        this.decorations = buildDecorations(view, hooks);
       }
       update(update) {
         const forced = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLinks)));
         if (update.docChanged || update.viewportChanged || update.selectionSet || forced) {
-          this.decorations = buildDecorations(update.view, isResolved, onReminderClick);
+          this.decorations = buildDecorations(update.view, hooks);
         }
       }
     },
@@ -812,7 +801,7 @@ const MENTION_KIND_LABELS = {
   file: "fichier",
 };
 
-function mentionSource(searchResources, onOpenReminderPicker) {
+function mentionSource(searchResources, completeReminder, onOpenReminderPicker) {
   return async (context) => {
     const match = context.matchBefore(/(?:^|\s)@(?:(?:rappel|remind|reminder)(?:\s+[^\n@]*)?|[^\s@]*)$/);
     if (!match) return null;
@@ -821,28 +810,24 @@ function mentionSource(searchResources, onOpenReminderPicker) {
     const raw = match.text.slice(atOffset + 1);
 
     const reminderOptions = [];
-    const helper = typeof window !== "undefined" ? window.BrainReminders : null;
-    if (helper?.completeQuery) {
-      const items = helper.completeQuery(raw) || [];
-      for (const item of items) {
-        reminderOptions.push({
-          label: item.label,
-          detail: item.detail,
-          type: "keyword",
-          apply: (view, _completion, start, end) => {
-            if (item.pick) {
-              view.dispatch({ changes: { from: start, to: end, insert: "" } });
-              onOpenReminderPicker?.(start);
-              return;
-            }
-            const insert = `${item.insert} `;
-            view.dispatch({
-              changes: { from: start, to: end, insert },
-              selection: { anchor: start + insert.length },
-            });
-          },
-        });
-      }
+    for (const item of completeReminder(raw)) {
+      reminderOptions.push({
+        label: item.label,
+        detail: item.detail,
+        type: "keyword",
+        apply: (view, _completion, start, end) => {
+          if (item.pick) {
+            view.dispatch({ changes: { from: start, to: end, insert: "" } });
+            onOpenReminderPicker?.(start);
+            return;
+          }
+          const insert = `${item.insert} `;
+          view.dispatch({
+            changes: { from: start, to: end, insert },
+            selection: { anchor: start + insert.length },
+          });
+        },
+      });
     }
 
     const isExplicitReminder = /^(?:rappel|remind|reminder)(?:\s|$)/i.test(raw);
@@ -901,8 +886,11 @@ export function create(parent, options = {}) {
     renderBlock = () => {},
     onBlockClick = () => false,
     blockVersion = () => 0,
+    createMentionChip,
+    describeReminder,
+    completeReminder,
   } = options;
-  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, version: blockVersion };
+  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, onReminderClick, describeReminder, createMentionChip, version: blockVersion };
 
   const extensions = () => [
     history(),
@@ -914,14 +902,14 @@ export function create(parent, options = {}) {
     syntaxHighlighting(highlight),
     theme,
     placeholder(placeholderText),
-    decorations(isResolved, onReminderClick),
+    decorations(hooks),
     blockField(hooks),
     selectionToolbar(FORMAT_BUTTONS),
     autocompletion({
       override: [
         slashSource(extraSlash),
         wikiSource(getNoteTitles),
-        mentionSource(searchResources, onOpenReminderPicker),
+        mentionSource(searchResources, completeReminder, onOpenReminderPicker),
       ],
       icons: false,
       closeOnBlur: true,

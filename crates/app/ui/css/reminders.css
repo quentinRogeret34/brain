@@ -1,0 +1,425 @@
+.cm-reminder,
+.task-reminder-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  vertical-align: baseline;
+  margin-left: var(--space-1);
+  padding: 1px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.cm-reminder .icon,
+.task-reminder-pill .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  flex: none;
+}
+
+.cm-reminder:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.cm-reminder.is-today,
+.task-reminder-pill.is-today {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-ink);
+}
+
+.cm-reminder.is-overdue,
+.task-reminder-pill.is-overdue {
+  background: var(--warning-soft);
+  border-color: transparent;
+  color: var(--warning);
+}
+
+.cm-reminder.is-done,
+.task-reminder-pill.is-done {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+
+.task-row-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-item.has-overdue .nav-count {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.reminder-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.reminder-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+
+.reminder-row:hover {
+  border-color: var(--border-strong);
+}
+
+.reminder-row.is-overdue {
+  border-color: var(--warning-soft);
+}
+
+.reminder-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.reminder-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--text-muted);
+  flex: none;
+}
+
+.reminder-dot.is-today {
+  background: var(--accent);
+}
+
+.reminder-dot.is-overdue {
+  background: var(--warning);
+}
+
+.reminder-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reminder-time {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.reminder-time .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.reminder-time.is-today {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.reminder-time.is-overdue {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.reminder-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+}
+
+/* Ritual & daily carry-over banners */
+
+.daily-carry-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.daily-carry-banner {
+  margin-bottom: var(--space-4);
+}
+
+.daily-carry-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.daily-carry-text .icon {
+  width: var(--icon-lg);
+  height: var(--icon-lg);
+  flex: none;
+}
+
+.daily-carry-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+/* Tasks scheduled section */
+
+.tasks-scheduled {
+  margin-bottom: var(--space-6);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+
+.tasks-scheduled-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.tasks-scheduled-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tasks-scheduled-title .icon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  color: var(--accent);
+}
+
+.tasks-scheduled-group + .tasks-scheduled-group {
+  margin-top: var(--space-3);
+}
+
+.tasks-scheduled-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
+}
+
+.tasks-scheduled-label.is-overdue {
+  color: var(--warning);
+}
+
+.tasks-scheduled-label.is-today {
+  color: var(--accent-ink);
+}
+
+/* Floating reminder picker popover */
+
+.reminder-popover {
+  position: fixed;
+  z-index: 60;
+  width: 320px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.reminder-popover[hidden] {
+  display: none;
+}
+
+.reminder-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.reminder-pop-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.reminder-pop-title .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--accent);
+}
+
+.reminder-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.reminder-preset-btn {
+  min-height: 28px;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.reminder-preset-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.reminder-pop-quick {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.reminder-quick-preview {
+  font-size: var(--text-xs);
+  color: var(--accent-ink);
+  min-height: 16px;
+}
+
+.reminder-pop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.field-inline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* iOS gives native date and time fields a width that ignores their container. */
+.field-inline .input {
+  width: 100%;
+  min-width: 0;
+  appearance: none;
+}
+
+.field-inline .select select {
+  width: 100%;
+}
+
+.reminder-pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.reminder-pop-foot-left,
+.reminder-pop-foot-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* Inspector reminders */
+
+.inspector-reminder-row {
+  margin-top: var(--space-1);
+}
+
+.inspector-reminder-link {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-size: var(--text-xs);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.inspector-reminder-link:hover {
+  background: var(--surface-hover);
+}
+
+.inspector-reminder-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Ritual settings */
+
+.ritual-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+
+.ritual-time-input {
+  width: 112px;
+}

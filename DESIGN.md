@@ -2,7 +2,7 @@
 
 Inspired by two references: a calm feed of notes on a warm canvas (sidebar + floating rounded panel), and a focused editor with a dark AI helper and a guided tour. Accent is a deep green-teal ("sapin") instead of orange; cyan is reserved for AI signals.
 
-Usage rules (spacing, type, motion, layout) taken from the competitor study live in the Obsidian note "Brain - règles UI" (vault `01 - PROJETS/NOTES`). Tokens live in `crates/app/ui/tokens.css`, components in `crates/app/ui/style.css`. Light and dark themes follow `prefers-color-scheme`. Never hardcode a color, size or radius in a component: use a token.
+Usage rules (spacing, type, motion, layout) taken from the competitor study live in the Obsidian note "Brain - règles UI" (vault `01 - PROJETS/NOTES`). Tokens live in `crates/app/ui/css/tokens.css`, components in one file per part of the app next to it (`controls.css`, `feed.css`, `chat.css`...), linked in order from `index.html`. Light and dark themes follow `prefers-color-scheme`. Never hardcode a color, size or radius in a component: use a token.
 
 ## Tokens
 
@@ -25,7 +25,7 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 
 - `.btn` + `.btn-primary` | `.btn-secondary` | `.btn-danger` | `.btn-inverse`.
 - `.icon-btn` (32 px), `.icon-btn-sm` (24), `.icon-btn-lg` (40, round). `.is-active` for toggled tools.
-- Two-step destructive buttons: `armable()` in `app.js` swaps the content for "Confirmer" with `.is-armed` for 3 s. No native `confirm()`.
+- Two-step destructive buttons: `armable()` in `js/core/dom.js` swaps the content for "Confirmer" with `.is-armed` for 3 s. No native `confirm()`.
 - `.chip` (board label), `.chip-quiet` (Beta badge), `.kbd`, `.input`, `.select`.
 - Sidebar: `.brand`, `.nav-item` (pill, `.is-active`), `.section-head`, `.nav-list`, `.board-row` and `.tree-note` form the board tree, indented by `--depth`, unfolded with `.tree-toggle`, with a folder icon on boards, a page icon on notes and one vertical line per level. Only one row is highlighted: the open page, or the folded board that hides it; the boards above it are `.is-on-path`, with an accent icon. The note bar repeats the path when boards are nested: `.crumb-path` lists the parent boards as links before the `.crumb-board` button, and hides when the bar is narrow. On boards, the count swaps for a "..." button on hover: rename, add a sub-board, move, delete. `.sidebar-toggle` folds the sidebar to an 84 px column of icons.
 - Feed: `.page-head` + serif `.page-title`, `.entry` (title, `.entry-meta` with dots and chip, 1-line `.entry-body` without the repeated title, `.feed-display` button for the sort menu, which also holds the views on phones, `.feed-filters` of `.filter-pill` with counts on phones, hover `.entry-actions`), `.empty-state`.
@@ -40,6 +40,7 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 - `.explore` dialog with a breadcrumb trail, `.theme-picker` with swatches.
 - Canvas (`canvas.js`): `.canvas-viewport` (adaptive dotted grid from `--grid` and `--grid-alpha`, semantic zoom `.is-zoom-far` / `.is-zoom-micro`), `.canvas-node.is-note|is-board|is-section` (hover connection anchors), `.canvas-links` (cubic Bezier paths from card borders: wiki links in accent, manual links in `--border-strong`, AI suggestions dashed `--ai`), `.canvas-guide`, `.canvas-zoom`, `.canvas-minimap`.
 
+- Notes named in the chat: `.chat-note` in messages (page icon, or lock when private; `.is-missing`, dashed with a plus, when no note has that title). While writing, `.chat-input-overlay` draws the same chips over the text field with a check mark, and leaves the brackets on what was not found.
 - Tables: `.cm-block-table`, rendered in the editor, back to Markdown when the cursor enters.
 - Diagrams and drawings: `.cm-block` (rendered ```mermaid / ```drawing block in the editor, tools on hover), `.diagram-dialog` (code + live preview), `.diagram-viewer` (phones: a tap on a diagram opens it full screen, with pinch, drag, double tap and zoom buttons; its tools move there), `.drawing-dialog` (full-screen Excalidraw), `.canvas-node.is-drawing` and `.canvas-node-visual`. Mermaid colours come from the tokens (`initMermaid` in `diagrams.js`); drawings are inverted in dark themes like Excalidraw does.
 - Touch gestures (`entry-gestures.js`): left removes (`.swipe-action.is-trash`), right keeps (`.is-pin`), a long press opens the "..." menu. Every gesture also has a button; the first 24 px of the screen belong to the drawer and to "back".

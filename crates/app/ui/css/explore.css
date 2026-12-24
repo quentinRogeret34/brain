@@ -1,0 +1,47 @@
+.explore {
+  width: 560px;
+}
+
+.explore-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-5) var(--space-5) 0;
+}
+
+.explore-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-5);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.explore-trail button {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.explore-trail button:hover {
+  color: var(--accent);
+}
+
+.explore-trail .is-current {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.explore-list {
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 0 var(--space-3) var(--space-4);
+}
+
+.explore-list .suggestion {
+  margin: 0;
+}

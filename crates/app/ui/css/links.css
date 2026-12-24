@@ -1,0 +1,126 @@
+.note-links {
+  margin-top: var(--space-12);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.links-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-bottom: var(--space-2);
+}
+
+.links-count {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.links-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.links-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0 calc(-1 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.links-row:hover {
+  background: var(--surface-sunken);
+}
+
+.links-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.links-row-title {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text);
+  text-align: left;
+}
+
+.links-snippet {
+  margin-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.links-snippet mark {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-radius: var(--radius-xs);
+  padding: 0 2px;
+}
+
+.link-preview {
+  position: fixed;
+  z-index: 25;
+  width: var(--inspector-width);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  animation: float-in var(--dur) var(--ease-out);
+}
+
+.link-preview-title {
+  font-family: var(--font-serif);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.link-preview-body {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  white-space: pre-line;
+}
+
+.link-preview-hint {
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+@media (pointer: coarse) {
+  .btn,
+  .nav-item,
+  .nav-list .nav-item,
+  .menu-item,
+  .icon-btn,
+  .crumb-board,
+  .select select,
+  .input,
+  .input-sm,
+  .palette-item {
+    min-height: 44px;
+  }
+
+  .icon-btn {
+    min-width: 44px;
+  }
+}

@@ -1,0 +1,160 @@
+.mcp-snippet {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.mcp-snippet code {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+  -webkit-user-select: text;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.dialog {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.connectors {
+  width: min(960px, 94vw);
+  height: min(680px, 88vh);
+  padding: 0;
+  flex-direction: column;
+}
+
+.connectors[open] {
+  display: flex;
+}
+
+.connectors-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-4);
+}
+
+.connectors-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.connectors-detail {
+  overflow-y: auto;
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.connectors-detail .field {
+  margin-top: 0;
+}
+
+.connectors-detail textarea.input {
+  height: auto;
+  min-height: 72px;
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  resize: vertical;
+}
+
+.connectors-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.mcp-status {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.mcp-status.is-error {
+  color: var(--danger);
+}
+
+.mcp-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mcp-tool {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  text-align: left;
+}
+
+.mcp-tool:hover,
+.mcp-tool.is-active {
+  background: var(--surface-sunken);
+}
+
+.mcp-tool-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.mcp-tool-desc {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.mcp-runner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+}
+
+.mcp-result {
+  max-height: 260px;
+  overflow: auto;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.mcp-result.is-error {
+  color: var(--danger);
+}
+
+.connectors-detail-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.connectors-detail-group[hidden] {
+  display: none;
+}

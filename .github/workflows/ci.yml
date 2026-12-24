@@ -37,7 +37,13 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: JavaScript syntax
-        run: for file in crates/app/ui/*.js; do node --check "$file"; done
+      - name: Install the front-end tools
+        run: npm ci --prefix crates/app/web --ignore-scripts
+      - name: Modules and names
+        run: npm run lint --prefix crates/app/web
+      - name: UI rules
+        run: npm run check:ui --prefix crates/app/web
+      - name: JavaScript tests
+        run: npm test --prefix crates/app/web
       - name: Tauri config is valid JSON
         run: node -e "JSON.parse(require('fs').readFileSync('crates/app/tauri.conf.json', 'utf8'))"

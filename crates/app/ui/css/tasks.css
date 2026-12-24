@@ -1,0 +1,45 @@
+.tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-top: var(--space-3);
+}
+
+.tasks-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.task-group-title {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: left;
+}
+
+.task-group-title:hover {
+  color: var(--accent);
+}
+
+.task-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  font-size: var(--text-md);
+  color: var(--text-body);
+}
+
+.task-row input {
+  margin-top: 4px;
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
+}
+
+.task-row.is-done {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}

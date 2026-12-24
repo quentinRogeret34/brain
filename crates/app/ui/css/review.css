@@ -1,0 +1,60 @@
+.review-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.review-coach-btn {
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  background: color-mix(in srgb, var(--ai) 12%, transparent);
+  color: var(--ai);
+  font-size: var(--text-xs);
+}
+
+.review-coach-btn:hover {
+  background: color-mix(in srgb, var(--ai) 20%, transparent);
+}
+
+.review-coach-btn .icon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.review-ratings {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.review-rate-btn {
+  height: var(--space-6);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+
+.review-rate-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.review-rate-btn.is-again:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.review-rate-btn.is-good:hover,
+.review-rate-btn.is-easy:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}

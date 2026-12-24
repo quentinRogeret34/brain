@@ -7,7 +7,9 @@
     "build:editor": "esbuild editor.js --bundle --minify --format=iife --global-name=BrainEditor --target=safari16 --outfile=../ui/vendor/editor.js",
     "build:mermaid": "esbuild mermaid-entry.js --bundle --minify --format=iife --global-name=BrainMermaid --target=safari16 --outfile=../ui/vendor/mermaid.js",
     "build:excalidraw": "esbuild excalidraw-entry.js --bundle --minify --format=iife --global-name=BrainExcalidraw --target=safari16 --conditions=production --define:process.env.NODE_ENV='\"production\"' --define:import.meta.env='{}' --loader:.woff2=file --loader:.ttf=file --outfile=../ui/vendor/excalidraw/excalidraw.js && rm -rf ../ui/vendor/excalidraw/fonts && cp -R node_modules/@excalidraw/excalidraw/dist/prod/fonts ../ui/vendor/excalidraw/fonts && rm -rf ../ui/vendor/excalidraw/fonts/Xiaolai",
-    "check:ui": "node check-ui.mjs"
+    "check:ui": "node check-ui.mjs",
+    "lint": "cd .. && web/node_modules/.bin/eslint -c web/eslint.config.mjs ui/js && web/node_modules/.bin/esbuild ui/js/main.js --bundle --format=esm --log-level=warning --outfile=/dev/null",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -24,6 +26,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0"
   }
 }
