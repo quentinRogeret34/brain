@@ -158,8 +158,16 @@ button.prop-value:hover {
 
 .suggestion-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-1);
   margin-top: var(--space-2);
+}
+
+.suggestion-actions .btn {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pop-row-terms {

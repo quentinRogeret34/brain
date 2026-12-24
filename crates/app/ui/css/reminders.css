@@ -127,6 +127,19 @@
   white-space: nowrap;
 }
 
+.reminder-text:not(:last-child) {
+  flex: none;
+  max-width: 70%;
+}
+
+.reminder-main .chip {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  line-height: var(--space-5);
+  text-overflow: ellipsis;
+}
+
 .reminder-time {
   display: inline-flex;
   align-items: center;
