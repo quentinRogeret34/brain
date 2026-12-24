@@ -14,9 +14,12 @@ export const HEADS_MIN_SCORE = 0.6;
 export async function refreshAi({ afterIndex = false } = {}) {
   const note = state.note;
   if (!note) return;
-  const [linked, related] = await Promise.all([call("linked", { id: note.id }), call("related", { id: note.id })]);
+  const [linked, found] = await Promise.all([call("linked", { id: note.id }), call("related", { id: note.id })]);
   if (state.note?.id !== note.id) return;
-  state.ai = { linked, related };
+  state.ai = { linked, related: found };
+  const cited = new Set(textLinks().map((item) => item.id));
+  const related = found.filter(({ item }) => !cited.has(item.id));
+  state.ai.related = related;
   const signal = related.length > 0;
   $("#ai-toggle").classList.toggle("has-signal", signal);
   $("#ai-dots").hidden = !signal || !$("#ai-pop").hidden || state.inspector;

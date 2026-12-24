@@ -546,6 +546,33 @@ body.is-resizing-chat .chat-resizer::after {
   color: var(--text-secondary);
 }
 
+.chat-table {
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.chat-table table {
+  width: 100%;
+  border-collapse: collapse;
+  line-height: 1.5;
+}
+
+.chat-table :is(th, td) {
+  padding: var(--space-1) var(--space-3);
+  text-align: left;
+  vertical-align: top;
+}
+
+.chat-table th {
+  background: var(--surface-sunken);
+  font-weight: 600;
+}
+
+.chat-table td {
+  border-top: 1px solid var(--border);
+}
+
 .chat-hr {
   border: none;
   border-top: 1px solid var(--border);

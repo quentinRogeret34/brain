@@ -10,6 +10,8 @@ export const addFloatingLayer = (close) => layers.push(close);
 
 export function placeBelow(layer, anchor, align) {
   layer.hidden = false;
+  // The space left on its right limits the width of a layer.
+  layer.style.left = "0";
   const rect = anchor.getBoundingClientRect();
   const width = layer.offsetWidth;
   const height = layer.offsetHeight;

@@ -20,6 +20,11 @@ dialog::backdrop {
   width: 440px;
 }
 
+/* Opening a window puts the focus on it, which is not a place to show. */
+.dialog:focus-visible {
+  outline: none;
+}
+
 .dialog form {
   padding: var(--space-6);
 }
@@ -88,6 +93,7 @@ body.is-mobile .palette-close {
 
 .palette-field input {
   flex: 1;
+  min-width: 0;
   height: var(--control-lg);
   border: none;
   outline: none;

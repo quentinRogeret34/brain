@@ -7,6 +7,11 @@ body {
   height: 100%;
 }
 
+/* iOS enlarges some texts on its own when the phone lies on its side. */
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
   font-family: var(--font-sans);

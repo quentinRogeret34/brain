@@ -65,7 +65,7 @@ export function canvasBounds(nodes = canvas.nodes) {
 export function fitCanvas() {
   const viewport = $("#canvas-viewport").getBoundingClientRect();
   const bounds = canvasBounds();
-  const padding = 64;
+  const padding = viewport.width < 600 ? 16 : 64;
   const zoom = Math.min(1.2, Math.max(0.2, Math.min((viewport.width - padding * 2) / bounds.w, (viewport.height - padding * 2) / bounds.h)));
   Object.assign(canvasView(), {
     zoom,

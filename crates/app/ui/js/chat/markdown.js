@@ -165,6 +165,25 @@ export function renderMarkdownDom(markdown) {
       continue;
     }
 
+    // Table
+    if (isTableStart(lines, i)) {
+      const cells = (row) => row.trim().replace(/^\||\|$/g, "").split("|").map((cell) => cell.trim());
+      const rowOf = (tag, row) => {
+        const tr = el("tr");
+        for (const cell of cells(row)) {
+          const node = el(tag);
+          node.append(renderInline(cell));
+          tr.append(node);
+        }
+        return tr;
+      };
+      const table = el("table", {}, rowOf("th", lines[i]));
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) table.append(rowOf("td", lines[i++]));
+      root.append(el("div", { class: "chat-table" }, table));
+      continue;
+    }
+
     // Paragraph (accumulate until blank or block starter). It always takes its first line: a line that
     // looks like a block without being one ("## ", "```a```") would otherwise loop forever.
     const para = [lines[i++]];
@@ -175,7 +194,8 @@ export function renderMarkdownDom(markdown) {
       !lines[i].match(/^#{1,3}\s+/) &&
       !lines[i].match(/^>\s?/) &&
       !lines[i].match(/^\s*[-*+]\s+/) &&
-      !lines[i].match(/^\s*\d+\.\s+/)
+      !lines[i].match(/^\s*\d+\.\s+/) &&
+      !isTableStart(lines, i)
     ) {
       para.push(lines[i]);
       i += 1;
@@ -189,4 +209,8 @@ export function renderMarkdownDom(markdown) {
   }
 
   return root;
+}
+
+function isTableStart(lines, i) {
+  return lines[i].includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("|");
 }

@@ -43,3 +43,9 @@ test("the language of a fence can hold any character", () => {
     assert.deepEqual(blocks(`\`\`\`${lang}\ncode\n\`\`\``), [{ tag: "code-block", lang, text: "code" }]);
   }
 });
+
+test("a table becomes a table, and a line with a bar stays a line", () => {
+  assert.deepEqual(blocks("Voici :\n| A | B |\n|---|:-:|\n| 1 | 2 |\nFin").map(({ tag }) => tag), ["p", "div", "p"]);
+  assert.deepEqual(blocks("a | b\nc | d").map(({ tag }) => tag), ["p"]);
+  assert.deepEqual(blocks("a | b\n---").map(({ tag }) => tag), ["p"]);
+});

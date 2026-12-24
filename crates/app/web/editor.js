@@ -7,6 +7,7 @@ import {
   keymap,
   placeholder,
   showTooltip,
+  tooltips,
 } from "@codemirror/view";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
@@ -379,6 +380,13 @@ function cursorTouches(state, from, to) {
   return false;
 }
 
+/** Pop-ups stay between the note's header and the bar above the iPhone keyboard, which would cover them. */
+function tooltipSpace() {
+  const bar = document.querySelector("#mobile-editor-bar")?.getBoundingClientRect();
+  if (!bar?.height) return { top: 0, left: 0, bottom: window.visualViewport.height, right: window.innerWidth };
+  return { top: document.querySelector(".note-bar").getBoundingClientRect().bottom, left: 0, bottom: bar.top, right: window.innerWidth };
+}
+
 function fenceStateBefore(doc, pos) {
   let inFence = false;
   const targetLine = doc.lineAt(pos).number;
@@ -392,13 +400,14 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
   const marks = [];
   const doc = view.state.doc;
   const hidden = Decoration.replace({});
+  const editing = (from, to) => view.hasFocus && cursorTouches(view.state, from, to);
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
     let inFence = fenceStateBefore(doc, from);
     while (pos <= to) {
       const line = doc.lineAt(pos);
-      const lineActive = cursorTouches(view.state, line.from, line.to);
-      if (lineActive) marks.push(Decoration.line({ class: "cm-active-line" }).range(line.from));
+      const lineActive = editing(line.from, line.to);
+      if (cursorTouches(view.state, line.from, line.to)) marks.push(Decoration.line({ class: "cm-active-line" }).range(line.from));
       if (/^\s*```/.test(line.text)) {
         inFence = !inFence;
         pos = line.to + 1;
@@ -450,7 +459,7 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
           const start = line.from + match.index;
           const end = start + match[0].length;
           if (insideCode(start, end)) continue;
-          if (cursorTouches(view.state, start, end)) continue;
+          if (editing(start, end)) continue;
           if (!claim(start, end)) continue;
           marks.push(
             Decoration.replace({
@@ -475,7 +484,7 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
               attributes: { "data-title": title },
             }).range(start, end),
           );
-          if (claim(start, end) && !cursorTouches(view.state, start, end)) {
+          if (claim(start, end) && !editing(start, end)) {
             const prefixLen = match[2] ? 2 + match[1].length + 1 : 2;
             marks.push(hidden.range(start, start + prefixLen));
             marks.push(hidden.range(end - 2, end));
@@ -485,7 +494,7 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
         for (const match of line.text.matchAll(MENTION_LINK)) {
           const start = line.from + match.index;
           const end = start + match[0].length;
-          if (cursorTouches(view.state, start, end)) continue;
+          if (editing(start, end)) continue;
           if (!claim(start, end)) continue;
           marks.push(
             Decoration.replace({
@@ -505,7 +514,7 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
         for (const match of line.text.matchAll(MENTION_CODE)) {
           const start = line.from + match.index;
           const end = start + match[0].length;
-          if (cursorTouches(view.state, start, end)) continue;
+          if (editing(start, end)) continue;
           if (!claim(start, end)) continue;
           marks.push(
             Decoration.replace({
@@ -525,7 +534,7 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
         for (const match of line.text.matchAll(MENTION_IMAGE)) {
           const start = line.from + match.index;
           const end = start + match[0].length;
-          if (cursorTouches(view.state, start, end)) continue;
+          if (editing(start, end)) continue;
           if (!claim(start, end)) continue;
           const imgUrl = match[2];
           const connector = /drive\.google\.com|googleusercontent\.com/i.test(imgUrl)
@@ -550,7 +559,7 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
           for (const match of line.text.matchAll(regex)) {
             const start = line.from + match.index;
             const end = start + match[0].length;
-            if (cursorTouches(view.state, start, end)) continue;
+            if (editing(start, end)) continue;
             if (!claim(start, end)) continue;
             marks.push(hidden.range(start, start + open));
             marks.push(hidden.range(end - close, end));
@@ -571,7 +580,7 @@ function decorations(hooks) {
       }
       update(update) {
         const forced = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLinks)));
-        if (update.docChanged || update.viewportChanged || update.selectionSet || forced) {
+        if (update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged || forced) {
           this.decorations = buildDecorations(update.view, hooks);
         }
       }
@@ -905,6 +914,7 @@ export function create(parent, options = {}) {
     decorations(hooks),
     blockField(hooks),
     selectionToolbar(FORMAT_BUTTONS),
+    tooltips({ tooltipSpace }),
     autocompletion({
       override: [
         slashSource(extraSlash),
