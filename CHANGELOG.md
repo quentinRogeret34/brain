@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.13.0 - 2026-12-24
+
+- Chat : une note mentionnée devient une pastille avec une coche dès que Brain l'a trouvée, pendant que tu écris et dans la conversation. Un titre qui ne correspond à aucune note reste entre crochets.
+- Chat : l'app ne se bloque plus quand une réponse contient certains blocs de code ou un titre vide.
+- Chat : arrêter une réponse arrête aussi le CLI sur ton Mac, et deux réponses ne se mélangent plus.
+- Synchronisation : quand une note a changé sur deux appareils, la version écartée est gardée dans son historique. Rien n'est envoyé si rien n'a changé, et le curseur ne saute plus dans la note ouverte.
+- iPhone : ta dernière modification part à la synchronisation quand tu quittes l'app, et l'app se synchronise à son retour.
+- Mac et Linux : quitter Brain juste après avoir écrit ne perd plus la dernière modification. L'app démarre aussi quand son raccourci de capture est déjà pris par une autre app.
+- Listes : tu retrouves ta position en revenant d'une note ou après une action.
+- Plus rapide avec beaucoup de notes : ouverture d'une note, « Toutes les notes », recherche par titre et synchronisation.
+- Sécurité : les dessins reçus par la synchronisation sont nettoyés avant l'affichage, et l'app n'exécute que son propre code.
+- Les erreurs de l'app sont écrites dans `brain.log`, dans son dossier de journaux.
+
 ## 0.12.3 - 2026-12-23
 
 - Clic droit sur une note, dans la barre latérale, une liste ou l'accueil : son menu s'ouvre, avec « Copier le lien ».

@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "brain-app"
-version = "0.12.3"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "brain-core"
-version = "0.12.3"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "brain-mcp"
-version = "0.12.3"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "brain-core",
