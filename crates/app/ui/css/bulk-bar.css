@@ -100,7 +100,6 @@
 .focus-mode .note-bar,
 .focus-mode .tabs,
 .focus-mode .inspector,
-.focus-mode .ai-dots,
 .focus-mode .ai-heads {
   display: none !important;
 }

@@ -20,9 +20,7 @@ export async function refreshAi({ afterIndex = false } = {}) {
   const cited = new Set(textLinks().map((item) => item.id));
   const related = found.filter(({ item }) => !cited.has(item.id));
   state.ai.related = related;
-  const signal = related.length > 0;
-  $("#ai-toggle").classList.toggle("has-signal", signal);
-  $("#ai-dots").hidden = !signal || !$("#ai-pop").hidden || state.inspector;
+  $("#ai-toggle").classList.toggle("has-signal", related.length > 0);
   if (!$("#ai-pop").hidden) renderAiPop();
   renderInspector();
   if (afterIndex) showHeadsUp(note.id, related[0]);
@@ -123,13 +121,11 @@ function toggleAi() {
   renderAiPop();
   placeBelow($("#ai-pop"), $("#ai-toggle"), "end");
   $("#ai-toggle").classList.add("is-active");
-  $("#ai-dots").hidden = true;
 }
 
 function closeAi() {
   $("#ai-pop").hidden = true;
   $("#ai-toggle").classList.remove("is-active");
-  if (state.view === "note") $("#ai-dots").hidden = state.ai.related.length === 0 || state.inspector;
 }
 
 export function bindRelatedNotes() {
@@ -139,5 +135,4 @@ export function bindRelatedNotes() {
     toggleAi();
   });
   $("#ai-toggle").addEventListener("click", toggleAi);
-  $("#ai-dots").addEventListener("click", toggleAi);
 }

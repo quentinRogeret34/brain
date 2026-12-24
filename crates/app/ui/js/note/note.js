@@ -87,7 +87,6 @@ export async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   autosize($("#title"));
   renderNoteChrome();
   hidePreview();
-  $("#ai-dots").hidden = true;
   $("#ai-toggle").classList.remove("has-signal");
 
   await discardDraft();

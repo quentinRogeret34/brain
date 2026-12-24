@@ -48,7 +48,7 @@ export function bindGlobalEvents() {
     dismissing = false;
     if (event.target.closest("#link-preview")) return;
     if ($("#link-preview")?.classList.contains("is-mobile-pill")) hidePreview();
-    if (event.target.closest("#reminder-popover, #ai-pop, #board-menu, #ai-toggle, #ai-dots, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node, .kanban-status-btn")) return;
+    if (event.target.closest("#reminder-popover, #ai-pop, #board-menu, #ai-toggle, #note-board, #note-status, .entry-actions, #bulkbar, .inspector, .canvas-node, .kanban-status-btn")) return;
     dismissing = event.pointerType === "touch" && Boolean(document.querySelector("#board-menu:not([hidden]), #ai-pop:not([hidden]), #reminder-popover:not([hidden])"));
     closeFloating();
   });
