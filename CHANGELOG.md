@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.14.0 - 2026-12-24
+
+- Mode vocal : parle à Brain avec Voxtral, la voix de Mistral, grâce à ta clé OpenRouter. Il comprend mieux et répond avec une voix naturelle. Whisper, qui n'envoie rien, reste au choix dans Réglages > IA & Modèles.
+- Mode vocal : demande « ajoute du lait à ma liste de courses », Brain te montre le changement et attend ton « oui ». « Annule » revient en arrière.
+- iPhone : le mode vocal arrive, avec Voxtral. La dictée du bouton micro ne change pas tant que tu ne l'as pas activé.
+- Agendas : connecte l'app Calendrier de ton appareil, Google Agenda, iCloud, Outlook ou n'importe quel lien iCal dans Réglages > Intégrations > Connecteurs externes. Brain lit tes réunions sans rien y changer.
+- Accueil : tes réunions sont à leur heure, avec un bouton « Rejoindre » pour la visio. Clique sur une réunion pour prendre des notes : la date, le lieu et les participants sont déjà remplis.
+- Chat et mode vocal : demande « qu'est-ce que j'ai demain ? ».
+- Les liens externes du chat et des connecteurs s'ouvrent dans ton navigateur. Avant, un clic ne faisait rien.
+- Chat : le nombre de rappels trouvés par un agent s'affiche correctement.
+- Réglages, Connecteurs et Explorer : plus de contour vert autour d'un bouton à l'ouverture, ni autour d'une liste quand tu cliques dessus.
+- Notes : les signes de mise en forme (`#`, `**`) n'apparaissent que pendant que tu écris, plus à la simple lecture.
+- « Contexte détecté par l'IA » ne propose plus une note que tu cites déjà.
+- Chat : les tableaux s'affichent comme des tableaux.
+- iPhone tenu droit : les listes `/` et `[[` s'ouvrent au-dessus du clavier, et le dernier message du chat reste visible quand tu écris.
+- iPhone : toucher à côté d'un menu le ferme, sans déclencher ce qui est dessous.
+- iPhone en paysage : la caméra et l'heure ne cachent plus rien, les textes gardent leur taille, et tu accèdes aux boards et aux réglages.
+- iPhone : l'éditeur de diagramme, la recherche et la note du jour tiennent dans l'écran, même sur un petit modèle.
+
 ## 0.13.1 - 2026-12-24
 
 - « Contexte détecté par l'IA » : un titre long se coupe avec « … » au lieu de passer sous les boutons.
