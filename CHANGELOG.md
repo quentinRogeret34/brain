@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.0 - 2026-12-25
+
+- Modèles de boards : le « + » de la barre latérale propose dix modèles, déjà remplis de notes. « Projet dev » crée des sous-boards Bugs, Idées, Plans et Specs. Il y a aussi Suivi de projet, Notes perso, Courses et repas, Voyage, Cours et révisions, Recherche d'emploi, Lectures et films, Objectifs et habitudes, Maison.
+- Modèles de notes : une note vide propose vingt modèles, qui disparaissent dès que tu écris. Ingénierie (Bug, Plan, Specs...), Agents IA (Mission d'agent, Contexte projet, Prompt, Skill, Fiche d'agent, Passation, Évaluation) et Quotidien (Réunion, Recette, Voyage...).
+- Barre latérale : un clic droit sur un board ouvre son menu, avec « Nouvelle note » en premier. Avant, macOS affichait « Reload ».
+- Tâches : une case à cocher sans texte n'apparaît plus dans la liste.
+
 ## 0.14.1 - 2026-12-24
 
 - « Connecteurs » a sa place dans la barre latérale, au-dessus de Réglages. Tes agendas et tes outils sont à un clic, sur Mac comme sur iPhone.
