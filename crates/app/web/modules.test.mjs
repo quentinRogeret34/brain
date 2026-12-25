@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { BOARD_TEMPLATES } from "../ui/js/boards/templates.js";
 import { computeLineDiff } from "../ui/js/chat/diff.js";
-import { changedChars, commonEnds, normalize, plainText, wordCount } from "../ui/js/core/text.js";
+import { TASK_LINE, changedChars, commonEnds, normalize, plainText, wordCount } from "../ui/js/core/text.js";
+import { NOTE_TEMPLATES, NOTE_TEMPLATE_GROUPS, fillTemplate } from "../ui/js/note/templates.js";
 import { extractReminderTag, formatCanonicalTag, parseSpec, stripReminderTags } from "../ui/js/reminders/tags.js";
 
 test("plain text keeps the words and drops the syntax", () => {
@@ -33,4 +35,16 @@ test("a reminder tag is read back as it was written", () => {
 test("a line diff names the added, removed and unchanged lines", () => {
   const diff = computeLineDiff("a\nb\nc", "a\nB\nc\nd");
   assert.deepEqual(diff.map(({ kind, text }) => `${kind}:${text}`), ["same:a", "del:b", "add:B", "same:c", "add:d"]);
+});
+
+test("templates fill the date and add no task", () => {
+  const notes = [...Object.values(NOTE_TEMPLATES), ...BOARD_TEMPLATES.flatMap((board) => [board, ...(board.boards ?? [])]).flatMap((board) => board.notes)];
+  for (const note of notes) {
+    const { title, body } = fillTemplate(note, new Date(2026, 11, 25));
+    assert.ok(title && body.trim());
+    assert.ok(!title.includes("{"));
+    for (const line of body.split("\n")) assert.ok(!TASK_LINE.exec(line)?.[3].trim(), `${title}: ${line}`);
+  }
+  assert.deepEqual(NOTE_TEMPLATE_GROUPS.flatMap(({ ids }) => ids).sort(), Object.keys(NOTE_TEMPLATES).sort());
+  assert.equal(fillTemplate(NOTE_TEMPLATES.meeting, new Date(2026, 11, 25)).title, "Réunion du 25 décembre 2026");
 });

@@ -22,9 +22,14 @@ pub(crate) fn get_item(state: State<AppState>, id: String) -> CmdResult<Option<I
 }
 
 #[tauri::command]
-pub(crate) fn create_note(state: State<AppState>, board_id: Option<String>) -> CmdResult<Item> {
+pub(crate) fn create_note(
+    state: State<AppState>,
+    board_id: Option<String>,
+    title: Option<String>,
+    body: Option<String>,
+) -> CmdResult<Item> {
     state.store()
-        .create_note("", "", board_id.as_deref())
+        .create_note(title.as_deref().unwrap_or(""), body.as_deref().unwrap_or(""), board_id.as_deref())
         .map_err(err)
 }
 

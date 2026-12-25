@@ -17,7 +17,7 @@ export function collectTasks(includeDone) {
       tasks: item.body
         .split("\n")
         .map((line, index) => ({ match: TASK_LINE.exec(line), index }))
-        .filter(({ match }) => match && (includeDone || match[2] === " "))
+        .filter(({ match }) => match?.[3].trim() && (includeDone || match[2] === " "))
         .map(({ match, index }) => ({ index, done: match[2] !== " ", text: plainText(match[3]) || match[3] })),
     }))
     .filter((group) => group.tasks.length)

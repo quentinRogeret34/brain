@@ -1,3 +1,4 @@
+import { openBoardActions, openLooseActions } from "../boards/actions.js";
 import { closeChat, isChatOpen, toggleChat } from "../chat/panel.js";
 import { call, listen } from "../core/backend.js";
 import { $ } from "../core/dom.js";
@@ -70,6 +71,14 @@ export function bindGlobalEvents() {
   });
 
   document.addEventListener("contextmenu", (event) => {
+    const boardRow = event.target.closest(".board-row");
+    if (boardRow && !event.target.closest("input")) {
+      event.preventDefault();
+      const board = state.boards.find(({ id }) => id === boardRow.dataset.board);
+      if (board) openBoardActions(boardRow, board);
+      else openLooseActions(boardRow);
+      return;
+    }
     const row = event.target.closest("li[data-id]");
     const item = row && state.allItems.find((note) => note.id === row.dataset.id);
     if (!item) return;
@@ -189,7 +198,7 @@ export function bindGlobalEvents() {
     toast(due ? "Rappel programmé" : "Ajouté à la note du jour", { icon: due && "bell", detail: due, action: "Ouvrir", onAction: () => openNote(item.id) });
   });
 
-  for (const dlgId of ["palette", "explore", "settings", "connectors", "diagram-dialog"]) {
+  for (const dlgId of ["palette", "board-dialog", "explore", "settings", "connectors", "diagram-dialog"]) {
     const dlg = document.getElementById(dlgId);
     dlg?.addEventListener("click", (event) => {
       if (event.target === dlg) dlg.close("cancel");

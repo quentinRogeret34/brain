@@ -110,10 +110,6 @@
   margin-left: auto;
 }
 
-.board-form {
-  padding: 0 var(--space-1) var(--space-2);
-}
-
 .nav-list {
   display: flex;
   flex-direction: column;

@@ -203,8 +203,8 @@ export function moveFeedFocus(delta) {
 export function bindFeed() {
   $("#show-done").addEventListener("change", renderFeed);
 
-  $("#feed-new").addEventListener("click", newNote);
-  $("#empty-action").addEventListener("click", newNote);
+  $("#feed-new").addEventListener("click", () => newNote());
+  $("#empty-action").addEventListener("click", () => newNote());
   $("#feed-display").addEventListener("click", (event) => openDisplayMenu(event.currentTarget));
   armable($("#empty-trash"), async () => {
     const count = await call("empty_trash");

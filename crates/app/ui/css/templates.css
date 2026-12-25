@@ -1,0 +1,103 @@
+.board-dialog {
+  width: 600px;
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  max-height: 46vh;
+  margin: var(--space-4) 0 0;
+  padding: 2px;
+  border: none;
+  overflow-y: auto;
+}
+
+.template-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+
+.template-card:hover {
+  background: var(--surface-hover);
+}
+
+.template-card:has(:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.template-card:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.template-card .icon {
+  grid-row: span 2;
+  color: var(--text-secondary);
+}
+
+.template-card:has(:checked) .icon {
+  color: var(--accent);
+}
+
+.template-name {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.template-text {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.note-templates {
+  margin-top: var(--space-6);
+}
+
+.note-templates-title {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.note-templates-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.note-templates-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.note-templates-label {
+  flex-basis: 100%;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* The editor fills half of the page, which would push the templates out of sight. */
+.note-body:has(+ .note-templates:not([hidden])),
+.note-body:has(+ .note-templates:not([hidden])) .cm-editor .cm-content {
+  min-height: 0;
+}
+
+@media (max-width: 480px) {
+  .template-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -48,6 +48,7 @@
 - Accueil en deux colonnes : ta journée (semaine, réunions et rappels à l'heure, tâches ouvertes, « Préparer demain ») et ta mémoire (notes citées aujourd'hui, notes proches de ce que tu fais, notes à revoir, dernières notes).
 
 **Organiser**
+- Modèles de boards et de notes : ingénierie, agents IA, quotidien.
 - Boards affichés en liste, Kanban par statut ou canvas libre (sections, sous-boards, guides d'alignement, minimap, export PNG et JSON Canvas).
 - Épingles, statuts, vue Tâches qui rassemble les `- [ ]` de toutes les notes, sélection multiple, corbeille avec annulation.
 - Recherche ⌘K qui mélange mots-clés et sens, avec actions et filtre par board.

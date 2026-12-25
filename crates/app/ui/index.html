@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="css/note.css" />
     <link rel="stylesheet" href="css/floating.css" />
     <link rel="stylesheet" href="css/dialogs.css" />
+    <link rel="stylesheet" href="css/templates.css" />
     <link rel="stylesheet" href="css/toasts.css" />
     <link rel="stylesheet" href="css/editor.css" />
     <link rel="stylesheet" href="css/links.css" />
@@ -98,9 +99,6 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
               </button>
             </div>
-            <form id="board-form" class="board-form" hidden>
-              <input id="board-name" class="input input-sm" placeholder="Nom du board" autocomplete="off" />
-            </form>
             <ul id="board-list" class="nav-list"></ul>
             <p id="boards-empty" class="sidebar-hint">Regroupe tes notes par projet ou par thème.</p>
           </section>
@@ -312,6 +310,10 @@
               <div id="daily-ritual-banner" class="daily-carry-banner" hidden></div>
               <textarea id="title" class="note-title" rows="1" placeholder="Sans titre" aria-label="Titre"></textarea>
               <div id="body" class="note-body" aria-label="Contenu"></div>
+              <section id="note-templates" class="note-templates" aria-labelledby="note-templates-title" hidden>
+                <h2 id="note-templates-title" class="note-templates-title">Partir d'un modèle</h2>
+                <div id="note-templates-list" class="note-templates-list"></div>
+              </section>
               <section id="note-links" class="note-links" hidden>
                 <div id="backlinks-block" class="links-block">
                   <h2 class="links-title">Rétroliens <span id="backlinks-count" class="links-count"></span></h2>
@@ -406,6 +408,20 @@
         <button id="tour-next" class="btn btn-inverse">Suivant</button>
       </div>
     </div>
+
+    <dialog id="board-dialog" class="dialog board-dialog" aria-labelledby="board-dialog-title">
+      <form id="board-form">
+        <h2 id="board-dialog-title" class="dialog-title"></h2>
+        <input id="board-name" class="input" aria-label="Nom du board" autocomplete="off" />
+        <fieldset id="board-templates" class="template-grid">
+          <legend class="visually-hidden">Modèle</legend>
+        </fieldset>
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-secondary" id="board-cancel">Annuler</button>
+          <button type="submit" class="btn btn-primary">Créer le board</button>
+        </div>
+      </form>
+    </dialog>
 
     <dialog id="explore" class="dialog explore" tabindex="-1" aria-label="Explorer les notes proches">
       <div class="explore-head">

@@ -17,15 +17,17 @@ import { renderInspector } from "./inspector.js";
 import { hidePreview } from "./link-preview.js";
 import { refreshNoteLinks } from "./links.js";
 import { refreshAi } from "./related.js";
-import { flushSave } from "./save.js";
+import { flushSave, onEdit } from "./save.js";
 import { renderTabs } from "./tabs.js";
+import { NOTE_TEMPLATES, NOTE_TEMPLATE_GROUPS, fillTemplate } from "./templates.js";
 
 const DRAFT_KEY = "brain.draft";
 let draftId = null;
 
-export async function newNote() {
+const openBoardId = () => (state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null);
+
+export async function newNote(boardId = openBoardId()) {
   await flushSave();
-  const boardId = state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null;
   const item = await call("create_note", { boardId: boardId ?? null });
   await openNote(item.id);
   refreshBoards();
@@ -123,12 +125,22 @@ export function renderNoteChrome() {
   $("#crumb-title").textContent = $("#title").value || UNTITLED;
   const words = wordCount(`${$("#title").value} ${editor.getDoc()}`);
   $("#word-count").textContent = `${words} mot${words > 1 ? "s" : ""}`;
+  $("#note-templates").hidden = Boolean(note.daily_date || editor.getDoc().trim());
   $("#note-status").dataset.status = note.status ?? "";
   $("#note-status-name").textContent = statusLabel(note.status);
   $("#pin-note").hidden = !note.pinned_at;
   $("#private-note").hidden = !note.private;
   updateNoteBell(note);
   refreshChatContext();
+}
+
+function applyNoteTemplate(template) {
+  const { title, body } = fillTemplate(template);
+  if (!$("#title").value.trim()) $("#title").value = title;
+  autosize($("#title"));
+  editor.replaceAll(body);
+  onEdit();
+  $("#title").focus();
 }
 
 export function revealNoteBoard() {
@@ -138,6 +150,20 @@ export function revealNoteBoard() {
 }
 
 export function bindNote() {
+  $("#note-templates-list").replaceChildren(
+    ...NOTE_TEMPLATE_GROUPS.map(({ label, ids }) =>
+      el(
+        "div",
+        { class: "note-templates-group", role: "group", "aria-label": label },
+        el("span", { class: "note-templates-label", text: label }),
+        ...ids
+          .map((id) => NOTE_TEMPLATES[id])
+          .map((template) =>
+            el("button", { type: "button", class: "btn btn-secondary btn-sm", onclick: () => applyNoteTemplate(template) }, icon(template.icon), template.label),
+          ),
+      ),
+    ),
+  );
   $("#day-prev").addEventListener("click", () => openDaily(addDays(parseKey(state.note.daily_date), -1)));
   $("#day-next").addEventListener("click", () => openDaily(addDays(parseKey(state.note.daily_date), 1)));
   $("#chat-note")?.addEventListener("click", () => toggleChat());
