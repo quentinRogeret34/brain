@@ -371,6 +371,10 @@ fn merge_results(
     issues
 }
 
+pub fn detect_cli() -> Option<String> {
+    None
+}
+
 pub async fn test_connection(
     client: &reqwest::Client,
     _config: &ConnectorConfig,

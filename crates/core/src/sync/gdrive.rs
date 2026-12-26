@@ -1,4 +1,5 @@
-use super::{SyncClient, SyncSecrets, effective_sync_name, truncate_body};
+use super::{Provider, SyncSecrets, effective_sync_name};
+use crate::text::truncate_body;
 use anyhow::{Context, Result, bail};
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -68,161 +69,161 @@ fn build_gdrive_multipart(file_name: &str, parent: &str, data: &[u8], boundary: 
     body
 }
 
-impl SyncClient {
-    async fn resolve_gdrive_token(&self, secrets: &SyncSecrets) -> Result<(String, bool)> {
-        if let Some(token) = secrets
-            .gdrive_access_token
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return Ok((token.to_string(), false));
-        }
-
-        if can_refresh_gdrive(secrets) {
-            let token = self.refresh_gdrive_token(secrets).await?;
-            return Ok((token, true));
-        }
-
-        bail!("Jeton Google Drive manquant (access token ou identifiants de rafraîchissement requis)");
+async fn resolve_gdrive_token(http: &reqwest::Client, secrets: &SyncSecrets) -> Result<(String, bool)> {
+    if let Some(token) = secrets
+        .gdrive_access_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return Ok((token.to_string(), false));
     }
 
-    async fn refresh_gdrive_token(&self, secrets: &SyncSecrets) -> Result<String> {
-        let refresh_token = secrets
-            .gdrive_refresh_token
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .context("gdrive_refresh_token manquant")?;
-        let client_id = secrets
-            .gdrive_client_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .context("gdrive_client_id manquant")?;
-        let client_secret = secrets
-            .gdrive_client_secret
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .context("gdrive_client_secret manquant")?;
-
-        let response = self
-            .client
-            .post(GOOGLE_OAUTH_TOKEN_URL)
-            .form(&[
-                ("client_id", client_id),
-                ("client_secret", client_secret),
-                ("refresh_token", refresh_token),
-                ("grant_type", "refresh_token"),
-            ])
-            .send()
-            .await
-            .context("rafraîchissement du jeton Google Drive impossible")?;
-
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            bail!(
-                "Échec du rafraîchissement OAuth Google ({status}) : {}",
-                truncate_body(&text)
-            );
-        }
-
-        let parsed: OAuthTokenResponse = serde_json::from_str(&text)
-            .with_context(|| format!("réponse OAuth Google inattendue : {}", truncate_body(&text)))?;
-        if parsed.access_token.trim().is_empty() {
-            bail!("réponse OAuth Google sans access_token");
-        }
-        Ok(parsed.access_token)
+    if can_refresh_gdrive(secrets) {
+        let token = refresh_gdrive_token(http, secrets).await?;
+        return Ok((token, true));
     }
 
-    async fn gdrive_find_file_once(
-        &self,
-        token: &str,
-        folder_id: Option<&str>,
-        file_name: &str,
-    ) -> Result<Result<Option<String>, StatusCode>> {
-        let (spaces, parent) = gdrive_space_and_parent(folder_id);
-        let query = format!(
-            "name = '{}' and '{}' in parents and trashed = false",
-            escape_gdrive_query(file_name),
-            escape_gdrive_query(parent)
+    bail!("Jeton Google Drive manquant (access token ou identifiants de rafraîchissement requis)");
+}
+
+async fn refresh_gdrive_token(http: &reqwest::Client, secrets: &SyncSecrets) -> Result<String> {
+    let refresh_token = secrets
+        .gdrive_refresh_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("gdrive_refresh_token manquant")?;
+    let client_id = secrets
+        .gdrive_client_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("gdrive_client_id manquant")?;
+    let client_secret = secrets
+        .gdrive_client_secret
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .context("gdrive_client_secret manquant")?;
+
+    let response = http
+        .post(GOOGLE_OAUTH_TOKEN_URL)
+        .form(&[
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("refresh_token", refresh_token),
+            ("grant_type", "refresh_token"),
+        ])
+        .send()
+        .await
+        .context("rafraîchissement du jeton Google Drive impossible")?;
+
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!(
+            "Échec du rafraîchissement OAuth Google ({status}) : {}",
+            truncate_body(&text)
         );
-
-        let response = self
-            .client
-            .get(GOOGLE_DRIVE_FILES_URL)
-            .bearer_auth(token)
-            .query(&[
-                ("spaces", spaces),
-                ("q", query.as_str()),
-                ("fields", "files(id,name)"),
-                ("pageSize", "1"),
-            ])
-            .send()
-            .await
-            .context("recherche du fichier sur Google Drive impossible")?;
-
-        let status = response.status();
-        if status == StatusCode::UNAUTHORIZED {
-            return Ok(Err(status));
-        }
-        let text = response.text().await.unwrap_or_default();
-        if !status.is_success() {
-            bail!("Erreur Google Drive ({status}) : {}", truncate_body(&text));
-        }
-
-        let list: DriveFileList = serde_json::from_str(&text).with_context(|| {
-            format!(
-                "réponse Google Drive inattendue : {}",
-                truncate_body(&text)
-            )
-        })?;
-        Ok(Ok(list.files.into_iter().next().map(|f| f.id)))
     }
 
-    async fn gdrive_find_file(
-        &self,
-        token: &mut String,
-        refreshed: &mut bool,
-        folder_id: Option<&str>,
-        file_name: &str,
-        secrets: &SyncSecrets,
-    ) -> Result<Option<String>> {
-        match self.gdrive_find_file_once(token, folder_id, file_name).await? {
-            Ok(found) => Ok(found),
-            Err(StatusCode::UNAUTHORIZED) if !*refreshed && can_refresh_gdrive(secrets) => {
-                *token = self.refresh_gdrive_token(secrets).await?;
-                *refreshed = true;
-                match self.gdrive_find_file_once(token, folder_id, file_name).await? {
-                    Ok(found) => Ok(found),
-                    Err(status) => bail!("Authentification Google Drive refusée ({status})"),
-                }
+    let parsed: OAuthTokenResponse = serde_json::from_str(&text)
+        .with_context(|| format!("réponse OAuth Google inattendue : {}", truncate_body(&text)))?;
+    if parsed.access_token.trim().is_empty() {
+        bail!("réponse OAuth Google sans access_token");
+    }
+    Ok(parsed.access_token)
+}
+
+async fn gdrive_find_file_once(
+    http: &reqwest::Client,
+    token: &str,
+    folder_id: Option<&str>,
+    file_name: &str,
+) -> Result<Result<Option<String>, StatusCode>> {
+    let (spaces, parent) = gdrive_space_and_parent(folder_id);
+    let query = format!(
+        "name = '{}' and '{}' in parents and trashed = false",
+        escape_gdrive_query(file_name),
+        escape_gdrive_query(parent)
+    );
+
+    let response = http
+        .get(GOOGLE_DRIVE_FILES_URL)
+        .bearer_auth(token)
+        .query(&[
+            ("spaces", spaces),
+            ("q", query.as_str()),
+            ("fields", "files(id,name)"),
+            ("pageSize", "1"),
+        ])
+        .send()
+        .await
+        .context("recherche du fichier sur Google Drive impossible")?;
+
+    let status = response.status();
+    if status == StatusCode::UNAUTHORIZED {
+        return Ok(Err(status));
+    }
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        bail!("Erreur Google Drive ({status}) : {}", truncate_body(&text));
+    }
+
+    let list: DriveFileList = serde_json::from_str(&text).with_context(|| {
+        format!(
+            "réponse Google Drive inattendue : {}",
+            truncate_body(&text)
+        )
+    })?;
+    Ok(Ok(list.files.into_iter().next().map(|f| f.id)))
+}
+
+async fn gdrive_find_file(
+    http: &reqwest::Client,
+    token: &mut String,
+    refreshed: &mut bool,
+    folder_id: Option<&str>,
+    file_name: &str,
+    secrets: &SyncSecrets,
+) -> Result<Option<String>> {
+    match gdrive_find_file_once(http, token, folder_id, file_name).await? {
+        Ok(found) => Ok(found),
+        Err(StatusCode::UNAUTHORIZED) if !*refreshed && can_refresh_gdrive(secrets) => {
+            *token = refresh_gdrive_token(http, secrets).await?;
+            *refreshed = true;
+            match gdrive_find_file_once(http, token, folder_id, file_name).await? {
+                Ok(found) => Ok(found),
+                Err(status) => bail!("Authentification Google Drive refusée ({status})"),
             }
-            Err(status) => bail!("Authentification Google Drive refusée ({status})"),
         }
+        Err(status) => bail!("Authentification Google Drive refusée ({status})"),
     }
+}
 
-    pub(super) async fn pull_gdrive(
+pub(super) struct GoogleDrive<'a> {
+    pub(super) folder_id: Option<&'a str>,
+    pub(super) file_name: &'a str,
+}
+
+impl Provider for GoogleDrive<'_> {
+    async fn pull(
         &self,
-        folder_id: Option<&str>,
-        file_name: &str,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
     ) -> Result<Option<Vec<u8>>> {
-        let name = effective_sync_name(file_name);
-        let (mut token, mut refreshed) = self.resolve_gdrive_token(secrets).await?;
+        let name = effective_sync_name(self.file_name);
+        let (mut token, mut refreshed) = resolve_gdrive_token(http, secrets).await?;
 
-        let Some(file_id) = self
-            .gdrive_find_file(&mut token, &mut refreshed, folder_id, name, secrets)
+        let Some(file_id) = gdrive_find_file(http, &mut token, &mut refreshed, self.folder_id, name, secrets)
             .await?
         else {
             return Ok(None);
         };
 
         let url = format!("{GOOGLE_DRIVE_FILES_URL}/{file_id}?alt=media");
-        let mut response = self
-            .client
+        let mut response = http
             .get(&url)
             .bearer_auth(&token)
             .send()
@@ -231,9 +232,8 @@ impl SyncClient {
 
         if response.status() == StatusCode::UNAUTHORIZED && !refreshed && can_refresh_gdrive(secrets)
         {
-            token = self.refresh_gdrive_token(secrets).await?;
-            response = self
-                .client
+            token = refresh_gdrive_token(http, secrets).await?;
+            response = http
                 .get(&url)
                 .bearer_auth(&token)
                 .send()
@@ -260,23 +260,20 @@ impl SyncClient {
         Ok(Some(bytes.to_vec()))
     }
 
-    pub(super) async fn push_gdrive(
+    async fn push(
         &self,
-        folder_id: Option<&str>,
-        file_name: &str,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
         data: &[u8],
     ) -> Result<()> {
-        let name = effective_sync_name(file_name);
-        let (mut token, mut refreshed) = self.resolve_gdrive_token(secrets).await?;
-        let existing_id = self
-            .gdrive_find_file(&mut token, &mut refreshed, folder_id, name, secrets)
+        let name = effective_sync_name(self.file_name);
+        let (mut token, mut refreshed) = resolve_gdrive_token(http, secrets).await?;
+        let existing_id = gdrive_find_file(http, &mut token, &mut refreshed, self.folder_id, name, secrets)
             .await?;
 
         let response = if let Some(file_id) = existing_id {
             let url = format!("{GOOGLE_DRIVE_UPLOAD_URL}/{file_id}?uploadType=media");
-            let mut resp = self
-                .client
+            let mut resp = http
                 .patch(&url)
                 .bearer_auth(&token)
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -289,9 +286,8 @@ impl SyncClient {
                 && !refreshed
                 && can_refresh_gdrive(secrets)
             {
-                token = self.refresh_gdrive_token(secrets).await?;
-                resp = self
-                    .client
+                token = refresh_gdrive_token(http, secrets).await?;
+                resp = http
                     .patch(&url)
                     .bearer_auth(&token)
                     .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -302,14 +298,13 @@ impl SyncClient {
             }
             resp
         } else {
-            let (_, parent) = gdrive_space_and_parent(folder_id);
+            let (_, parent) = gdrive_space_and_parent(self.folder_id);
             let boundary = format!("brain_sync_{}", Uuid::new_v4().simple());
             let body = build_gdrive_multipart(name, parent, data, &boundary);
             let content_type = format!("multipart/related; boundary={boundary}");
             let url = format!("{GOOGLE_DRIVE_UPLOAD_URL}?uploadType=multipart");
 
-            let mut resp = self
-                .client
+            let mut resp = http
                 .post(&url)
                 .bearer_auth(&token)
                 .header(reqwest::header::CONTENT_TYPE, &content_type)
@@ -322,9 +317,8 @@ impl SyncClient {
                 && !refreshed
                 && can_refresh_gdrive(secrets)
             {
-                token = self.refresh_gdrive_token(secrets).await?;
-                resp = self
-                    .client
+                token = refresh_gdrive_token(http, secrets).await?;
+                resp = http
                     .post(&url)
                     .bearer_auth(&token)
                     .header(reqwest::header::CONTENT_TYPE, &content_type)
@@ -347,17 +341,16 @@ impl SyncClient {
         Ok(())
     }
 
-    pub(super) async fn test_gdrive(
+    async fn test(
         &self,
-        folder_id: Option<&str>,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
     ) -> Result<String> {
-        let (mut token, refreshed) = self.resolve_gdrive_token(secrets).await?;
-        let (spaces, parent) = gdrive_space_and_parent(folder_id);
+        let (mut token, refreshed) = resolve_gdrive_token(http, secrets).await?;
+        let (spaces, parent) = gdrive_space_and_parent(self.folder_id);
         let query = format!("'{}' in parents and trashed = false", escape_gdrive_query(parent));
 
-        let mut response = self
-            .client
+        let mut response = http
             .get(GOOGLE_DRIVE_FILES_URL)
             .bearer_auth(&token)
             .query(&[
@@ -372,9 +365,8 @@ impl SyncClient {
 
         if response.status() == StatusCode::UNAUTHORIZED && !refreshed && can_refresh_gdrive(secrets)
         {
-            token = self.refresh_gdrive_token(secrets).await?;
-            response = self
-                .client
+            token = refresh_gdrive_token(http, secrets).await?;
+            response = http
                 .get(GOOGLE_DRIVE_FILES_URL)
                 .bearer_auth(&token)
                 .query(&[

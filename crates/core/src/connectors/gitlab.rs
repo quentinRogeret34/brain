@@ -4,6 +4,7 @@ use super::{
     format_mention_markdown, test_result_ok,
 };
 use crate::cli_agent::resolve_binary;
+use crate::text::percent_encode;
 use anyhow::{Context, Result, bail};
 use futures_util::future::join4;
 use reqwest::StatusCode;
@@ -114,21 +115,6 @@ fn host_display_name(normalized_host: &str) -> &str {
 fn host_hostname(normalized_host: &str) -> &str {
     let without_scheme = host_display_name(normalized_host);
     without_scheme.split('/').next().unwrap_or(without_scheme)
-}
-
-/// RFC 3986 percent-encoding for path segments and project paths.
-pub fn percent_encode(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        let unreserved =
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
-        if unreserved {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 /// Normalizes a GitLab project identifier (numeric ID, `group/project`, `group/sub/project`,

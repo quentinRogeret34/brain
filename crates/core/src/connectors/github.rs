@@ -4,6 +4,7 @@ use crate::connectors::{
     ConnectorConfig, ConnectorField, ConnectorSecrets, ConnectorSpec, ExternalResource,
     format_mention_markdown, test_result_ok,
 };
+use crate::text::percent_encode;
 use anyhow::{Context, Result, anyhow, bail};
 use futures_util::future::{join, join3, join5};
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
@@ -472,21 +473,6 @@ fn normalize_repo(raw: &str) -> Option<String> {
     Some(format!("{owner}/{repo}"))
 }
 
-fn encode_branch_path(branch: &str) -> String {
-    let mut encoded = String::with_capacity(branch.len());
-    for byte in branch.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
-                encoded.push(byte as char);
-            }
-            other => {
-                encoded.push_str(&format!("%{other:02X}"));
-            }
-        }
-    }
-    encoded
-}
-
 fn compact_preview(text: &str, max_chars: usize) -> Option<String> {
     let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
@@ -647,7 +633,7 @@ fn parse_branches_json(
 
         let url = Some(format!(
             "https://github.com/{repo}/tree/{}",
-            encode_branch_path(&branch.name)
+            percent_encode(&branch.name).replace("%2F", "/")
         ));
         let title = branch.name.clone();
         let preview = if short_sha.is_empty() {

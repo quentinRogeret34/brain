@@ -11,8 +11,11 @@ pub use detect::{DetectedSyncTarget, detect_sync_targets};
 pub use local_folder::expand_sync_path;
 pub use s3::{S3RequestParams, SignedS3Request};
 
-use local_folder::{pull_local_folder, push_local_folder, test_local_folder};
+use gdrive::GoogleDrive;
+use gist::Gist;
+use local_folder::LocalFolder;
 use s3::S3Target;
+use webdav::WebDav;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -139,14 +142,40 @@ fn effective_sync_name(file_name: &str) -> &str {
     }
 }
 
-fn truncate_body(body: &str) -> String {
-    let clean = body.trim();
-    if clean.chars().count() <= 240 {
-        clean.to_string()
-    } else {
-        let prefix: String = clean.chars().take(240).collect();
-        format!("{prefix}…")
-    }
+/// One place where the snapshot can be kept.
+trait Provider {
+    async fn pull(&self, http: &reqwest::Client, secrets: &SyncSecrets) -> Result<Option<Vec<u8>>>;
+    async fn push(&self, http: &reqwest::Client, secrets: &SyncSecrets, data: &[u8]) -> Result<()>;
+    async fn test(&self, http: &reqwest::Client, secrets: &SyncSecrets) -> Result<String>;
+}
+
+/// Runs `$call` on the provider that a config describes. A new provider is one more arm here.
+macro_rules! with_provider {
+    ($config:expr, None => $none:expr, $provider:ident => $call:expr) => {
+        match $config {
+            SyncConfig::None => $none,
+            SyncConfig::LocalFolder { path } => {
+                let $provider = LocalFolder { path };
+                $call
+            }
+            SyncConfig::S3 { endpoint, region, bucket, key, path_style } => {
+                let $provider = S3Target { endpoint, region, bucket, key, path_style: *path_style };
+                $call
+            }
+            SyncConfig::WebDav { url, username } => {
+                let $provider = WebDav { url, username };
+                $call
+            }
+            SyncConfig::GoogleDrive { folder_id, file_name } => {
+                let $provider = GoogleDrive { folder_id: folder_id.as_deref(), file_name };
+                $call
+            }
+            SyncConfig::GithubGist { gist_id, file_name } => {
+                let $provider = Gist { gist_id: gist_id.as_deref(), file_name };
+                $call
+            }
+        }
+    };
 }
 
 impl SyncClient {
@@ -158,84 +187,20 @@ impl SyncClient {
         Self { client }
     }
 
-    pub async fn pull_raw(
-        &self,
-        config: &SyncConfig,
-        secrets: &SyncSecrets,
-    ) -> Result<Option<Vec<u8>>> {
-        match config {
-            SyncConfig::None => Ok(None),
-            SyncConfig::LocalFolder { path } => pull_local_folder(path),
-            SyncConfig::S3 { endpoint, region, bucket, key, path_style } => {
-                let target = S3Target { endpoint, region, bucket, key, path_style: *path_style };
-                self.pull_s3(target, secrets).await
-            }
-            SyncConfig::WebDav { url, username } => self.pull_webdav(url, username, secrets).await,
-            SyncConfig::GoogleDrive {
-                folder_id,
-                file_name,
-            } => {
-                self.pull_gdrive(folder_id.as_deref(), file_name, secrets)
-                    .await
-            }
-            SyncConfig::GithubGist { gist_id, file_name } => {
-                self.pull_github_gist(gist_id.as_deref(), file_name, secrets)
-                    .await
-            }
-        }
+    pub async fn pull_raw(&self, config: &SyncConfig, secrets: &SyncSecrets) -> Result<Option<Vec<u8>>> {
+        with_provider!(config, None => Ok(None), provider => provider.pull(&self.client, secrets).await)
     }
 
-    pub async fn push_raw(
-        &self,
-        config: &SyncConfig,
-        secrets: &SyncSecrets,
-        data: &[u8],
-    ) -> Result<()> {
-        match config {
-            SyncConfig::None => Ok(()),
-            SyncConfig::LocalFolder { path } => push_local_folder(path, data),
-            SyncConfig::S3 { endpoint, region, bucket, key, path_style } => {
-                let target = S3Target { endpoint, region, bucket, key, path_style: *path_style };
-                self.push_s3(target, secrets, data).await
-            }
-            SyncConfig::WebDav { url, username } => {
-                self.push_webdav(url, username, secrets, data).await
-            }
-            SyncConfig::GoogleDrive {
-                folder_id,
-                file_name,
-            } => {
-                self.push_gdrive(folder_id.as_deref(), file_name, secrets, data)
-                    .await
-            }
-            SyncConfig::GithubGist { gist_id, file_name } => {
-                self.push_github_gist(gist_id.as_deref(), file_name, secrets, data)
-                    .await
-            }
-        }
+    pub async fn push_raw(&self, config: &SyncConfig, secrets: &SyncSecrets, data: &[u8]) -> Result<()> {
+        with_provider!(config, None => Ok(()), provider => provider.push(&self.client, secrets, data).await)
     }
 
-    pub async fn test_connection(
-        &self,
-        config: &SyncConfig,
-        secrets: &SyncSecrets,
-    ) -> Result<String> {
-        match config {
-            SyncConfig::None => Ok("Synchronisation désactivée".to_string()),
-            SyncConfig::LocalFolder { path } => test_local_folder(path),
-            SyncConfig::S3 { endpoint, region, bucket, key, path_style } => {
-                let target = S3Target { endpoint, region, bucket, key, path_style: *path_style };
-                self.test_s3(target, secrets).await
-            }
-            SyncConfig::WebDav { url, username } => self.test_webdav(url, username, secrets).await,
-            SyncConfig::GoogleDrive { folder_id, .. } => {
-                self.test_gdrive(folder_id.as_deref(), secrets).await
-            }
-            SyncConfig::GithubGist { gist_id, file_name } => {
-                self.test_github_gist(gist_id.as_deref(), file_name, secrets)
-                    .await
-            }
-        }
+    pub async fn test_connection(&self, config: &SyncConfig, secrets: &SyncSecrets) -> Result<String> {
+        with_provider!(
+            config,
+            None => Ok("Synchronisation désactivée".to_string()),
+            provider => provider.test(&self.client, secrets).await
+        )
     }
 }
 

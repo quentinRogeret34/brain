@@ -398,10 +398,9 @@ pub async fn run_cli_agent<F>(
 where
     F: Fn(AgentEvent) + Send + Sync + 'static,
 {
-    let bin_name = KNOWN_CLIS
+    let (_, cli_label, bin_name) = KNOWN_CLIS
         .iter()
         .find(|(id, _, _)| *id == backend)
-        .map(|(_, _, b)| *b)
         .ok_or_else(|| anyhow::anyhow!("Moteur CLI inconnu : {backend}"))?;
     let bin_path = resolve_binary(bin_name).ok_or_else(|| {
         anyhow::anyhow!("CLI « {bin_name} » introuvable sur cette machine. Installe-le ou choisis un autre moteur dans Réglages.")
@@ -464,16 +463,11 @@ where
     let prompt = build_cli_prompt(&system, history, &full_context, user_prompt, include_system_inline);
 
     let cli_step_id = Uuid::new_v4().to_string();
-    let cli_label = KNOWN_CLIS
-        .iter()
-        .find(|(id, _, _)| *id == backend)
-        .map(|(_, label, _)| (*label).to_string())
-        .unwrap_or_else(|| backend.to_string());
     on_event(AgentEvent::Step {
         step: ToolStep {
             id: cli_step_id.clone(),
             tool: backend.to_string(),
-            label: cli_label.clone(),
+            label: cli_label.to_string(),
             status: "running".to_string(),
             summary: "Génération locale...".to_string(),
         },
@@ -485,7 +479,7 @@ where
         step: ToolStep {
             id: cli_step_id,
             tool: backend.to_string(),
-            label: cli_label,
+            label: cli_label.to_string(),
             status: "done".to_string(),
             summary: "Réponse terminée".to_string(),
         },
@@ -495,11 +489,7 @@ where
     let final_step = ToolStep {
         id: Uuid::new_v4().to_string(),
         tool: backend.to_string(),
-        label: KNOWN_CLIS
-            .iter()
-            .find(|(id, _, _)| *id == backend)
-            .map(|(_, label, _)| (*label).to_string())
-            .unwrap_or_else(|| backend.to_string()),
+        label: cli_label.to_string(),
         status: "done".to_string(),
         summary: "Réponse locale".to_string(),
     };

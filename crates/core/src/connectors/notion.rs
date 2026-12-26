@@ -54,6 +54,10 @@ fn format_notion_error(status: reqwest::StatusCode, body: &str) -> anyhow::Error
     anyhow!("Erreur Notion ({status}): {body}")
 }
 
+pub fn detect_cli() -> Option<String> {
+    None
+}
+
 pub async fn test_connection(
     client: &reqwest::Client,
     _config: &ConnectorConfig,

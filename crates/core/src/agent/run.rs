@@ -2,10 +2,11 @@ use super::citations::extract_citations;
 use super::stream::{SseAccumulator, ToolCall};
 use super::tools::{
     collect_note_refs, encode_tool_output, limit, optional_str, parse_tool_arguments, proposal_from, required_str,
-    summarize_tool_call, summarize_tool_result, tool_label, truncate_chars,
+    summarize_tool_call, summarize_tool_result, tool_label,
 };
 use super::web_search::web_search;
 use super::{AgentEvent, AgentResult, AgentToolbox, Citation, ToolStep};
+use crate::text::truncate_chars;
 use anyhow::{Context, Result, bail};
 use chrono::NaiveDate;
 use futures_util::StreamExt;

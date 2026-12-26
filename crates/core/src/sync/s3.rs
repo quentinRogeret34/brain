@@ -1,4 +1,5 @@
-use super::{DEFAULT_SYNC_KEY, SyncClient, SyncSecrets, join_url_paths, now_unix_secs, truncate_body};
+use super::{DEFAULT_SYNC_KEY, Provider, SyncSecrets, join_url_paths, now_unix_secs};
+use crate::text::truncate_body;
 use anyhow::{Context, Result, bail};
 use hmac::{Hmac, Mac};
 use reqwest::StatusCode;
@@ -30,7 +31,6 @@ pub struct SignedS3Request {
     pub authorization: String,
 }
 
-#[derive(Debug, Clone, Copy)]
 pub(super) struct S3Target<'a> {
     pub(super) endpoint: &'a str,
     pub(super) region: &'a str,
@@ -231,28 +231,27 @@ fn require_s3_credentials(secrets: &SyncSecrets) -> Result<(&str, &str)> {
     Ok((access_key, secret_key))
 }
 
-impl SyncClient {
-    pub(super) async fn pull_s3(
+impl Provider for S3Target<'_> {
+    async fn pull(
         &self,
-        target: S3Target<'_>,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
     ) -> Result<Option<Vec<u8>>> {
         let (access_key, secret_key) = require_s3_credentials(secrets)?;
         let signed = sign_s3_request(&S3RequestParams {
             method: "GET",
-            endpoint: target.endpoint,
-            region: target.region,
-            bucket: target.bucket,
-            key: target.key,
-            path_style: target.path_style,
+            endpoint: self.endpoint,
+            region: self.region,
+            bucket: self.bucket,
+            key: self.key,
+            path_style: self.path_style,
             access_key,
             secret_key,
             payload: &[],
             unix_secs: now_unix_secs(),
         })?;
 
-        let response = self
-            .client
+        let response = http
             .get(&signed.url)
             .header(reqwest::header::HOST, &signed.host)
             .header("x-amz-content-sha256", &signed.payload_hash)
@@ -278,28 +277,27 @@ impl SyncClient {
         Ok(Some(bytes.to_vec()))
     }
 
-    pub(super) async fn push_s3(
+    async fn push(
         &self,
-        target: S3Target<'_>,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
         data: &[u8],
     ) -> Result<()> {
         let (access_key, secret_key) = require_s3_credentials(secrets)?;
         let signed = sign_s3_request(&S3RequestParams {
             method: "PUT",
-            endpoint: target.endpoint,
-            region: target.region,
-            bucket: target.bucket,
-            key: target.key,
-            path_style: target.path_style,
+            endpoint: self.endpoint,
+            region: self.region,
+            bucket: self.bucket,
+            key: self.key,
+            path_style: self.path_style,
             access_key,
             secret_key,
             payload: data,
             unix_secs: now_unix_secs(),
         })?;
 
-        let response = self
-            .client
+        let response = http
             .put(&signed.url)
             .header(reqwest::header::HOST, &signed.host)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -319,23 +317,22 @@ impl SyncClient {
         Ok(())
     }
 
-    pub(super) async fn test_s3(&self, target: S3Target<'_>, secrets: &SyncSecrets) -> Result<String> {
+    async fn test(&self, http: &reqwest::Client, secrets: &SyncSecrets) -> Result<String> {
         let (access_key, secret_key) = require_s3_credentials(secrets)?;
         let signed = sign_s3_request(&S3RequestParams {
             method: "HEAD",
-            endpoint: target.endpoint,
-            region: target.region,
-            bucket: target.bucket,
-            key: target.key,
-            path_style: target.path_style,
+            endpoint: self.endpoint,
+            region: self.region,
+            bucket: self.bucket,
+            key: self.key,
+            path_style: self.path_style,
             access_key,
             secret_key,
             payload: &[],
             unix_secs: now_unix_secs(),
         })?;
 
-        let response = self
-            .client
+        let response = http
             .head(&signed.url)
             .header(reqwest::header::HOST, &signed.host)
             .header("x-amz-content-sha256", &signed.payload_hash)
@@ -347,7 +344,7 @@ impl SyncClient {
 
         let status = response.status();
         if status.is_success() || status == StatusCode::NOT_FOUND {
-            return Ok(format!("Connexion S3 réussie (bucket {})", target.bucket));
+            return Ok(format!("Connexion S3 réussie (bucket {})", self.bucket));
         }
         if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
             bail!("Authentification S3 refusée ({status})");

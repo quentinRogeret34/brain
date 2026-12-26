@@ -7,6 +7,7 @@ mod google_oauth;
 pub mod reminders;
 mod store;
 mod sync;
+mod text;
 mod voice;
 mod voxtral;
 
@@ -32,7 +33,7 @@ pub use reminders::{
     parse_reminder_spec, replace_tag_in_body, strip_reminder_tags, upcoming_rituals,
 };
 pub use store::{
-    Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NoteRevision, STATUSES,
+    Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NoteHead, NoteRevision, STATUSES,
     Scored, Store, Suggestion, SyncEdge, SyncSnapshot, rrf,
 };
 pub use sync::{

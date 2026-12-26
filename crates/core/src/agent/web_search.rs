@@ -1,3 +1,4 @@
+use crate::text::percent_encode;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -20,7 +21,7 @@ pub async fn web_search(client: &reqwest::Client, query: &str) -> Result<Value> 
         return Ok(json!({ "query": "", "results": [] }));
     }
 
-    let encoded = percent_encode(trimmed);
+    let encoded = percent_encode(trimmed).replace("%20", "+");
     let mut hits = fetch_ddg_html(client, &encoded).await.unwrap_or_default();
 
     let mut fallback_error: Option<String> = None;
@@ -334,25 +335,6 @@ fn decode_html_entities(input: &str) -> String {
 
 fn collapse_whitespace(input: &str) -> String {
     input.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn percent_encode(input: &str) -> String {
-    let mut out = String::with_capacity(input.len() * 2);
-    for byte in input.bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char);
-            }
-            b' ' => out.push('+'),
-            other => {
-                const HEX: &[u8; 16] = b"0123456789ABCDEF";
-                out.push('%');
-                out.push(HEX[(other >> 4) as usize] as char);
-                out.push(HEX[(other & 0x0F) as usize] as char);
-            }
-        }
-    }
-    out
 }
 
 fn percent_decode(input: &str) -> String {

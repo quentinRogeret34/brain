@@ -1,3 +1,4 @@
+use crate::text::truncate_body;
 use anyhow::{Context, Result, bail};
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -128,6 +129,10 @@ pub fn spec() -> ConnectorSpec {
         ],
         supports_cli_auth: false,
     }
+}
+
+pub fn detect_cli() -> Option<String> {
+    None
 }
 
 pub async fn test_connection(
@@ -529,16 +534,6 @@ fn parse_files_response(
     }
 
     Ok(resources)
-}
-
-fn truncate_body(body: &str) -> String {
-    let clean = body.trim();
-    if clean.chars().count() <= 240 {
-        clean.to_string()
-    } else {
-        let prefix: String = clean.chars().take(240).collect();
-        format!("{prefix}…")
-    }
 }
 
 #[cfg(test)]

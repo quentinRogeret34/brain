@@ -1,3 +1,4 @@
+use crate::text::truncate_body;
 use anyhow::{Context, Result, bail};
 use base64::Engine;
 use futures_util::future::join;
@@ -146,16 +147,6 @@ fn build_fallback_jql(query: &str) -> String {
     }
 }
 
-fn truncate_error_body(body: &str) -> String {
-    let trimmed = body.trim();
-    if trimmed.chars().count() <= 240 {
-        trimmed.to_string()
-    } else {
-        let snippet: String = trimmed.chars().take(240).collect();
-        format!("{snippet}…")
-    }
-}
-
 #[derive(Debug, Deserialize)]
 struct JiraMyself {
     #[serde(rename = "displayName")]
@@ -168,7 +159,7 @@ struct JiraMyself {
 
 fn parse_myself_display_name(body: &str, fallback_email: &str) -> Result<String> {
     let me: JiraMyself = serde_json::from_str(body)
-        .with_context(|| format!("réponse Jira /myself inattendue : {}", truncate_error_body(body)))?;
+        .with_context(|| format!("réponse Jira /myself inattendue : {}", truncate_body(body)))?;
     let name = me
         .display_name
         .as_deref()
@@ -190,6 +181,10 @@ fn parse_myself_display_name(body: &str, fallback_email: &str) -> Result<String>
     Ok(name.to_string())
 }
 
+pub fn detect_cli() -> Option<String> {
+    None
+}
+
 pub async fn test_connection(
     client: &reqwest::Client,
     config: &ConnectorConfig,
@@ -208,7 +203,7 @@ pub async fn test_connection(
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!("Jira HTTP {} : {}", status.as_u16(), truncate_error_body(&body));
+        bail!("Jira HTTP {} : {}", status.as_u16(), truncate_body(&body));
     }
 
     let display_name = parse_myself_display_name(&body, &creds.email)?;
@@ -264,7 +259,7 @@ struct JiraProject {
 
 pub fn parse_issues_response(body: &str, domain: &str) -> Result<Vec<ExternalResource>> {
     let parsed: JiraIssueSearchResponse = serde_json::from_str(body)
-        .with_context(|| format!("réponse Jira issues inattendue : {}", truncate_error_body(body)))?;
+        .with_context(|| format!("réponse Jira issues inattendue : {}", truncate_body(body)))?;
     let base = domain.trim_end_matches('/');
 
     let mut out = Vec::with_capacity(parsed.issues.len());
@@ -356,7 +351,7 @@ pub fn parse_projects_response(body: &str, domain: &str) -> Result<Vec<ExternalR
         .with_context(|| {
             format!(
                 "réponse Jira projects inattendue : {}",
-                truncate_error_body(body)
+                truncate_body(body)
             )
         })?;
     let base = domain.trim_end_matches('/');
@@ -477,7 +472,7 @@ async fn search_issues(
         bail!(
             "Jira issues HTTP {} : {}",
             status.as_u16(),
-            truncate_error_body(&body)
+            truncate_body(&body)
         );
     }
 
@@ -515,7 +510,7 @@ async fn search_projects(
         bail!(
             "Jira projects HTTP {} : {}",
             status.as_u16(),
-            truncate_error_body(&body)
+            truncate_body(&body)
         );
     }
 

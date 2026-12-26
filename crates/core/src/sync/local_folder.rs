@@ -1,4 +1,4 @@
-use super::DEFAULT_SYNC_KEY;
+use super::{DEFAULT_SYNC_KEY, Provider, SyncSecrets};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::io::ErrorKind;
@@ -37,43 +37,49 @@ fn local_sync_file(dir: &Path) -> PathBuf {
     dir.join(DEFAULT_SYNC_KEY)
 }
 
-pub(super) fn pull_local_folder(path: &str) -> Result<Option<Vec<u8>>> {
-    let dir = expand_tilde(path)?;
-    let target = local_sync_file(&dir);
-    match fs::read(&target) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err).with_context(|| format!("lecture impossible : {}", target.display())),
+pub(super) struct LocalFolder<'a> {
+    pub(super) path: &'a str,
+}
+
+impl Provider for LocalFolder<'_> {
+    async fn pull(&self, _http: &reqwest::Client, _secrets: &SyncSecrets) -> Result<Option<Vec<u8>>> {
+        let dir = expand_tilde(self.path)?;
+        let target = local_sync_file(&dir);
+        match fs::read(&target) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err).with_context(|| format!("lecture impossible : {}", target.display())),
+        }
     }
-}
 
-pub(super) fn push_local_folder(path: &str, data: &[u8]) -> Result<()> {
-    let dir = expand_tilde(path)?;
-    fs::create_dir_all(&dir)
-        .with_context(|| format!("création du dossier impossible : {}", dir.display()))?;
-    let tmp = dir.join(".brain-sync.tmp");
-    let target = local_sync_file(&dir);
-    fs::write(&tmp, data)
-        .with_context(|| format!("écriture temporaire impossible : {}", tmp.display()))?;
-    fs::rename(&tmp, &target).with_context(|| {
-        format!(
-            "remplacement atomique impossible : {} -> {}",
-            tmp.display(),
-            target.display()
-        )
-    })?;
-    Ok(())
-}
+    async fn push(&self, _http: &reqwest::Client, _secrets: &SyncSecrets, data: &[u8]) -> Result<()> {
+        let dir = expand_tilde(self.path)?;
+        fs::create_dir_all(&dir)
+            .with_context(|| format!("création du dossier impossible : {}", dir.display()))?;
+        let tmp = dir.join(".brain-sync.tmp");
+        let target = local_sync_file(&dir);
+        fs::write(&tmp, data)
+            .with_context(|| format!("écriture temporaire impossible : {}", tmp.display()))?;
+        fs::rename(&tmp, &target).with_context(|| {
+            format!(
+                "remplacement atomique impossible : {} -> {}",
+                tmp.display(),
+                target.display()
+            )
+        })?;
+        Ok(())
+    }
 
-pub(super) fn test_local_folder(path: &str) -> Result<String> {
-    let dir = expand_tilde(path)?;
-    fs::create_dir_all(&dir)
-        .with_context(|| format!("création du dossier impossible : {}", dir.display()))?;
-    let probe = dir.join(format!(".brain-sync-probe-{}.tmp", Uuid::new_v4().simple()));
-    fs::write(&probe, b"ok")
-        .with_context(|| format!("dossier non accessible en écriture : {}", dir.display()))?;
-    let _ = fs::remove_file(&probe);
-    Ok(format!("Dossier local prêt ({})", dir.display()))
+    async fn test(&self, _http: &reqwest::Client, _secrets: &SyncSecrets) -> Result<String> {
+        let dir = expand_tilde(self.path)?;
+        fs::create_dir_all(&dir)
+            .with_context(|| format!("création du dossier impossible : {}", dir.display()))?;
+        let probe = dir.join(format!(".brain-sync-probe-{}.tmp", Uuid::new_v4().simple()));
+        fs::write(&probe, b"ok")
+            .with_context(|| format!("dossier non accessible en écriture : {}", dir.display()))?;
+        let _ = fs::remove_file(&probe);
+        Ok(format!("Dossier local prêt ({})", dir.display()))
+    }
 }
 
 #[cfg(test)]
@@ -81,7 +87,6 @@ mod tests {
     use super::*;
     use super::super::SyncClient;
     use super::super::SyncConfig;
-    use super::super::SyncSecrets;
 
     #[tokio::test]
     async fn local_folder_push_pull_and_test_connection_end_to_end() {

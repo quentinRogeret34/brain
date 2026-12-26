@@ -1,4 +1,5 @@
-use super::{DEFAULT_SYNC_KEY, SyncClient, SyncSecrets, truncate_body};
+use super::{DEFAULT_SYNC_KEY, Provider, SyncSecrets};
+use crate::text::truncate_body;
 use anyhow::{Context, Result, bail};
 use base64::Engine as _;
 use reqwest::StatusCode;
@@ -24,18 +25,21 @@ fn basic_auth_header(username: &str, password: &str) -> String {
     format!("Basic {encoded}")
 }
 
-impl SyncClient {
-    pub(super) async fn pull_webdav(
+pub(super) struct WebDav<'a> {
+    pub(super) url: &'a str,
+    pub(super) username: &'a str,
+}
+
+impl Provider for WebDav<'_> {
+    async fn pull(
         &self,
-        url: &str,
-        username: &str,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
     ) -> Result<Option<Vec<u8>>> {
-        let target_url = resolve_webdav_url(url)?;
-        let auth = basic_auth_header(username, secrets.webdav_password.as_deref().unwrap_or(""));
+        let target_url = resolve_webdav_url(self.url)?;
+        let auth = basic_auth_header(self.username, secrets.webdav_password.as_deref().unwrap_or(""));
 
-        let response = self
-            .client
+        let response = http
             .get(&target_url)
             .header(reqwest::header::AUTHORIZATION, auth)
             .send()
@@ -58,18 +62,16 @@ impl SyncClient {
         Ok(Some(bytes.to_vec()))
     }
 
-    pub(super) async fn push_webdav(
+    async fn push(
         &self,
-        url: &str,
-        username: &str,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
         data: &[u8],
     ) -> Result<()> {
-        let target_url = resolve_webdav_url(url)?;
-        let auth = basic_auth_header(username, secrets.webdav_password.as_deref().unwrap_or(""));
+        let target_url = resolve_webdav_url(self.url)?;
+        let auth = basic_auth_header(self.username, secrets.webdav_password.as_deref().unwrap_or(""));
 
-        let response = self
-            .client
+        let response = http
             .put(&target_url)
             .header(reqwest::header::AUTHORIZATION, auth)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -89,17 +91,15 @@ impl SyncClient {
         Ok(())
     }
 
-    pub(super) async fn test_webdav(
+    async fn test(
         &self,
-        url: &str,
-        username: &str,
+        http: &reqwest::Client,
         secrets: &SyncSecrets,
     ) -> Result<String> {
-        let target_url = resolve_webdav_url(url)?;
-        let auth = basic_auth_header(username, secrets.webdav_password.as_deref().unwrap_or(""));
+        let target_url = resolve_webdav_url(self.url)?;
+        let auth = basic_auth_header(self.username, secrets.webdav_password.as_deref().unwrap_or(""));
 
-        let mut response = self
-            .client
+        let mut response = http
             .head(&target_url)
             .header(reqwest::header::AUTHORIZATION, &auth)
             .send()
@@ -107,8 +107,7 @@ impl SyncClient {
             .context("connexion WebDAV impossible")?;
 
         if response.status() == StatusCode::METHOD_NOT_ALLOWED {
-            response = self
-                .client
+            response = http
                 .get(&target_url)
                 .header(reqwest::header::AUTHORIZATION, &auth)
                 .send()

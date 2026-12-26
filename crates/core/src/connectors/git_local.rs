@@ -147,202 +147,149 @@ pub async fn search(
         });
     }
 
-    let mut repo_items = Vec::new();
-    let mut branch_items = Vec::new();
-    let mut commit_items = Vec::new();
-    let mut file_items = Vec::new();
+    let scan = Scan { git: &git_bin, repos: &repos, query: query_trimmed, limit };
+    let buckets = vec![
+        if want_repo { scan.repo_items() } else { Vec::new() },
+        if want_branch { scan.branch_items() } else { Vec::new() },
+        if want_commit { scan.commit_items() } else { Vec::new() },
+        if want_file { scan.file_items() } else { Vec::new() },
+    ];
+    Ok(merge_buckets(buckets, limit))
+}
 
-    if want_repo {
-        for repo in &repos {
-            let branch = current_branch(&git_bin, &repo.path);
-            let title = repo.name.clone();
-            let subtitle = match &branch {
-                Some(b) => format!("branche {b} · {}", repo.path_str),
-                None => repo.path_str.clone(),
-            };
-            if matches_query(
-                query_trimmed,
-                &[&title, &subtitle, &repo.name, branch.as_deref().unwrap_or("")],
-            ) {
-                let url = Some(format!("file://{}", repo.path_str));
-                let markdown = format_mention_markdown("git", "repo", &title, url.as_deref());
-                repo_items.push(ExternalResource {
-                    id: format!("git_local:repo:{}", repo.path_str),
-                    connector: "git_local".to_string(),
-                    kind: "repo".to_string(),
-                    title,
-                    subtitle,
-                    url,
-                    preview: None,
-                    markdown,
-                });
-                if repo_items.len() >= limit {
-                    break;
-                }
-            }
-        }
+/// One search through the repositories. Each kind stops asking git once it has enough results.
+struct Scan<'a> {
+    git: &'a Path,
+    repos: &'a [DiscoveredRepo],
+    query: &'a str,
+    limit: usize,
+}
+
+impl Scan<'_> {
+    fn repo_items(&self) -> Vec<ExternalResource> {
+        self.repos
+            .iter()
+            .filter_map(|repo| {
+                let branch = current_branch(self.git, &repo.path);
+                let subtitle = match &branch {
+                    Some(b) => format!("branche {b} · {}", repo.path_str),
+                    None => repo.path_str.clone(),
+                };
+                matches_query(self.query, &[&repo.name, &subtitle, branch.as_deref().unwrap_or("")])
+                    .then(|| resource("repo", &repo.path_str, repo.name.clone(), subtitle, &repo.path_str))
+            })
+            .take(self.limit)
+            .collect()
     }
 
-    if want_branch {
-        'branch_repos: for repo in &repos {
-            let Some(out) = run_git(&git_bin, &repo.path, &["branch", "--format=%(refname:short)"])
-            else {
-                continue;
-            };
-            let active = current_branch(&git_bin, &repo.path);
-            for raw_line in out.lines() {
-                let branch = raw_line.trim();
-                if branch.is_empty() {
-                    continue;
-                }
-                let title = format!("{}/{}", repo.name, branch);
+    fn branch_items(&self) -> Vec<ExternalResource> {
+        self.repos
+            .iter()
+            .flat_map(|repo| self.branches_of(repo))
+            .take(self.limit)
+            .collect()
+    }
+
+    fn branches_of(&self, repo: &DiscoveredRepo) -> Vec<ExternalResource> {
+        let Some(out) = run_git(self.git, &repo.path, &["branch", "--format=%(refname:short)"]) else {
+            return Vec::new();
+        };
+        let active = current_branch(self.git, &repo.path);
+        out.lines()
+            .map(str::trim)
+            .filter(|branch| !branch.is_empty())
+            .filter_map(|branch| {
+                let title = format!("{}/{branch}", repo.name);
                 let subtitle = if active.as_deref() == Some(branch) {
                     format!("{} · branche active", repo.name)
                 } else {
                     format!("Dépôt {}", repo.name)
                 };
-                if matches_query(query_trimmed, &[&title, &subtitle, &repo.name, branch]) {
-                    let url = Some(format!("file://{}", repo.path_str));
-                    let markdown = format_mention_markdown("git", "branch", &title, url.as_deref());
-                    branch_items.push(ExternalResource {
-                        id: format!("git_local:branch:{}:{}", repo.path_str, branch),
-                        connector: "git_local".to_string(),
-                        kind: "branch".to_string(),
-                        title,
-                        subtitle,
-                        url,
-                        preview: None,
-                        markdown,
-                    });
-                    if branch_items.len() >= limit {
-                        break 'branch_repos;
-                    }
-                }
-            }
-        }
+                matches_query(self.query, &[&title, &subtitle])
+                    .then(|| resource("branch", &format!("{}:{branch}", repo.path_str), title, subtitle, &repo.path_str))
+            })
+            .collect()
     }
 
-    if want_commit {
-        let commit_repos: Vec<&DiscoveredRepo> = if query_trimmed.is_empty() {
-            repos.iter().take(MAX_COMMIT_REPOS).collect()
+    fn commit_items(&self) -> Vec<ExternalResource> {
+        let named: Vec<&DiscoveredRepo> = self
+            .repos
+            .iter()
+            .filter(|repo| !self.query.is_empty() && matches_query(self.query, &[&repo.name]))
+            .collect();
+        let repos = if named.len() >= MAX_COMMIT_REPOS {
+            named
         } else {
-            let matching_by_name: Vec<&DiscoveredRepo> = repos
-                .iter()
-                .filter(|r| matches_query(query_trimmed, &[&r.name]))
-                .collect();
-            if matching_by_name.len() >= MAX_COMMIT_REPOS {
-                matching_by_name
-            } else {
-                repos.iter().take(MAX_COMMIT_REPOS).collect()
-            }
+            self.repos.iter().take(MAX_COMMIT_REPOS).collect()
         };
+        repos.into_iter().flat_map(|repo| self.commits_of(repo)).take(self.limit).collect()
+    }
 
-        let log_limit = MAX_COMMITS_PER_REPO.to_string();
-        'commit_repos: for repo in commit_repos {
-            let Some(out) = run_git(
-                &git_bin,
-                &repo.path,
-                &[
-                    "log",
-                    "-n",
-                    &log_limit,
-                    "--pretty=format:%h%x1f%s%x1f%an%x1f%ar",
-                ],
-            ) else {
-                continue;
-            };
-            for line in out.lines() {
-                let mut parts = line.splitn(4, '\x1f');
-                let hash = parts.next().unwrap_or("").trim();
-                let subject = parts.next().unwrap_or("").trim();
-                let author = parts.next().unwrap_or("").trim();
-                let rel_date = parts.next().unwrap_or("").trim();
+    fn commits_of(&self, repo: &DiscoveredRepo) -> Vec<ExternalResource> {
+        let count = MAX_COMMITS_PER_REPO.to_string();
+        let format = "--pretty=format:%h%x1f%s%x1f%an%x1f%ar";
+        let Some(out) = run_git(self.git, &repo.path, &["log", "-n", &count, format]) else {
+            return Vec::new();
+        };
+        out.lines()
+            .filter_map(|line| {
+                let mut parts = line.splitn(4, '\x1f').map(str::trim);
+                let mut next = || parts.next().unwrap_or("");
+                let (hash, subject, author, date) = (next(), next(), next(), next());
                 if hash.is_empty() || subject.is_empty() {
-                    continue;
+                    return None;
                 }
                 let title = format!("{hash} {subject}");
-                let subtitle = match (author.is_empty(), rel_date.is_empty()) {
-                    (false, false) => format!("{} · {author} · {rel_date}", repo.name),
-                    (false, true) => format!("{} · {author}", repo.name),
-                    (true, false) => format!("{} · {rel_date}", repo.name),
-                    (true, true) => repo.name.clone(),
-                };
-                if matches_query(query_trimmed, &[&title, &subtitle, &repo.name]) {
-                    let url = Some(format!("file://{}", repo.path_str));
-                    let markdown = format_mention_markdown("git", "commit", &title, url.as_deref());
-                    commit_items.push(ExternalResource {
-                        id: format!("git_local:commit:{}:{}", repo.path_str, hash),
-                        connector: "git_local".to_string(),
-                        kind: "commit".to_string(),
-                        title,
-                        subtitle,
-                        url,
-                        preview: None,
-                        markdown,
-                    });
-                    if commit_items.len() >= limit {
-                        break 'commit_repos;
-                    }
-                }
-            }
-        }
+                let subtitle = [repo.name.as_str(), author, date]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                matches_query(self.query, &[&title, &subtitle])
+                    .then(|| resource("commit", &format!("{}:{hash}", repo.path_str), title, subtitle, &repo.path_str))
+            })
+            .collect()
     }
 
-    if want_file {
-        let file_cap = MAX_FILE_RESULTS.min(limit);
-        let file_repos = if query_trimmed.is_empty() {
-            &repos[..repos.len().min(MAX_COMMIT_REPOS)]
-        } else {
-            &repos[..]
+    fn file_items(&self) -> Vec<ExternalResource> {
+        let searched = if self.query.is_empty() { MAX_COMMIT_REPOS } else { self.repos.len() };
+        self.repos
+            .iter()
+            .take(searched)
+            .flat_map(|repo| self.files_of(repo))
+            .take(MAX_FILE_RESULTS.min(self.limit))
+            .collect()
+    }
+
+    fn files_of(&self, repo: &DiscoveredRepo) -> Vec<ExternalResource> {
+        let Some(out) = run_git(self.git, &repo.path, &["ls-files"]) else {
+            return Vec::new();
         };
-
-        'file_repos: for repo in file_repos {
-            let Some(out) = run_git(&git_bin, &repo.path, &["ls-files"]) else {
-                continue;
-            };
-            for raw_line in out.lines() {
-                let rel = raw_line.trim();
-                if rel.is_empty() {
-                    continue;
-                }
-                let title = rel.to_string();
-                let subtitle = format!("Dépôt {}", repo.name);
-                if matches_query(query_trimmed, &[&title, &subtitle, &repo.name]) {
-                    let file_path = repo.path.join(rel);
-                    let url = Some(format!("file://{}", file_path.display()));
-                    let markdown = format_mention_markdown("git", "file", &title, url.as_deref());
-                    file_items.push(ExternalResource {
-                        id: format!("git_local:file:{}:{}", repo.path_str, rel),
-                        connector: "git_local".to_string(),
-                        kind: "file".to_string(),
-                        title,
-                        subtitle,
-                        url,
-                        preview: None,
-                        markdown,
-                    });
-                    if file_items.len() >= file_cap {
-                        break 'file_repos;
-                    }
-                }
-            }
-        }
+        let subtitle = format!("Dépôt {}", repo.name);
+        out.lines()
+            .map(str::trim)
+            .filter(|file| !file.is_empty() && matches_query(self.query, &[file, &subtitle]))
+            .take(MAX_FILE_RESULTS)
+            .map(|file| {
+                let path = repo.path.join(file).display().to_string();
+                resource("file", &format!("{}:{file}", repo.path_str), file.to_string(), subtitle.clone(), &path)
+            })
+            .collect()
     }
+}
 
-    if filter.is_some() {
-        let mut out = Vec::new();
-        out.extend(repo_items);
-        out.extend(branch_items);
-        out.extend(commit_items);
-        out.extend(file_items);
-        out.truncate(limit);
-        return Ok(out);
+fn resource(kind: &str, id: &str, title: String, subtitle: String, path: &str) -> ExternalResource {
+    let url = Some(format!("file://{path}"));
+    ExternalResource {
+        id: format!("git_local:{kind}:{id}"),
+        connector: "git_local".to_string(),
+        kind: kind.to_string(),
+        markdown: format_mention_markdown("git", kind, &title, url.as_deref()),
+        title,
+        subtitle,
+        url,
+        preview: None,
     }
-
-    Ok(merge_buckets(
-        vec![repo_items, branch_items, commit_items, file_items],
-        limit,
-    ))
 }
 
 fn merge_buckets(buckets: Vec<Vec<ExternalResource>>, limit: usize) -> Vec<ExternalResource> {

@@ -97,69 +97,60 @@ pub fn test_result_ok(msg: impl Into<String>) -> Result<String> {
     Ok(msg.into())
 }
 
-pub fn all_specs() -> Vec<ConnectorSpec> {
-    let mut specs = calendar::specs();
-    specs.extend([
-        github::spec(),
-        gitlab::spec(),
-        git_local::spec(),
-        gdrive::spec(),
-        notion::spec(),
-        linear::spec(),
-        jira::spec(),
-        local_files::spec(),
-    ]);
-    specs
+/// The services, by id. Each module has `spec`, `detect_cli`, `test_connection` and `search`:
+/// adding a service means writing its module and one line here.
+macro_rules! services {
+    ($($id:literal => $service:ident),* $(,)?) => {
+        pub fn all_specs() -> Vec<ConnectorSpec> {
+            let mut specs = calendar::specs();
+            specs.extend([$($service::spec()),*]);
+            specs
+        }
+
+        pub fn detect_cli_for(id: &str) -> Option<String> {
+            match id {
+                $($id => $service::detect_cli(),)*
+                _ => None,
+            }
+        }
+
+        pub async fn test_connector(
+            client: &reqwest::Client,
+            config: &ConnectorConfig,
+            secrets: &ConnectorSecrets,
+        ) -> Result<String> {
+            match config.id.as_str() {
+                $($id => $service::test_connection(client, config, secrets).await,)*
+                id if calendar::is_calendar(id) => calendar::test_connection(client, config, secrets).await,
+                other => bail!("Connecteur inconnu : {other}"),
+            }
+        }
+
+        pub async fn search_connector(
+            client: &reqwest::Client,
+            config: &ConnectorConfig,
+            secrets: &ConnectorSecrets,
+            query: &str,
+            kind_filter: Option<&str>,
+            limit: usize,
+        ) -> Result<Vec<ExternalResource>> {
+            match config.id.as_str() {
+                $($id => $service::search(client, config, secrets, query, kind_filter, limit).await,)*
+                other => bail!("Connecteur inconnu : {other}"),
+            }
+        }
+    };
 }
 
-pub fn detect_cli_for(id: &str) -> Option<String> {
-    match id {
-        "github" => github::detect_cli(),
-        "gitlab" => gitlab::detect_cli(),
-        "git_local" => git_local::detect_cli(),
-        "local_files" => local_files::detect_cli(),
-        _ => None,
-    }
-}
-
-pub async fn test_connector(
-    client: &reqwest::Client,
-    config: &ConnectorConfig,
-    secrets: &ConnectorSecrets,
-) -> Result<String> {
-    match config.id.as_str() {
-        "github" => github::test_connection(client, config, secrets).await,
-        "gitlab" => gitlab::test_connection(client, config, secrets).await,
-        "git_local" => git_local::test_connection(client, config, secrets).await,
-        "google_drive" => gdrive::test_connection(client, config, secrets).await,
-        "notion" => notion::test_connection(client, config, secrets).await,
-        "linear" => linear::test_connection(client, config, secrets).await,
-        "jira" => jira::test_connection(client, config, secrets).await,
-        "local_files" => local_files::test_connection(client, config, secrets).await,
-        id if calendar::is_calendar(id) => calendar::test_connection(client, config, secrets).await,
-        other => bail!("Connecteur inconnu : {other}"),
-    }
-}
-
-pub async fn search_connector(
-    client: &reqwest::Client,
-    config: &ConnectorConfig,
-    secrets: &ConnectorSecrets,
-    query: &str,
-    kind_filter: Option<&str>,
-    limit: usize,
-) -> Result<Vec<ExternalResource>> {
-    match config.id.as_str() {
-        "github" => github::search(client, config, secrets, query, kind_filter, limit).await,
-        "gitlab" => gitlab::search(client, config, secrets, query, kind_filter, limit).await,
-        "git_local" => git_local::search(client, config, secrets, query, kind_filter, limit).await,
-        "google_drive" => gdrive::search(client, config, secrets, query, kind_filter, limit).await,
-        "notion" => notion::search(client, config, secrets, query, kind_filter, limit).await,
-        "linear" => linear::search(client, config, secrets, query, kind_filter, limit).await,
-        "jira" => jira::search(client, config, secrets, query, kind_filter, limit).await,
-        "local_files" => local_files::search(client, config, secrets, query, kind_filter, limit).await,
-        other => bail!("Connecteur inconnu : {other}"),
-    }
+services! {
+    "github" => github,
+    "gitlab" => gitlab,
+    "git_local" => git_local,
+    "google_drive" => gdrive,
+    "notion" => notion,
+    "linear" => linear,
+    "jira" => jira,
+    "local_files" => local_files,
 }
 
 pub async fn search_all(
@@ -188,4 +179,19 @@ pub async fn search_all(
     }
     merged.truncate(limit);
     merged
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn every_service_answers_under_the_id_of_its_spec() {
+        let client = reqwest::Client::new();
+        for spec in all_specs().into_iter().filter(|spec| !calendar::is_calendar(&spec.id)) {
+            let config = ConnectorConfig { id: spec.id.clone(), ..Default::default() };
+            let found = search_connector(&client, &config, &ConnectorSecrets::default(), "", None, 0).await;
+            assert!(!found.is_err_and(|error| error.to_string().contains("Connecteur inconnu")), "{}", spec.id);
+        }
+    }
 }

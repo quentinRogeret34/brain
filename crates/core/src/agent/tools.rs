@@ -1,4 +1,5 @@
 use super::Proposal;
+use crate::text::truncate_chars;
 use anyhow::{Context, Result, anyhow};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -398,16 +399,6 @@ pub(super) fn encode_tool_output(value: &Value) -> String {
         "preview": &serialized[..end],
     })
     .to_string()
-}
-
-pub(super) fn truncate_chars(input: &str, max_chars: usize) -> String {
-    let mut chars = input.chars();
-    let collected: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{collected}…")
-    } else {
-        collected
-    }
 }
 
 /// How many results a tool was asked for.
