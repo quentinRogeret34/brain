@@ -9,6 +9,7 @@ pub(crate) mod drawings;
 pub(crate) mod links;
 pub(crate) mod mcp;
 pub(crate) mod notes;
+pub(crate) mod pages;
 pub(crate) mod reminders;
 pub(crate) mod search;
 pub(crate) mod settings;

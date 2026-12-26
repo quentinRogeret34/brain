@@ -20,7 +20,7 @@ tauri = { version = "2", features = [] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking", "stream"] }
 serde_json = "1"
 anyhow = "1"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["net", "sync"] }
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]

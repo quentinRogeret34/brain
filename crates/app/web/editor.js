@@ -15,6 +15,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { autocompletion, closeBrackets, completionKeymap, startCompletion } from "@codemirror/autocomplete";
 import { Tag, styleTags, tags as t } from "@lezer/highlight";
+import { findWebLinks } from "./web-links.js";
 
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
 const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;
@@ -308,6 +309,33 @@ class MentionChipWidget extends WidgetType {
   }
 }
 
+class WebLinkWidget extends WidgetType {
+  constructor({ url, label }, hooks) {
+    super();
+    this.url = url;
+    this.label = label;
+    this.hooks = hooks;
+  }
+  eq(other) {
+    return other.url === this.url && other.label === this.label;
+  }
+  toDOM(view) {
+    const chip = this.hooks.createWebLinkChip({ url: this.url, label: this.label, onResize: () => view.requestMeasure() });
+    chip.addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.altKey) return this.hooks.onOpenWebLink(this.url);
+      view.dispatch({ selection: { anchor: view.posAtDOM(chip) + 1 } });
+      view.focus();
+    });
+    return chip;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 class ReminderChipWidget extends WidgetType {
   constructor({ raw, inner, done, onClick, describe }) {
     super();
@@ -396,7 +424,8 @@ function fenceStateBefore(doc, pos) {
   return inFence;
 }
 
-function buildDecorations(view, { isResolved, onReminderClick, describeReminder, createMentionChip }) {
+function buildDecorations(view, hooks) {
+  const { isResolved, onReminderClick, describeReminder, createMentionChip } = hooks;
   const marks = [];
   const doc = view.state.doc;
   const hidden = Decoration.replace({});
@@ -415,8 +444,9 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
       }
       if (!inFence) {
         const occupied = [];
+        const isFree = (a, b) => !occupied.some(([x, y]) => a < y && b > x);
         const claim = (a, b) => {
-          if (occupied.some(([x, y]) => a < y && b > x)) return false;
+          if (!isFree(a, b)) return false;
           occupied.push([a, b]);
           return true;
         };
@@ -555,11 +585,22 @@ function buildDecorations(view, { isResolved, onReminderClick, describeReminder,
           );
         }
 
+        const webLinks = [];
+        for (const link of findWebLinks(line.text)) {
+          const start = line.from + link.from;
+          const end = line.from + link.to;
+          if (insideCode(start, end) || editing(start, end) || !isFree(start, end)) continue;
+          webLinks.push([start, end]);
+          marks.push(Decoration.replace({ widget: new WebLinkWidget(link, hooks) }).range(start, end));
+        }
+        const cutsWebLink = (a, b) => webLinks.some(([x, y]) => a < y && b > x);
+
         for (const { regex, open, close } of INLINE_SYNTAX) {
           for (const match of line.text.matchAll(regex)) {
             const start = line.from + match.index;
             const end = start + match[0].length;
             if (editing(start, end)) continue;
+            if (cutsWebLink(start, start + open) || cutsWebLink(end - close, end)) continue;
             if (!claim(start, end)) continue;
             marks.push(hidden.range(start, start + open));
             marks.push(hidden.range(end - close, end));
@@ -896,10 +937,12 @@ export function create(parent, options = {}) {
     onBlockClick = () => false,
     blockVersion = () => 0,
     createMentionChip,
+    createWebLinkChip,
+    onOpenWebLink,
     describeReminder,
     completeReminder,
   } = options;
-  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, onReminderClick, describeReminder, createMentionChip, version: blockVersion };
+  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, onReminderClick, describeReminder, createMentionChip, createWebLinkChip, onOpenWebLink, version: blockVersion };
 
   const extensions = () => [
     history(),

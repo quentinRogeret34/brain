@@ -32,6 +32,7 @@
 **Écrire**
 - Éditeur Markdown (CodeMirror 6) : titres stylés, commandes `/`, barre de format à la sélection, cases à cocher cliquables.
 - Liens `[[Titre]]` avec autocomplétion, création de la note au ⌘ clic, aperçu au survol, rétroliens et mentions non liées.
+- Liens web affichés en pastille cliquable, avec le titre et l'icône de la page, et un aperçu (image, description) au survol.
 - Note du jour (⌘D) et capture rapide depuis n'importe où (⌘⇧Espace), qui comprend « rappelle-moi demain 9h de... ».
 - Historique des versions, notes privées, mode focus avec minuteur.
 
@@ -217,6 +218,7 @@ Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentiel
 - Une note marquée privée n'est envoyée ni aux modèles (embeddings, chat, agents) ni aux agents MCP.
 - En mode vocal avec Whisper, le son ne quitte pas la machine. Avec Voxtral, tes phrases et les réponses passent par OpenRouter et Mistral, chez des fournisseurs qui ne les conservent pas. Dans les deux cas, le texte d'une question part vers le modèle de chat choisi, comme dans Chat & Agents.
 - Agendas : Brain les lit sans jamais les modifier et garde une copie locale, qui n'est pas synchronisée. Les réunions sont données au modèle de chat quand tu lui parles à voix haute, quand tu passes par un CLI local ou quand il les demande.
+- Liens web : Brain charge la page d'un lien écrit dans une note pour afficher son titre et son image. Le site voit donc une visite venant de ta machine. Rien n'est chargé pour une note privée ni pour une adresse du réseau local.
 - Sans clé OpenRouter, tout fonctionne sauf les suggestions IA, la recherche par le sens et les agents.
 
 ## Raccourcis

@@ -93,6 +93,13 @@
   display: block;
 }
 
+.mention-chip-favicon {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  object-fit: contain;
+  flex: none;
+}
+
 .mention-chip .mention-chip-ext {
   width: 11px;
   height: 11px;

@@ -108,6 +108,7 @@ pub fn run() {
             commands::links::unlinked_mentions,
             commands::links::resolve_or_create,
             commands::links::link_mention,
+            commands::pages::fetch_page_head,
             commands::links::retarget_links,
             commands::links::dismiss_suggestion,
             commands::links::board_suggestions,

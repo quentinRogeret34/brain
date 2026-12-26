@@ -81,6 +81,16 @@
   animation: float-in var(--dur) var(--ease-out);
 }
 
+.link-preview-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.91;
+  object-fit: cover;
+  margin-bottom: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
 .link-preview-title {
   font-family: var(--font-serif);
   font-size: var(--text-lg);

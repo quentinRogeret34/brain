@@ -11,6 +11,7 @@ import { completeReminderQuery, describeReminderTag } from "../reminders/tags.js
 import { hoverLink } from "./link-preview.js";
 import { openLink } from "./links.js";
 import { onEdit } from "./save.js";
+import { createWebLinkChip, openWebLink } from "./web-links.js";
 
 let blockVersion = 0;
 
@@ -40,6 +41,8 @@ export const editor = BrainEditor.create($("#body"), {
   onBlockClick: (...args) => onBlockClick(...args),
   blockVersion: () => blockVersion,
   createMentionChip: (mention) => createMentionChip(mention),
+  createWebLinkChip: (link) => createWebLinkChip(link),
+  onOpenWebLink: (url) => openWebLink(url),
   describeReminder: (tag, done) => describeReminderTag(tag, done),
   completeReminder: (query) => completeReminderQuery(query),
 });
