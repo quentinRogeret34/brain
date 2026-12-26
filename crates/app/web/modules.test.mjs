@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { BOARD_TEMPLATES } from "../ui/js/boards/templates.js";
 import { computeLineDiff } from "../ui/js/chat/diff.js";
@@ -31,6 +32,15 @@ test("a reminder tag is read back as it was written", () => {
   assert.equal(stripReminderTags("Appeler @rappel(demain 9h)").trim(), "Appeler");
   assert.equal(parseSpec("demain 9h", now).remindAt, at);
   assert.equal(new Date(parseSpec("lundi 8h30", now).remindAt).getDay(), 1);
+});
+
+test("the note reads a reminder as the Rust parser does", () => {
+  const { now, understood, refused } = JSON.parse(readFileSync(new URL("../../core/src/reminder_examples.json", import.meta.url), "utf8"));
+  const at = (stamp) => new Date(stamp.replace(" ", "T"));
+  for (const [spec, stamp, recurrence] of understood) {
+    assert.deepEqual(parseSpec(spec, at(now)), { remindAt: at(stamp).getTime(), recurrence }, spec);
+  }
+  for (const spec of refused) assert.equal(parseSpec(spec, at(now)), null, spec);
 });
 
 test("a line diff names the added, removed and unchanged lines", () => {

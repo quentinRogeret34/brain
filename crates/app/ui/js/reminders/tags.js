@@ -38,25 +38,31 @@ function normalizeRecurrence(raw) {
   const c = raw.trim().toLowerCase();
   if (["daily", "day", "quotidien", "quotidienne", "tous les jours", "chaque jour", "every day"].includes(c)) return "daily";
   if (["weekdays", "weekday", "lun-ven", "jours ouvrés", "jours ouvres", "semaine"].includes(c)) return "weekdays";
-  if (["weekly", "week", "hebdo", "hebdomadaire", "chaque semaine", "every week"].includes(c)) return "weekly";
-  if (["monthly", "month", "mensuel", "mensuelle", "chaque mois", "every month"].includes(c)) return "monthly";
+  if (["weekly", "week", "hebdo", "hebdomadaire", "chaque semaine", "toutes les semaines", "every week"].includes(c)) return "weekly";
+  if (["monthly", "month", "mensuel", "mensuelle", "chaque mois", "tous les mois", "every month"].includes(c)) return "monthly";
   return null;
 }
 
 function parseTimeToken(raw) {
   if (!raw) return null;
   const t = raw.trim().toLowerCase().replace(/^[àa]\s*/, "");
-  let m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  let m = /^(\d{1,2}):(\d{1,2})$/.exec(t);
   if (m) {
     const h = Number(m[1]), min = Number(m[2]);
     if (h >= 0 && h <= 23 && min >= 0 && min <= 59) return [h, min];
   }
-  m = /^(\d{1,2})h(\d{2})?$/.exec(t);
+  m = /^(\d{1,2})h(\d{1,2})?$/.exec(t);
   if (m) {
     const h = Number(m[1]), min = m[2] ? Number(m[2]) : 0;
     if (h >= 0 && h <= 23 && min >= 0 && min <= 59) return [h, min];
   }
   return null;
+}
+
+/** `Date` turns February 31 into March 3, where the Rust parser refuses it. */
+function dayAt(year, month, day, [hours, minutes]) {
+  const d = new Date(year, month - 1, day, hours, minutes);
+  return d.getMonth() === month - 1 && d.getDate() === day ? d : null;
 }
 
 function nextWeekday(fromDate, targetJsDay) {
@@ -67,7 +73,7 @@ function nextWeekday(fromDate, targetJsDay) {
   return d;
 }
 
-/** Fast client-side parser mirroring brain_core::reminders::parse_reminder_spec. */
+/** Mirrors brain_core::reminders::parse_reminder_spec: both are tested on core/src/reminder_examples.json. */
 export function parseSpec(spec, now = new Date()) {
   const trimmed = (spec || "").trim();
   if (!trimmed) return null;
@@ -81,13 +87,12 @@ export function parseSpec(spec, now = new Date()) {
   }
 
   // 1. ISO YYYY-MM-DD [HH:MM | HHhMM]
-  let m = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s]+(\S+))?$/.exec(datePart);
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s]+(\S+))?$/.exec(datePart);
   if (m) {
     const time = m[4] ? parseTimeToken(m[4]) : [9, 0];
     if (!time) return null;
-    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), time[0], time[1], 0, 0);
-    if (Number.isNaN(d.getTime())) return null;
-    return { remindAt: d.getTime(), recurrence };
+    const d = dayAt(Number(m[1]), Number(m[2]), Number(m[3]), time);
+    return d && { remindAt: d.getTime(), recurrence };
   }
 
   // 2. DD/MM[/YYYY] [HH:MM]
@@ -98,31 +103,26 @@ export function parseSpec(spec, now = new Date()) {
     if (year < 100) year += 2000;
     const time = m[4] ? parseTimeToken(m[4]) : [9, 0];
     if (!time) return null;
-    let d = new Date(year, month - 1, day, time[0], time[1], 0, 0);
-    if (!m[3] && d.getTime() < now.getTime() - 86_400_000) {
-      d = new Date(year + 1, month - 1, day, time[0], time[1], 0, 0);
-    }
-    if (Number.isNaN(d.getTime())) return null;
-    return { remindAt: d.getTime(), recurrence };
+    if (!m[3] && new Date(year, month - 1, day) < new Date(now.getFullYear(), now.getMonth(), now.getDate())) year += 1;
+    const d = dayAt(year, month, day, time);
+    return d && { remindAt: d.getTime(), recurrence };
   }
 
   // 3. Natural language
   const lower = datePart.toLowerCase();
 
-  // Relative: "dans 15m", "dans 1h30", "in 2h"
+  // Relative: "dans 15m", "dans 1h30", "dans 2 heures", "in 2h"
   m = /^(?:dans|in)\s+(.+)$/.exec(lower);
   if (m) {
     const compact = m[1].replace(/\s+/g, "");
     let mins = null;
-    const hm = /^(\d+)h(\d+)?(?:min|m|minutes?)?$/.exec(compact);
+    const hm = /^(\d+)h(?:eures?|(\d+)?(?:min|m|minutes?)?)$/.exec(compact);
     if (hm) mins = Number(hm[1]) * 60 + (hm[2] ? Number(hm[2]) : 0);
     const mm = /^(\d+)(?:minutes?|min|m)$/.exec(compact);
     if (mm) mins = Number(mm[1]);
     const dm = /^(\d+)(?:jours?|days?|j|d)$/.exec(compact);
     if (dm) mins = Number(dm[1]) * 1440;
-    if (mins && mins > 0) {
-      return { remindAt: now.getTime() + mins * 60_000, recurrence };
-    }
+    return mins === null ? null : { remindAt: now.getTime() + mins * 60_000, recurrence };
   }
 
   let rest = lower;
@@ -177,19 +177,19 @@ export function parseSpec(spec, now = new Date()) {
     return { remindAt: d.getTime(), recurrence };
   }
 
-  if (/^(?:aujourd'hui|aujourdhui|auj|today)\b/.test(rest)) {
+  if (/^(?:auj|today)/.test(rest)) {
     const time = parsedTime || (rest.includes("soir") ? [18, 0] : [9, 0]);
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), time[0], time[1], 0, 0);
     return { remindAt: d.getTime(), recurrence };
   }
 
-  if (/^(?:après-demain|apres-demain)\b/.test(rest)) {
+  if (/^(?:après-demain|apres-demain)/.test(rest)) {
     const time = parsedTime || [9, 0];
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, time[0], time[1], 0, 0);
     return { remindAt: d.getTime(), recurrence };
   }
 
-  if (/^(?:demain|tomorrow)\b/.test(rest)) {
+  if (/^(?:demain|tomorrow)/.test(rest)) {
     const time = parsedTime || (rest.includes("soir") ? [18, 30] : rest.includes("midi") ? [12, 0] : [9, 0]);
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, time[0], time[1], 0, 0);
     return { remindAt: d.getTime(), recurrence };

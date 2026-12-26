@@ -792,6 +792,30 @@ mod tests {
         assert_eq!(parsed[2].recurrence.as_deref(), Some("daily"));
     }
 
+    /// `reminders/tags.js` reads the same examples, so that the note shows the date the reminder will have.
+    #[test]
+    fn understands_the_shared_examples() {
+        #[derive(serde::Deserialize)]
+        struct Examples {
+            now: String,
+            understood: Vec<(String, String, Option<String>)>,
+            refused: Vec<String>,
+        }
+        let examples: Examples = serde_json::from_str(include_str!("reminder_examples.json")).unwrap();
+        let at = |stamp: &str| {
+            let naive = NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M").unwrap();
+            Local.from_local_datetime(&naive).unwrap()
+        };
+        let now = at(&examples.now);
+        for (spec, stamp, recurrence) in examples.understood {
+            let expected = Some((at(&stamp).timestamp_millis(), recurrence));
+            assert_eq!(parse_reminder_spec(&spec, now), expected, "{spec}");
+        }
+        for spec in examples.refused {
+            assert_eq!(parse_reminder_spec(&spec, now), None, "{spec}");
+        }
+    }
+
     #[test]
     fn parses_natural_french_expressions() {
         let now = fixed_now();
