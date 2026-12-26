@@ -70,6 +70,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::notes::list_items,
             commands::notes::list_trash,
+            commands::notes::list_items_without_text,
+            commands::notes::item_texts,
             commands::notes::get_item,
             commands::notes::create_note,
             commands::notes::save_item,

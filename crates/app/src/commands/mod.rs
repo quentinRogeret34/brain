@@ -1,4 +1,7 @@
 //! What the interface can call. One file per domain, each command registered in `lib.rs`.
+//!
+//! A command that uses the store is `async`, to wait for its lock away from the main thread. Such commands can
+//! overtake each other, so the ones whose last call has to win, like `set_pref`, stay on the main thread.
 
 pub(crate) mod backup;
 pub(crate) mod boards;

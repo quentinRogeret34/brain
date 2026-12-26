@@ -22,12 +22,12 @@ pub(crate) fn list_agents() -> Vec<AgentSpec> {
     builtin_agents()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn list_chat_threads(state: State<AppState>) -> CmdResult<Vec<ChatThread>> {
     state.store().list_chat_threads().map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn create_chat_thread(
     state: State<AppState>,
     title: String,
@@ -61,7 +61,7 @@ pub(crate) fn update_chat_thread(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn delete_chat_thread(state: State<AppState>, id: String) -> CmdResult<()> {
     if let Some(handle) = lock(&state.chat_tasks).remove(&id) {
         handle.abort();
@@ -69,7 +69,7 @@ pub(crate) fn delete_chat_thread(state: State<AppState>, id: String) -> CmdResul
     state.store().delete_chat_thread(&id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn list_chat_messages(state: State<AppState>, thread_id: String) -> CmdResult<Vec<ChatMessage>> {
     state.store()
         .list_chat_messages(&thread_id)
@@ -197,7 +197,7 @@ pub(crate) async fn send_chat_message(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn apply_agent_proposal(state: State<AppState>, proposal: Proposal) -> CmdResult<ApplyProposalResult> {
     apply_proposal(&state.store(), &proposal)
 }

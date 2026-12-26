@@ -2,6 +2,7 @@ use super::{LOCAL_AUTHOR, LOCAL_WORKSPACE, Store, now_ms};
 use anyhow::{Result, bail};
 use rusqlite::{OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 pub(super) const ITEM_COLUMNS: &str = "items.id, items.kind, items.title, items.body, items.created_at, \
      items.updated_at, items.board_id, items.deleted_at, items.daily_date, items.pinned_at, \
@@ -236,6 +237,24 @@ impl Store {
         Ok(items)
     }
 
+    /// `list_items` without the texts, which are most of its weight.
+    pub fn list_items_without_text(&self) -> Result<Vec<Item>> {
+        let columns = ITEM_COLUMNS.replace("items.body", "''");
+        let mut stmt = self
+            .conn
+            .prepare(&format!("SELECT {columns} FROM items WHERE deleted_at IS NULL ORDER BY updated_at DESC"))?;
+        let items = stmt.query_map([], row_to_item)?.collect::<Result<_, _>>()?;
+        Ok(items)
+    }
+
+    pub fn item_texts(&self, ids: &[String]) -> Result<HashMap<String, String>> {
+        let mut stmt = self.conn.prepare("SELECT id, body FROM items WHERE id IN (SELECT value FROM json_each(?1))")?;
+        let texts = stmt
+            .query_map([serde_json::to_string(ids)?], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+        Ok(texts)
+    }
+
     /// The live notes that agents may see, without their text, the last edited first.
     pub fn shared_notes(&self) -> Result<Vec<NoteHead>> {
         let mut stmt = self.conn.prepare(
@@ -303,6 +322,23 @@ mod tests {
 
         let ids: Vec<String> = store.list_items(None).unwrap().into_iter().map(|i| i.id).collect();
         assert_eq!(ids, vec![a.id.clone(), b.id]);
+    }
+
+    #[test]
+    fn a_list_without_text_can_be_completed() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_note("A", "texte A", None).unwrap();
+        let b = store.create_note("B", "texte B", None).unwrap();
+        store.set_status(&a.id, Some("active")).unwrap();
+
+        let mut items = store.list_items_without_text().unwrap();
+        assert!(items.iter().all(|item| item.body.is_empty()));
+        let mut texts = store.item_texts(&[a.id, b.id, "absent".into()]).unwrap();
+        assert_eq!(texts.len(), 2);
+        for item in &mut items {
+            item.body = texts.remove(&item.id).unwrap();
+        }
+        assert_eq!(items, store.list_items(None).unwrap());
     }
 
     #[test]

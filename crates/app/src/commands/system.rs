@@ -2,7 +2,7 @@ use crate::state::{AppState, CmdResult, err};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn data_version(state: State<AppState>) -> CmdResult<i64> {
     state.store().data_version().map_err(err)
 }

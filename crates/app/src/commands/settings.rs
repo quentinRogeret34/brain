@@ -15,7 +15,7 @@ pub(crate) struct Settings {
     voice_engine: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_pref(state: State<AppState>, key: String) -> CmdResult<Option<String>> {
     state.store().setting(&format!("pref.{key}")).map_err(err)
 }
@@ -27,7 +27,7 @@ pub(crate) fn set_pref(state: State<AppState>, key: String, value: String) -> Cm
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_settings(state: State<AppState>) -> Settings {
     Settings {
         has_key: state.has_key(),
@@ -40,7 +40,7 @@ pub(crate) fn get_settings(state: State<AppState>) -> Settings {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn save_settings(
     state: State<AppState>,
     api_key: Option<String>,

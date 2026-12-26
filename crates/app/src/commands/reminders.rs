@@ -23,21 +23,21 @@ pub(crate) struct PrepareTomorrowResult {
     carried_count: usize,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn list_reminders(state: State<AppState>, include_done: Option<bool>) -> CmdResult<Vec<Reminder>> {
     state.store()
         .list_reminders(include_done.unwrap_or(false))
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn reminders_for_item(state: State<AppState>, item_id: String) -> CmdResult<Vec<Reminder>> {
     state.store()
         .reminders_for_item(&item_id)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn set_note_reminder(
     state: State<AppState>,
     item_id: String,
@@ -49,28 +49,28 @@ pub(crate) fn set_note_reminder(
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn clear_note_reminder(state: State<AppState>, item_id: String) -> CmdResult<()> {
     state.store()
         .clear_note_reminder(&item_id)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn complete_reminder(state: State<AppState>, id: String) -> CmdResult<Option<Reminder>> {
     state.store()
         .complete_reminder(&id)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn snooze_reminder(state: State<AppState>, id: String, remind_at: i64) -> CmdResult<Reminder> {
     state.store()
         .snooze_reminder(&id, remind_at)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn dismiss_reminder(state: State<AppState>, id: String) -> CmdResult<Option<Reminder>> {
     state.store()
         .dismiss_reminder(&id)
@@ -98,28 +98,28 @@ pub(crate) fn route_dictation(text: String, dictating: bool, confirming: bool) -
     route_speech(&text, dictating, confirming, Local::now())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn get_daily_ritual(state: State<AppState>) -> CmdResult<DailyRitualConfig> {
     state.store()
         .daily_ritual_config()
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn save_daily_ritual(state: State<AppState>, config: DailyRitualConfig) -> CmdResult<()> {
     state.store()
         .set_daily_ritual_config(&config)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn daily_carry_over_preview(state: State<AppState>, from_date: String) -> CmdResult<Vec<String>> {
     state.store()
         .open_tasks_for_daily(&from_date)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn prepare_tomorrow(
     state: State<AppState>,
     from_date: String,

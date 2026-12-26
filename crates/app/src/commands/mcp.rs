@@ -67,7 +67,7 @@ pub(crate) fn mcp_servers(state: State<AppState>) -> Vec<McpServerView> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn mcp_save_server(
     state: State<AppState>,
     mut config: ServerConfig,
@@ -104,7 +104,7 @@ pub(crate) fn mcp_save_server(
     Ok(config)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn mcp_delete_server(state: State<AppState>, id: String) -> CmdResult<()> {
     let store = state.store();
     let mut servers = load_mcp_servers(&store);

@@ -33,7 +33,7 @@ pub(crate) fn related(state: State<AppState>, id: String) -> CmdResult<Vec<Score
     Ok(scored)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn dismiss_suggestion(state: State<AppState>, a: String, b: String) -> CmdResult<()> {
     state.store().dismiss_suggestion(&a, &b).map_err(err)
 }
@@ -46,39 +46,39 @@ pub(crate) fn board_suggestions(state: State<AppState>, board_id: String) -> Cmd
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn linked(state: State<AppState>, id: String) -> CmdResult<Vec<Item>> {
     state.store().linked(&id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn link(state: State<AppState>, a: String, b: String) -> CmdResult<()> {
     state.store().link(&a, &b, "manual").map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn unlink(state: State<AppState>, a: String, b: String) -> CmdResult<()> {
     state.store().unlink(&a, &b).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn backlinks(state: State<AppState>, id: String) -> CmdResult<Vec<Item>> {
     state.store().backlinks(&id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn backlinks_for_title(state: State<AppState>, title: String) -> CmdResult<Vec<Item>> {
     state.store()
         .backlinks_for_title(&title, None)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn unlinked_mentions(state: State<AppState>, id: String) -> CmdResult<Vec<Item>> {
     state.store().unlinked_mentions(&id).map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn resolve_or_create(state: State<AppState>, title: String, board_id: Option<String>) -> CmdResult<Item> {
     let store = state.store();
     if let Some(item) = store.resolve_title(&title).map_err(err)? {
@@ -89,14 +89,14 @@ pub(crate) fn resolve_or_create(state: State<AppState>, title: String, board_id:
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn link_mention(state: State<AppState>, source_id: String, target_id: String) -> CmdResult<Item> {
     state.store()
         .link_mention(&source_id, &target_id)
         .map_err(err)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn retarget_links(state: State<AppState>, old_title: String, new_title: String) -> CmdResult<usize> {
     state.store()
         .retarget_links(&old_title, &new_title)
