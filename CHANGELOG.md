@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0 - 2026-12-26
+
+- Thème « Personnalisé » : choisis un fond et une couleur d'accent, Brain en déduit toutes les autres. Une couleur trop peu lisible est ajustée.
+- Notes : « Sans statut » disparaît de la barre du haut, sur Mac comme sur iPhone. Le statut s'affiche seulement quand la note en a un. Pour le définir, ouvre le menu « ... » de la note.
+- Thèmes Papier et Graphite : sur un Mac en mode sombre, les couleurs d'alerte et d'IA sont maintenant celles du thème choisi.
+- Rappels : `@rappel(dans 2 heures)` et `@rappel(tous les mois)` sont reconnus dans la note.
+- Agents MCP : quand un agent modifie une note, l'ancien texte est gardé dans ses révisions.
+- Agents MCP : une note privée ne peut plus être liée par un agent, ni ses rappels terminés ou repoussés. Les tâches d'une note du jour privée ne sont plus recopiées au lendemain par un agent.
+- Plus rapide avec beaucoup de notes : seules les notes modifiées sont relues, et une synchronisation ne bloque plus la fenêtre.
+- Notes : tes derniers mots ne sont plus perdus si tu quittes la note pendant un enregistrement.
+- Le board affiché dans la note se met à jour quand tu la déplaces ou que tu supprimes son board.
+
 ## 0.16.0 - 2026-12-26
 
 - Notes : un lien web devient une pastille cliquable, avec l'icône et le titre de la page. Survole-la pour voir l'image et la description. ⌥ clic pour modifier l'adresse.
