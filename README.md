@@ -145,7 +145,7 @@ Pour Claude Desktop, dans `claude_desktop_config.json` :
 }
 ```
 
-Outils exposés : `search_notes`, `list_notes`, `read_note`, `create_note`, `update_note`, `append_to_daily`, `list_boards`, `create_board`, `link_notes`, `get_backlinks`, `related_notes`, `list_tasks`.
+Outils exposés : `search_notes`, `list_notes`, `read_note`, `create_note`, `update_note`, `append_to_daily`, `list_boards`, `create_board`, `link_notes`, `get_backlinks`, `related_notes`, `list_tasks`, `list_reminders`, `add_reminder`, `complete_reminder`, `snooze_reminder`, `prepare_tomorrow`.
 
 Le serveur lit la même base que l'app (variable `BRAIN_DB` pour en utiliser une autre). L'app se met à jour toute seule quand un agent écrit, sans écraser la note en cours d'édition. Les notes privées ne sont jamais exposées.
 

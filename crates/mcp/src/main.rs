@@ -4,7 +4,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use brain_core::{
     Item, OpenRouter, Store, format_canonical_tag, french_daily_title, parse_reminder_spec, rrf,
 };
-use chrono::{Datelike, Duration, Local};
+use chrono::{Duration, Local, NaiveDate};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -150,14 +150,18 @@ fn summary(item: &Item, boards: &[brain_core::Board]) -> Value {
         .as_ref()
         .and_then(|id| boards.iter().find(|b| &b.id == id))
         .map(|b| b.name.clone());
-    let snippet: String = item.body.chars().take(200).collect();
+    // The note of the day can be private: an agent may add to it, but not read what it holds.
+    let snippet: String = if item.private { String::new() } else { item.body.chars().take(200).collect() };
     json!({ "id": item.id, "title": item.title, "board": board, "status": item.status, "snippet": snippet })
 }
 
-const DAYS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
-const MONTHS: [&str; 12] = [
-    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre",
-];
+fn limit(args: &Value, default: u64) -> usize {
+    args.get("limit").and_then(Value::as_u64).unwrap_or(default) as usize
+}
+
+fn day(date: NaiveDate) -> String {
+    date.format("%Y-%m-%d").to_string()
+}
 
 impl Server {
     fn model(&self) -> String {
@@ -179,14 +183,19 @@ impl Server {
     }
 
     fn note(&self, args: &Value) -> Result<Item> {
-        let item = if let Some(id) = str_arg(args, "id") {
-            self.store.get_item(id)?.ok_or_else(|| anyhow!("note introuvable : {id}"))?
+        if let Some(id) = str_arg(args, "id") {
+            self.visible_note(id)
         } else if let Some(title) = str_arg(args, "title") {
-            self.store.resolve_title(title)?.ok_or_else(|| anyhow!("aucune note intitulée « {title} »"))?
+            let item = self.store.resolve_title(title)?.ok_or_else(|| anyhow!("aucune note intitulée « {title} »"))?;
+            self.visible_note(&item.id)
         } else {
             bail!("indique id ou title")
-        };
-        // Private notes never leave the app, whatever the agent asks.
+        }
+    }
+
+    /// Private notes never leave the app, whatever the agent asks.
+    fn visible_note(&self, id: &str) -> Result<Item> {
+        let item = self.store.get_item(id)?.ok_or_else(|| anyhow!("note introuvable : {id}"))?;
         if item.private {
             bail!("cette note est privée et n'est pas accessible aux agents");
         }
@@ -212,176 +221,190 @@ impl Server {
     }
 
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
-        let boards = self.store.list_boards()?;
-        let limit = |default: u64| args.get("limit").and_then(Value::as_u64).unwrap_or(default) as usize;
-        Ok(match name {
-            "search_notes" => {
-                let query = str_arg(args, "query").context("query manquant")?;
-                let board = self.resolve_board(str_arg(args, "board"))?;
-                let text = self.store.search_text(query, 20)?;
-                let mut found = rrf(vec![text, self.semantic(query, 20)]);
-                found.retain(|i| !i.private);
-                if let Some(board) = board {
-                    found.retain(|i| i.board_id.as_deref() == Some(board.as_str()));
-                }
-                found.truncate(limit(10));
-                json!(found.iter().map(|i| summary(i, &boards)).collect::<Vec<_>>())
-            }
-            "list_notes" => {
-                let board = self.resolve_board(str_arg(args, "board"))?;
-                let items: Vec<Item> = self.store.list_items(board.as_deref())?.into_iter().filter(|i| !i.private).collect();
-                json!(items.iter().take(limit(30)).map(|i| summary(i, &boards)).collect::<Vec<_>>())
-            }
-            "read_note" => json!(self.render_note(&self.note(args)?, &boards)?),
-            "create_note" => {
-                let title = str_arg(args, "title").context("title manquant")?;
-                let board = self.resolve_board(str_arg(args, "board"))?;
-                let item = self.store.create_note(title, args["body"].as_str().unwrap_or(""), board.as_deref())?;
-                summary(&item, &boards)
-            }
-            "update_note" => {
-                let item = self.note(args)?;
-                let title = str_arg(args, "title").unwrap_or(&item.title).to_string();
-                let mut body = args["body"].as_str().map(String::from).unwrap_or_else(|| item.body.clone());
-                if let Some(extra) = str_arg(args, "append") {
-                    body = if body.trim().is_empty() { extra.to_string() } else { format!("{}\n\n{extra}", body.trim_end()) };
-                }
-                summary(&self.store.update_item(&item.id, &title, &body)?, &boards)
-            }
-            "append_to_daily" => {
-                let text = str_arg(args, "text").context("text manquant")?;
-                let now = Local::now();
-                let date = now.format("%Y-%m-%d").to_string();
-                let title = format!(
-                    "{} {} {} {}",
-                    DAYS[now.weekday().num_days_from_monday() as usize],
-                    now.day(),
-                    MONTHS[now.month0() as usize],
-                    now.year()
-                );
-                let line = format!("- {} {text}", now.format("%H:%M"));
-                summary(&self.store.append_to_daily(&date, &title, &line)?, &boards)
-            }
-            "list_boards" => json!(boards.iter().map(|b| json!({ "id": b.id, "name": b.name, "parent_id": b.parent_id, "notes": b.item_count })).collect::<Vec<_>>()),
+        match name {
+            "search_notes" => self.search_notes(args),
+            "list_notes" => self.list_notes(args),
+            "read_note" => self.render_note(&self.note(args)?).map(Value::String),
+            "create_note" => self.create_note(args),
+            "update_note" => self.update_note(args),
+            "append_to_daily" => self.append_to_daily(args),
+            "list_boards" => self.list_boards(),
             "create_board" => {
                 let board = self.store.create_board(str_arg(args, "name").context("name manquant")?)?;
-                json!({ "id": board.id, "name": board.name })
+                Ok(json!({ "id": board.id, "name": board.name }))
             }
-            "link_notes" => {
-                let (a, b) = (str_arg(args, "a").context("a manquant")?, str_arg(args, "b").context("b manquant")?);
-                self.store.link(a, b, "manual")?;
-                json!({ "linked": [a, b] })
-            }
-            "get_backlinks" => {
-                let item = self.note(args)?;
-                json!(self.store.backlinks(&item.id)?.iter().filter(|i| !i.private).map(|i| summary(i, &boards)).collect::<Vec<_>>())
-            }
-            "related_notes" => {
-                let item = self.note(args)?;
-                let model = self.model();
-                let Some(vector) = self.store.embedding(&item.id, &model)? else {
-                    return Ok(json!({ "message": "Cette note n'est pas encore indexée par l'app." }));
-                };
-                let found = self.store.nearest(&model, &vector, limit(5), &[item.id.as_str()])?;
-                json!(found.iter().filter(|s| !s.item.private).map(|s| json!({ "note": summary(&s.item, &boards), "score": s.score })).collect::<Vec<_>>())
-            }
-            "list_tasks" => {
-                let include_done = args["include_done"].as_bool().unwrap_or(false);
-                let mut tasks = Vec::new();
-                for item in self.store.list_items(None)?.into_iter().filter(|i| !i.private) {
-                    for line in item.body.lines() {
-                        let trimmed = line.trim_start();
-                        let done = trimmed.starts_with("- [x]") || trimmed.starts_with("- [X]");
-                        if (trimmed.starts_with("- [ ]") || (include_done && done)) && trimmed.len() > 6 {
-                            tasks.push(json!({ "note_id": item.id, "note": item.title, "task": &trimmed[6..], "done": done }));
-                        }
-                    }
-                }
-                json!(tasks)
-            }
-            "list_reminders" => {
-                let include_done = args["include_done"].as_bool().unwrap_or(false);
-                let rems: Vec<Value> = self
-                    .store
-                    .list_reminders(include_done)?
-                    .into_iter()
-                    .filter(|r| {
-                        self.store
-                            .get_item(&r.item_id)
-                            .ok()
-                            .flatten()
-                            .map(|i| !i.private)
-                            .unwrap_or(false)
-                    })
-                    .map(|r| json!(r))
-                    .collect();
-                json!(rems)
-            }
-            "add_reminder" => {
-                let when = str_arg(args, "when").context("when manquant")?;
-                let now = Local::now();
-                let (remind_at, parsed_rec) = parse_reminder_spec(when, now)
-                    .ok_or_else(|| anyhow!("date de rappel incomprise : {when}"))?;
-                let rec = str_arg(args, "recurrence")
-                    .map(String::from)
-                    .or(parsed_rec);
-
-                if let Some(text) = str_arg(args, "text") {
-                    let tag = format_canonical_tag(remind_at, rec.as_deref());
-                    let line = format!("- [ ] {text} {tag}");
-                    let item = if str_arg(args, "id").is_some() || str_arg(args, "title").is_some() {
-                        let target = self.note(args)?;
-                        let body = if target.body.trim().is_empty() {
-                            line
-                        } else {
-                            format!("{}\n{line}", target.body.trim_end())
-                        };
-                        self.store.update_item(&target.id, &target.title, &body)?
-                    } else {
-                        let date = now.format("%Y-%m-%d").to_string();
-                        let title = french_daily_title(now.date_naive());
-                        self.store.append_to_daily(&date, &title, &line)?
-                    };
-                    json!({ "note": summary(&item, &boards), "tag": tag, "remind_at": remind_at })
-                } else {
-                    let target = self.note(args)?;
-                    let rem = self
-                        .store
-                        .set_note_reminder(&target.id, remind_at, rec.as_deref())?;
-                    json!(rem)
-                }
-            }
-            "complete_reminder" => {
-                let id = str_arg(args, "id").context("id manquant")?;
-                json!(self.store.complete_reminder(id)?)
-            }
-            "snooze_reminder" => {
-                let id = str_arg(args, "id").context("id manquant")?;
-                let when = str_arg(args, "when").context("when manquant")?;
-                let (remind_at, _) = parse_reminder_spec(when, Local::now())
-                    .ok_or_else(|| anyhow!("date de report incomprise : {when}"))?;
-                json!(self.store.snooze_reminder(id, remind_at)?)
-            }
-            "prepare_tomorrow" => {
-                let carry = args["carry_over"].as_bool().unwrap_or(true);
-                let today_date = Local::now().date_naive();
-                let tomorrow_date = today_date + Duration::days(1);
-                let today = today_date.format("%Y-%m-%d").to_string();
-                let tomorrow = tomorrow_date.format("%Y-%m-%d").to_string();
-                let tomorrow_title = french_daily_title(tomorrow_date);
-                let (item, carried_count) = if carry {
-                    self.store
-                        .carry_over_tasks_to_daily(&today, &tomorrow, &tomorrow_title)?
-                } else {
-                    (self.store.open_daily(&tomorrow, &tomorrow_title)?, 0)
-                };
-                json!({ "note": summary(&item, &boards), "carried_count": carried_count })
-            }
+            "link_notes" => self.link_notes(args),
+            "get_backlinks" => self.summaries(&self.store.backlinks(&self.note(args)?.id)?),
+            "related_notes" => self.related_notes(args),
+            "list_tasks" => self.list_tasks(args),
+            "list_reminders" => self.list_reminders(args),
+            "add_reminder" => self.add_reminder(args),
+            "complete_reminder" => Ok(json!(self.store.complete_reminder(self.reminder_id(args)?)?)),
+            "snooze_reminder" => self.snooze_reminder(args),
+            "prepare_tomorrow" => self.prepare_tomorrow(args),
             _ => bail!("outil inconnu : {name}"),
-        })
+        }
     }
 
-    fn render_note(&self, item: &Item, boards: &[brain_core::Board]) -> Result<String> {
+    fn summary(&self, item: &Item) -> Result<Value> {
+        Ok(summary(item, &self.store.list_boards()?))
+    }
+
+    fn summaries(&self, items: &[Item]) -> Result<Value> {
+        let boards = self.store.list_boards()?;
+        Ok(items.iter().filter(|item| !item.private).map(|item| summary(item, &boards)).collect())
+    }
+
+    fn search_notes(&self, args: &Value) -> Result<Value> {
+        let query = str_arg(args, "query").context("query manquant")?;
+        let board = self.resolve_board(str_arg(args, "board"))?;
+        let mut found = rrf(vec![self.store.search_text(query, 20)?, self.semantic(query, 20)]);
+        found.retain(|item| !item.private && (board.is_none() || item.board_id == board));
+        found.truncate(limit(args, 10));
+        self.summaries(&found)
+    }
+
+    fn list_notes(&self, args: &Value) -> Result<Value> {
+        let board = self.resolve_board(str_arg(args, "board"))?;
+        let mut items = self.store.list_items(board.as_deref())?;
+        items.retain(|item| !item.private);
+        items.truncate(limit(args, 30));
+        self.summaries(&items)
+    }
+
+    fn create_note(&self, args: &Value) -> Result<Value> {
+        let title = str_arg(args, "title").context("title manquant")?;
+        let board = self.resolve_board(str_arg(args, "board"))?;
+        self.summary(&self.store.create_note(title, args["body"].as_str().unwrap_or(""), board.as_deref())?)
+    }
+
+    fn update_note(&self, args: &Value) -> Result<Value> {
+        let item = self.note(args)?;
+        let title = str_arg(args, "title").unwrap_or(&item.title);
+        let mut body = args["body"].as_str().unwrap_or(&item.body).to_string();
+        if let Some(extra) = str_arg(args, "append") {
+            body = if body.trim().is_empty() { extra.to_string() } else { format!("{}\n\n{extra}", body.trim_end()) };
+        }
+        if title != item.title || body != item.body {
+            self.store.save_revision(&item.id, "Avant modification par un agent")?;
+        }
+        self.summary(&self.store.update_item(&item.id, title, &body)?)
+    }
+
+    fn append_to_daily(&self, args: &Value) -> Result<Value> {
+        let text = str_arg(args, "text").context("text manquant")?;
+        let now = Local::now();
+        let line = format!("- {} {text}", now.format("%H:%M"));
+        self.summary(&self.store.append_to_daily(&day(now.date_naive()), &french_daily_title(now.date_naive()), &line)?)
+    }
+
+    fn list_boards(&self) -> Result<Value> {
+        let boards = self.store.list_boards()?;
+        Ok(boards
+            .iter()
+            .map(|b| json!({ "id": b.id, "name": b.name, "parent_id": b.parent_id, "notes": b.item_count }))
+            .collect())
+    }
+
+    fn link_notes(&self, args: &Value) -> Result<Value> {
+        let (a, b) = (str_arg(args, "a").context("a manquant")?, str_arg(args, "b").context("b manquant")?);
+        self.visible_note(a)?;
+        self.visible_note(b)?;
+        self.store.link(a, b, "manual")?;
+        Ok(json!({ "linked": [a, b] }))
+    }
+
+    fn related_notes(&self, args: &Value) -> Result<Value> {
+        let item = self.note(args)?;
+        let model = self.model();
+        let Some(vector) = self.store.embedding(&item.id, &model)? else {
+            return Ok(json!({ "message": "Cette note n'est pas encore indexée par l'app." }));
+        };
+        let boards = self.store.list_boards()?;
+        let found = self.store.nearest(&model, &vector, limit(args, 5), &[item.id.as_str()])?;
+        Ok(found
+            .iter()
+            .filter(|s| !s.item.private)
+            .map(|s| json!({ "note": summary(&s.item, &boards), "score": s.score }))
+            .collect())
+    }
+
+    fn list_tasks(&self, args: &Value) -> Result<Value> {
+        let include_done = args["include_done"].as_bool().unwrap_or(false);
+        let mut tasks = Vec::new();
+        for item in self.store.list_items(None)?.into_iter().filter(|i| !i.private) {
+            for line in item.body.lines() {
+                let trimmed = line.trim_start();
+                let done = trimmed.starts_with("- [x]") || trimmed.starts_with("- [X]");
+                if (trimmed.starts_with("- [ ]") || (include_done && done)) && trimmed.len() > 6 {
+                    tasks.push(json!({ "note_id": item.id, "note": item.title, "task": &trimmed[6..], "done": done }));
+                }
+            }
+        }
+        Ok(json!(tasks))
+    }
+
+    fn list_reminders(&self, args: &Value) -> Result<Value> {
+        let mut reminders = self.store.list_reminders(args["include_done"].as_bool().unwrap_or(false))?;
+        reminders.retain(|reminder| self.visible_note(&reminder.item_id).is_ok());
+        Ok(json!(reminders))
+    }
+
+    fn add_reminder(&self, args: &Value) -> Result<Value> {
+        let when = str_arg(args, "when").context("when manquant")?;
+        let now = Local::now();
+        let (remind_at, spoken) =
+            parse_reminder_spec(when, now).ok_or_else(|| anyhow!("date de rappel incomprise : {when}"))?;
+        let recurrence = str_arg(args, "recurrence").map(String::from).or(spoken);
+        let Some(text) = str_arg(args, "text") else {
+            return Ok(json!(self.store.set_note_reminder(&self.note(args)?.id, remind_at, recurrence.as_deref())?));
+        };
+        let tag = format_canonical_tag(remind_at, recurrence.as_deref());
+        let line = format!("- [ ] {text} {tag}");
+        let item = if str_arg(args, "id").is_some() || str_arg(args, "title").is_some() {
+            let target = self.note(args)?;
+            let body = if target.body.trim().is_empty() { line } else { format!("{}\n{line}", target.body.trim_end()) };
+            self.store.update_item(&target.id, &target.title, &body)?
+        } else {
+            let today = now.date_naive();
+            self.store.append_to_daily(&day(today), &french_daily_title(today), &line)?
+        };
+        Ok(json!({ "note": self.summary(&item)?, "tag": tag, "remind_at": remind_at }))
+    }
+
+    fn snooze_reminder(&self, args: &Value) -> Result<Value> {
+        let id = self.reminder_id(args)?;
+        let when = str_arg(args, "when").context("when manquant")?;
+        let (remind_at, _) = parse_reminder_spec(when, Local::now())
+            .ok_or_else(|| anyhow!("date de report incomprise : {when}"))?;
+        Ok(json!(self.store.snooze_reminder(id, remind_at)?))
+    }
+
+    fn prepare_tomorrow(&self, args: &Value) -> Result<Value> {
+        let today = Local::now().date_naive();
+        let tomorrow = today + Duration::days(1);
+        let title = french_daily_title(tomorrow);
+        // Tomorrow's note is not private, so the tasks of a private day stay where they are.
+        let private = self.store.find_daily(&day(today))?.is_some_and(|item| item.private);
+        let (item, carried_count) = if !private && args["carry_over"].as_bool().unwrap_or(true) {
+            self.store.carry_over_tasks_to_daily(&day(today), &day(tomorrow), &title)?
+        } else {
+            (self.store.open_daily(&day(tomorrow), &title)?, 0)
+        };
+        Ok(json!({ "note": self.summary(&item)?, "carried_count": carried_count }))
+    }
+
+    /// The reminder an agent names, unless it belongs to a private note.
+    fn reminder_id<'a>(&self, args: &'a Value) -> Result<&'a str> {
+        let id = str_arg(args, "id").context("id manquant")?;
+        if let Some(reminder) = self.store.get_reminder(id)? {
+            self.visible_note(&reminder.item_id)?;
+        }
+        Ok(id)
+    }
+
+    fn render_note(&self, item: &Item) -> Result<String> {
+        let boards = self.store.list_boards()?;
         let mut out = format!("# {}\n\n", if item.title.is_empty() { "Sans titre" } else { &item.title });
         out.push_str(&format!("id: {}\n", item.id));
         if let Some(board) = item.board_id.as_ref().and_then(|id| boards.iter().find(|b| &b.id == id)) {
@@ -470,4 +493,71 @@ fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server() -> Server {
+        Server { store: Store::open_in_memory().unwrap() }
+    }
+
+    #[test]
+    fn every_listed_tool_is_handled() {
+        let server = server();
+        for tool in tools().as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            if let Err(error) = server.call(name, &json!({})) {
+                assert!(!error.to_string().contains("outil inconnu"), "{name}");
+            }
+        }
+        assert!(server.call("nope", &json!({})).is_err());
+    }
+
+    #[test]
+    fn an_update_keeps_the_previous_text() {
+        let server = server();
+        let note = server.store.create_note("Plan", "avant", None).unwrap();
+        server.call("update_note", &json!({ "id": note.id, "body": "après" })).unwrap();
+        server.call("update_note", &json!({ "id": note.id, "body": "après" })).unwrap();
+        let revisions = server.store.list_revisions(&note.id).unwrap();
+        assert_eq!(revisions.iter().map(|r| r.body.as_str()).collect::<Vec<_>>(), ["avant"]);
+
+        server.call("update_note", &json!({ "id": note.id, "append": "suite" })).unwrap();
+        assert_eq!(server.store.get_item(&note.id).unwrap().unwrap().body, "après\n\nsuite");
+    }
+
+    #[test]
+    fn private_notes_stay_out_of_reach() {
+        let server = server();
+        let open = server.store.create_note("Ouverte", "", None).unwrap();
+        let secret = server.store.create_note("Secrète", "- [ ] Docteur @rappel(2099-01-04 09:00)", None).unwrap();
+        server.store.set_private(&secret.id, true).unwrap();
+        let reminder = server.store.reminders_for_item(&secret.id).unwrap().remove(0);
+
+        for (tool, args) in [
+            ("read_note", json!({ "id": secret.id })),
+            ("update_note", json!({ "title": "Secrète", "body": "" })),
+            ("link_notes", json!({ "a": open.id, "b": secret.id })),
+            ("complete_reminder", json!({ "id": reminder.id })),
+            ("snooze_reminder", json!({ "id": reminder.id, "when": "demain 9h" })),
+        ] {
+            let error = server.call(tool, &args).unwrap_err().to_string();
+            assert!(error.contains("privée"), "{tool}: {error}");
+        }
+        assert!(server.store.linked(&open.id).unwrap().is_empty());
+        assert_eq!(server.store.get_reminder(&reminder.id).unwrap().unwrap(), reminder);
+        for tool in ["list_reminders", "list_tasks"] {
+            assert_eq!(server.call(tool, &json!({})).unwrap(), json!([]), "{tool}");
+        }
+
+        let today = Local::now().date_naive();
+        let daily = server.store.append_to_daily(&day(today), "Aujourd'hui", "rendez-vous secret").unwrap();
+        server.store.set_private(&daily.id, true).unwrap();
+        let answer = server.call("append_to_daily", &json!({ "text": "ajout" })).unwrap();
+        assert!(!answer.to_string().contains("secret"), "{answer}");
+        server.store.append_to_daily(&day(today), "Aujourd'hui", "- [ ] tâche secrète").unwrap();
+        assert_eq!(server.call("prepare_tomorrow", &json!({})).unwrap()["carried_count"], 0);
+    }
 }
