@@ -1,11 +1,10 @@
 import { invoke } from "../core/backend.js";
+import { refreshFromOutside, refreshNotes } from "../core/notes.js";
+import { back } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { flushSave } from "../note/save.js";
-import { refreshReminders } from "../reminders/reminders.js";
-import { onExternalChange } from "../shell/external-changes.js";
-import { back } from "../shell/navigation.js";
-import { refreshBoards } from "../shell/sidebar.js";
+import { flushSave, onNoteSaved } from "../note/save.js";
+import { refreshReminders } from "../reminders/state.js";
 import { applyConfigPayload, syncState } from "./state.js";
 
 export function stopAutoSyncLoops() {
@@ -68,8 +67,8 @@ export async function syncNow({ silent = false } = {}) {
     const merged = Number(status?.items_merged ?? 0);
 
     if (merged > 0 || !silent) {
-      if (merged > 0) await onExternalChange();
-      else await refreshBoards();
+      if (merged > 0) await refreshFromOutside();
+      else await refreshNotes();
       if (state.view === "note" && state.note && !state.allItems.some((item) => item.id === state.note.id)) {
         const gone = state.note.id;
         state.note = null;
@@ -95,6 +94,7 @@ export async function syncNow({ silent = false } = {}) {
 }
 
 export function bindSync() {
+  onNoteSaved(scheduleAutoSync);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden || !syncState.autoSync || (syncState.config?.provider || "none") === "none") return;
     if (Date.now() - (syncState.lastSync?.synced_at ?? 0) > 60_000) syncNow({ silent: true }).catch(() => {});

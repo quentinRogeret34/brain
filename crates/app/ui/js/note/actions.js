@@ -1,23 +1,20 @@
 import { call } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
 import { openMenu } from "../core/menu.js";
+import { noteChanged, refreshNotes } from "../core/notes.js";
+import { back, openNote } from "../core/routes.js";
 import { STATUS_ORDER, state, statusLabel } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { loadFeed, updateFeed } from "../feed/feed.js";
 import { openNoteReminderPicker } from "../reminders/picker.js";
 import { toggleFocus } from "../shell/focus-mode.js";
-import { back } from "../shell/navigation.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { pageWidthSlider } from "../shell/theme.js";
 import { scheduleAutoSync } from "../sync/engine.js";
 import { editor } from "./editor.js";
-import { renderInspector } from "./inspector.js";
-import { openNote, renderNoteChrome } from "./note.js";
 import { cancelSave } from "./save.js";
 
 export async function togglePin(item) {
   await call("set_pinned", { id: item.id, pinned: !item.pinned_at });
-  await loadFeed();
+  await refreshNotes();
 }
 
 /** Notes are linked by title, so one without a title, or with a character of the link syntax, has no link. */
@@ -51,14 +48,12 @@ export async function trashNote(id) {
     action: "Annuler",
     onAction: async () => {
       await call("restore_item", { id });
-      await refreshBoards();
+      await refreshNotes();
       if (wasOpen) await openNote(id);
-      else updateFeed();
     },
   });
-  await refreshBoards();
+  await refreshNotes();
   if (wasOpen) await back();
-  else updateFeed();
 }
 
 export function reminderAnchor() {
@@ -111,18 +106,16 @@ export function openStatusMenu(anchor, current, onPick) {
 export async function setNoteStatus(status) {
   await call("set_status", { id: state.note.id, status });
   state.note.status = status;
-  renderNoteChrome();
-  renderInspector();
-  await refreshBoards();
+  noteChanged();
+  await refreshNotes();
 }
 
 export async function toggleNotePin() {
   const pinned = !state.note.pinned_at;
   await call("set_pinned", { id: state.note.id, pinned });
   state.note.pinned_at = pinned ? Date.now() : null;
-  renderNoteChrome();
-  renderInspector();
-  await refreshBoards();
+  noteChanged();
+  await refreshNotes();
 }
 
 export async function toggleNotePrivate() {
@@ -130,9 +123,8 @@ export async function toggleNotePrivate() {
   await call("set_private", { id: state.note.id, private: next });
   state.note.private = next;
   toast(next ? "Note marquée privée : exclue de l'IA cloud" : "Note accessible aux agents IA");
-  renderNoteChrome();
-  renderInspector();
-  await refreshBoards();
+  noteChanged();
+  await refreshNotes();
 }
 
 export async function toggleNoteReview() {
@@ -142,8 +134,8 @@ export async function toggleNoteReview() {
   Object.assign(note, { next_review_at: updated.next_review_at, review_count: updated.review_count });
   toast(enabled ? "Ajoutée aux révisions, première demain" : "Retirée des révisions");
   scheduleAutoSync();
-  renderInspector();
-  await refreshBoards();
+  noteChanged();
+  await refreshNotes();
 }
 
 export function bindNoteActions() {

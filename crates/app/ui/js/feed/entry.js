@@ -3,13 +3,13 @@ import { call } from "../core/backend.js";
 import { ago } from "../core/dates.js";
 import { armable, el, icon } from "../core/dom.js";
 import { openMenu } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { UNTITLED, boardName, state, statusLabel } from "../core/state.js";
 import { normalize, plainText } from "../core/text.js";
 import { toast } from "../core/toast.js";
 import { copyLink, copyMarkdown, linkOption, togglePin, trashNote } from "../note/actions.js";
-import { openNote } from "../note/note.js";
 import { scheduleAutoSync } from "../sync/engine.js";
-import { loadFeed } from "./feed.js";
 import { selectEntry } from "./selection.js";
 
 /** On one line, without the heading that repeats the title. */
@@ -56,7 +56,7 @@ export function entryNode(item) {
             event.stopPropagation();
             await call("restore_item", { id: item.id });
             toast("Note restaurée");
-            await loadFeed();
+            await refreshNotes();
           },
         },
         icon("restore"),
@@ -66,7 +66,7 @@ export function entryNode(item) {
         async () => {
           await call("delete_item", { id: item.id });
           scheduleAutoSync();
-          await loadFeed();
+          await refreshNotes();
         },
       ),
     );
@@ -81,7 +81,7 @@ export function entryNode(item) {
           onclick: async (event) => {
             event.stopPropagation();
             await call("set_pinned", { id: item.id, pinned: !item.pinned_at });
-            await loadFeed();
+            await refreshNotes();
           },
         },
         icon("pin"),
@@ -109,7 +109,7 @@ export function entryNode(item) {
             event.stopPropagation();
             openBoardMenu(event.currentTarget, item.board_id, async (boardId) => {
               await call("move_item", { id: item.id, boardId });
-              await loadFeed();
+              await refreshNotes();
             });
           },
         },
@@ -167,7 +167,7 @@ export function openEntryMenu(anchor, item) {
     move: () =>
       openBoardMenu(anchor, item.board_id, async (boardId) => {
         await call("move_item", { id: item.id, boardId });
-        await loadFeed();
+        await refreshNotes();
       }),
     trash: () => trashNote(item.id),
   };

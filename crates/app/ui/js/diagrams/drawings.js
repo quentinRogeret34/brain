@@ -1,7 +1,7 @@
-import { reloadCanvas } from "../canvas/canvas.js";
 import { call } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
 import { closeFloating, openMenu } from "../core/menu.js";
+import { signal } from "../core/signal.js";
 import { toast } from "../core/toast.js";
 import { editor, redrawBlocks } from "../note/editor.js";
 import { flushSave } from "../note/save.js";
@@ -10,6 +10,10 @@ import { isDark } from "./mermaid.js";
 import { loadScript } from "./vendor.js";
 
 const drawingCache = new Map();
+const closed = signal();
+
+/** After the drawing that was open is saved and closed. */
+export const onDrawingClosed = closed.on;
 let drawingSession = null;
 
 /** A drawing can come from another device: its SVG is shown without anything that could run. */
@@ -115,7 +119,7 @@ async function closeDrawing() {
   drawingSession = null;
   $("#drawing-dialog").close();
   redrawBlocks();
-  if (!$("#canvas-view").hidden) await reloadCanvas();
+  await closed.emit();
 }
 
 export function exportDrawingMenu(anchor, id) {

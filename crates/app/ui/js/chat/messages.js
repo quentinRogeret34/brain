@@ -1,11 +1,9 @@
 import { call } from "../core/backend.js";
 import { el, icon } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
+import { openLink, openNote, openSettings } from "../core/routes.js";
 import { UNTITLED, state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { openLink } from "../note/links.js";
-import { openNote } from "../note/note.js";
-import { openSettings } from "../shell/settings.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { AGENT_STARTERS, TOOL_LABELS } from "./agents.js";
 import { renderUserMentions } from "./inline.js";
 import { insertTextIntoActiveNote, renderMarkdownDom } from "./markdown.js";
@@ -104,7 +102,7 @@ async function createNoteFromMessage(content) {
   const boardId = state.view === "board" ? state.boardId : state.note?.board_id ?? null;
   const item = await call("create_note", { boardId: boardId ?? null });
   await call("save_item", { id: item.id, title, body: content.trim() });
-  await refreshBoards();
+  await refreshNotes();
   await openNote(item.id);
   toast("Nouvelle note créée");
 }

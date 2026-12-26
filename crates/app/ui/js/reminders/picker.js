@@ -2,7 +2,7 @@ import { call } from "../core/backend.js";
 import { el, icon } from "../core/dom.js";
 import { toast } from "../core/toast.js";
 import { editor } from "../note/editor.js";
-import { refreshReminders, remState } from "./reminders.js";
+import { refreshReminders, remState } from "./state.js";
 import { formatCanonicalTag, formatReminderLabel, localDateKey, localTimeStr, parseSpec, presetTimestamps } from "./tags.js";
 
 export function closeReminderPopover() {

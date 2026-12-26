@@ -1,6 +1,15 @@
 import { addDays, dateKey } from "../core/dates.js";
 import { el } from "../core/dom.js";
 import { UNTITLED, state } from "../core/state.js";
+import { remState } from "../reminders/state.js";
+
+export const home = {
+  day: null,
+  renderedOn: null,
+  unfolded: false,
+  memoryRun: 0,
+};
+export const reminders = () => remState.items;
 
 export const PHONE_ROWS = 2;
 

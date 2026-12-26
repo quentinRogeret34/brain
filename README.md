@@ -209,6 +209,12 @@ docs/     captures du README
 DESIGN.md design system : tokens, composants, thèmes
 ```
 
+Dans le front, une partie n'importe pas l'autre pour l'ouvrir ou la redessiner :
+
+- `core/notes.js` charge les notes et prévient avec `onNotesChanged`. La barre latérale, les listes et l'éditeur se redessinent d'eux-mêmes. `reminders/state.js` fait pareil pour les rappels.
+- `core/routes.js` ouvre les pages et les panneaux (`openNote`, `go`, `openSettings`...).
+- Un test refuse une boucle d'imports entre deux dossiers.
+
 Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentielle qui a guidé les choix d'interface est dans [docs/reports/](docs/reports/).
 
 ## Données et confidentialité

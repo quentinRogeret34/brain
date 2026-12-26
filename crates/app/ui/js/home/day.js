@@ -2,42 +2,20 @@ import { calendar, eventHours, eventPlace, eventsOfDay, openEventMenu } from "..
 import { CONNECTOR_NAMES } from "../connectors/logos.js";
 import { addDays, dateKey, parseKey } from "../core/dates.js";
 import { $, el, icon } from "../core/dom.js";
+import { go, openDaily, openNote } from "../core/routes.js";
 import { UNTITLED, state } from "../core/state.js";
 import { TASK_LINE } from "../core/text.js";
 import { collectTasks, toggleTaskLine } from "../feed/tasks.js";
-import { openDaily, openNote } from "../note/note.js";
 import { prepareTomorrow } from "../reminders/daily.js";
-import { completeReminder, jumpToReminder, openSnoozeMenu, remState } from "../reminders/reminders.js";
+import { completeReminder, jumpToReminder, openSnoozeMenu } from "../reminders/reminders.js";
+import { remState } from "../reminders/state.js";
 import { extractReminderTag, formatReminderLabel } from "../reminders/tags.js";
-import { go } from "../shell/navigation.js";
 import { memoryRow } from "./memory.js";
-import {
-  PHONE_ROWS,
-  dailyOf,
-  dayRow,
-  doneBox,
-  homeLink,
-  isPhone,
-  isYesterday,
-  longDate,
-  plural,
-  shortDate,
-  sourceName,
-  timeOf,
-  todayKey,
-} from "./rows.js";
+import { PHONE_ROWS, dailyOf, dayRow, doneBox, home, homeLink, isPhone, isYesterday, longDate, plural, reminders, shortDate, sourceName, timeOf, todayKey } from "./rows.js";
 
 const MAX_LATE = 3;
 const MAX_ENDED = 3;
 const MAX_TASKS = 5;
-
-export const home = {
-  day: null,
-  renderedOn: null,
-  unfolded: false,
-  memoryRun: 0,
-};
-export const reminders = () => remState.items;
 
 function reminderRow(rem) {
   const late = rem.remind_at <= Date.now();

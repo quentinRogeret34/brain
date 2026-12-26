@@ -1,9 +1,8 @@
-import { openChat } from "../chat/panel.js";
 import { call } from "../core/backend.js";
 import { el, icon } from "../core/dom.js";
+import { openChat, openNote } from "../core/routes.js";
 import { UNTITLED } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { openNote } from "./note.js";
 
 /** What can be done with a note to review. `onDone` runs once the note is no longer due. */
 export function reviewActions(item, onDone) {

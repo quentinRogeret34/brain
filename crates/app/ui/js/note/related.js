@@ -1,15 +1,30 @@
 import { call } from "../core/backend.js";
 import { $, el, icon } from "../core/dom.js";
 import { addFloatingLayer, closeFloating, placeBelow } from "../core/menu.js";
-import { UNTITLED, state } from "../core/state.js";
+import { openNote, openSettings } from "../core/routes.js";
+import { signal } from "../core/signal.js";
+import { UNTITLED, findByTitle, state } from "../core/state.js";
+import { NOTE_LINK } from "../core/text.js";
 import { toast } from "../core/toast.js";
-import { openSettings } from "../shell/settings.js";
+import { editor } from "./editor.js";
 import { openExplore } from "./explore.js";
-import { renderInspector, textLinks } from "./inspector.js";
-import { openNote } from "./note.js";
+import { suggestionTerms } from "./suggestion.js";
 
 let headsTimer = null;
 export const HEADS_MIN_SCORE = 0.6;
+
+const related = signal();
+
+/** After the notes close to the open one, or linked to it, changed. */
+export const onRelatedChanged = related.on;
+
+/** Notes linked by a `[[link]]`, in either direction, without the ones linked by hand. */
+export function textLinks() {
+  const manual = state.ai.linked.map((item) => item.id);
+  const cited = [...editor.getDoc().matchAll(NOTE_LINK)].map((match) => findByTitle(match[1]));
+  const found = new Map([...cited, ...state.backlinks].filter(Boolean).map((item) => [item.id, item]));
+  return [...found.values()].filter((item) => item.id !== state.note.id && !manual.includes(item.id));
+}
 
 export async function refreshAi({ afterIndex = false } = {}) {
   const note = state.note;
@@ -18,12 +33,12 @@ export async function refreshAi({ afterIndex = false } = {}) {
   if (state.note?.id !== note.id) return;
   state.ai = { linked, related: found };
   const cited = new Set(textLinks().map((item) => item.id));
-  const related = found.filter(({ item }) => !cited.has(item.id));
-  state.ai.related = related;
-  $("#ai-toggle").classList.toggle("has-signal", related.length > 0);
+  const close = found.filter(({ item }) => !cited.has(item.id));
+  state.ai.related = close;
+  $("#ai-toggle").classList.toggle("has-signal", close.length > 0);
   if (!$("#ai-pop").hidden) renderAiPop();
-  renderInspector();
-  if (afterIndex) showHeadsUp(note.id, related[0]);
+  related.emit();
+  if (afterIndex) showHeadsUp(note.id, close[0]);
 }
 
 function showHeadsUp(noteId, top) {
@@ -36,8 +51,6 @@ function showHeadsUp(noteId, top) {
   clearTimeout(headsTimer);
   headsTimer = setTimeout(() => (heads.hidden = true), 8000);
 }
-
-export const suggestionTerms = (terms) => (terms?.length ? `En commun : ${terms.join(", ")}` : "");
 
 export async function linkSuggestion(item) {
   await call("link", { a: state.note.id, b: item.id });

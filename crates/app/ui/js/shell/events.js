@@ -1,29 +1,27 @@
 import { openBoardActions, openLooseActions } from "../boards/actions.js";
-import { closeChat, isChatOpen, toggleChat } from "../chat/panel.js";
+import { closeChat, isChatOpen } from "../chat/panel.js";
 import { call, listen } from "../core/backend.js";
 import { $ } from "../core/dom.js";
 import { closeFloating, moveMenuFocus } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { back, go, newNote, openDaily, openNote, openPalette, openSettings, toggleChat } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { openEntryMenu } from "../feed/entry.js";
-import { moveFeedFocus, updateFeed } from "../feed/feed.js";
+import { moveFeedFocus } from "../feed/feed.js";
 import { clearSelection } from "../feed/selection.js";
 import { openNoteMenu } from "../note/actions.js";
 import { editor } from "../note/editor.js";
 import { setInspector } from "../note/inspector.js";
 import { hidePreview } from "../note/link-preview.js";
-import { newNote, openDaily, openNote } from "../note/note.js";
 import { flushSave } from "../note/save.js";
 import { closeTab } from "../note/tabs.js";
-import { refreshReminders } from "../reminders/reminders.js";
+import { refreshReminders } from "../reminders/state.js";
 import { describeReminderTag, extractReminderTag } from "../reminders/tags.js";
 import { syncPending } from "../sync/engine.js";
 import { openVoiceMode } from "../voice/voice-mode.js";
 import { toggleFocus } from "./focus-mode.js";
-import { back, go } from "./navigation.js";
-import { openPalette } from "./palette.js";
-import { openSettings } from "./settings.js";
-import { refreshBoards, toggleSidebar } from "./sidebar.js";
+import { toggleSidebar } from "./sidebar.js";
 import { endTour, showTourStep, startTour, tourStep } from "./tour.js";
 
 const MENU_ACTIONS = {
@@ -190,9 +188,8 @@ export function bindGlobalEvents() {
       const doc = editor.getDoc();
       editor.view.dispatch({ changes: { from: doc.length, insert: (doc && !doc.endsWith("\n") ? "\n" : "") + line } });
     }
-    await refreshBoards();
     await refreshReminders();
-    if (state.view !== "note") updateFeed();
+    await refreshNotes();
     const tag = extractReminderTag(line);
     const due = tag && describeReminderTag(tag.inner)?.label;
     toast(due ? "Rappel programmé" : "Ajouté à la note du jour", { icon: due && "bell", detail: due, action: "Ouvrir", onAction: () => openNote(item.id) });

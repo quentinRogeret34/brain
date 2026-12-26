@@ -1,7 +1,6 @@
 import { $, el, icon } from "../core/dom.js";
+import { back, openNote } from "../core/routes.js";
 import { UNTITLED, state } from "../core/state.js";
-import { back } from "../shell/navigation.js";
-import { openNote } from "./note.js";
 import { flushSave } from "./save.js";
 
 export function renderTabs() {

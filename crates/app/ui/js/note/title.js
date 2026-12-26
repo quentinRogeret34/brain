@@ -1,12 +1,13 @@
 import { call } from "../core/backend.js";
 import { $, autosize } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
 import { UNTITLED } from "../core/state.js";
 import { normalize } from "../core/text.js";
 import { toast } from "../core/toast.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { editor } from "./editor.js";
 import { refreshNoteLinks } from "./links.js";
-import { flushSave, onEdit } from "./save.js";
+import { onEdit } from "./note.js";
+import { flushSave } from "./save.js";
 
 let titleAtFocus = "";
 let titleWidth = 0;
@@ -25,7 +26,7 @@ async function onTitleCommit() {
     onAction: async () => {
       const changed = await call("retarget_links", { oldTitle: before, newTitle: after || UNTITLED });
       toast(`${changed} lien${changed > 1 ? "s" : ""} mis à jour`);
-      await refreshBoards();
+      await refreshNotes();
       await refreshNoteLinks();
     },
   });

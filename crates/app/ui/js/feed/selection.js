@@ -1,10 +1,11 @@
 import { openBoardMenu } from "../boards/actions.js";
 import { call } from "../core/backend.js";
 import { $ } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { openStatusMenu } from "../note/actions.js";
-import { loadFeed, sortedItems } from "./feed.js";
+import { sortedItems } from "./order.js";
 
 export function clearSelection() {
   state.selected.clear();
@@ -39,7 +40,7 @@ async function bulkApply(run, message) {
   for (const id of ids) await run(id);
   toast(message(ids.length));
   clearSelection();
-  await loadFeed();
+  await refreshNotes();
 }
 
 export function bindBulkBar() {
@@ -65,7 +66,7 @@ export function bindBulkBar() {
       action: "Annuler",
       onAction: async () => {
         for (const id of ids) await call("restore_item", { id });
-        await loadFeed();
+        await refreshNotes();
       },
     });
   });

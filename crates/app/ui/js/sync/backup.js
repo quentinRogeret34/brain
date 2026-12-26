@@ -1,9 +1,8 @@
 import { invoke } from "../core/backend.js";
+import { refreshNotes } from "../core/notes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { updateFeed } from "../feed/feed.js";
-import { refreshReminders } from "../reminders/reminders.js";
-import { refreshBoards } from "../shell/sidebar.js";
+import { refreshReminders } from "../reminders/state.js";
 
 export async function exportBackup() {
   try {
@@ -45,9 +44,8 @@ async function showMerged(merge) {
     const report = await merge();
     if (!report) return;
     const total = (report.items_merged || 0) + (report.boards_merged || 0) + (report.drawings_merged || 0);
-    await refreshBoards();
-    if (state.view !== "note") updateFeed();
     await refreshReminders();
+    await refreshNotes();
     toast(total > 0 ? `Sauvegarde fusionnée : ${total} élément${total > 1 ? "s" : ""}` : "Sauvegarde déjà à jour");
   } catch (err) {
     toast(`Import impossible : ${err}`, { error: true });

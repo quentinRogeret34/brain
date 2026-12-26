@@ -1,22 +1,19 @@
 import { showBoardForm } from "../boards/actions.js";
-import { toggleChat } from "../chat/panel.js";
 import { openConnectors } from "../connectors/mcp-servers.js";
 import { call } from "../core/backend.js";
 import { $, el, icon } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { go, newNote, openDaily, openNote, openSettings, toggleChat } from "../core/routes.js";
 import { UNTITLED, boardName, state } from "../core/state.js";
 import { normalize } from "../core/text.js";
 import { reminderAnchor, toggleNotePrivate, toggleNoteReview } from "../note/actions.js";
 import { setInspector } from "../note/inspector.js";
-import { newNote, openDaily, openNote } from "../note/note.js";
 import { flushSave } from "../note/save.js";
 import { prepareTomorrow } from "../reminders/daily.js";
 import { openNoteReminderPicker } from "../reminders/picker.js";
 import { syncNow } from "../sync/engine.js";
 import { openVoiceMode } from "../voice/voice-mode.js";
 import { toggleFocus } from "./focus-mode.js";
-import { go } from "./navigation.js";
-import { openSettings } from "./settings.js";
 import { toggleSidebar } from "./sidebar.js";
 import { cycleTheme } from "./theme.js";
 
@@ -67,7 +64,7 @@ async function updatePalette() {
   const scopeName = boardName(scope ?? (state.view === "board" ? state.boardId : state.note?.board_id));
   $("#palette-scope").hidden = !scopeName;
   $("#palette-scope").textContent = scope ? `Dans « ${scopeName} »` : "Partout";
-  let items = query ? await call("search", { query }) : await call("list_items", { boardId: null });
+  let items = query ? await call("search", { query }) : [...state.allItems].sort((a, b) => b.updated_at - a.updated_at);
   if ($("#palette-input").value.trim() !== query) return;
   if (scope) items = items.filter((i) => i.board_id === scope);
   if (!query) items = items.slice(0, 8);

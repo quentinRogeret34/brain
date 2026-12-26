@@ -1,10 +1,10 @@
 import { call } from "../core/backend.js";
 import { $ } from "../core/dom.js";
 import { openMenu } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
 import { boardName } from "../core/state.js";
 import { plainText } from "../core/text.js";
 import { toast } from "../core/toast.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { CARD_H, CARD_W, canvas, canvasLinks, canvasView, edgeCurve, nodeTitle, openCanvas } from "./canvas.js";
 import { canvasBounds } from "./view.js";
 
@@ -72,7 +72,7 @@ async function importJsonCanvas(file) {
     if (a && b && a !== b) await call("link", { a, b });
   }
   toast(`${created.size} carte${created.size > 1 ? "s" : ""} importée${created.size > 1 ? "s" : ""}`);
-  await refreshBoards();
+  await refreshNotes();
   canvasView().fitted = false;
   await openCanvas(canvas.boardId);
 }

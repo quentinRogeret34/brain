@@ -1,13 +1,11 @@
 import { scrollToBottom } from "../chat/messages.js";
-import { isChatOpen, toggleChat } from "../chat/panel.js";
+import { isChatOpen } from "../chat/panel.js";
 import { chat } from "../chat/state.js";
 import { $ } from "../core/dom.js";
+import { back, go, newNote, openDaily, openPalette, toggleChat } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { editor } from "../note/editor.js";
-import { newNote, openDaily } from "../note/note.js";
 import { startDictation } from "../voice/dictation.js";
-import { back, go } from "./navigation.js";
-import { openPalette } from "./palette.js";
 import { SETTINGS_SECTIONS } from "./settings.js";
 
 let swipeStart = null;

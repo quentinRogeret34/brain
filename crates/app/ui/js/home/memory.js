@@ -1,15 +1,13 @@
 import { invoke } from "../core/backend.js";
 import { addDays, ago } from "../core/dates.js";
 import { $, el, icon } from "../core/dom.js";
+import { go, openNote } from "../core/routes.js";
 import { UNTITLED, boardName, findByTitle, state } from "../core/state.js";
 import { NOTE_LINK } from "../core/text.js";
 import { entryPreview } from "../feed/entry.js";
-import { openNote } from "../note/note.js";
 import { HEADS_MIN_SCORE } from "../note/related.js";
 import { reviewActions } from "../note/review.js";
-import { go } from "../shell/navigation.js";
-import { home, reminders } from "./day.js";
-import { byEdit, dailyOf, homeLink, shortAgo, sourceName, todayKey } from "./rows.js";
+import { byEdit, dailyOf, home, homeLink, reminders, shortAgo, sourceName, todayKey } from "./rows.js";
 
 const MAX_USEFUL = 3;
 const MAX_RECENT = 4;

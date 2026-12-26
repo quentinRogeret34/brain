@@ -2,14 +2,14 @@ import { call, invoke, listen } from "../core/backend.js";
 import { dailyTitle, dateKey } from "../core/dates.js";
 import { $, el, icon } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { editor } from "../note/editor.js";
-import { openNote } from "../note/note.js";
 import { flushSave } from "../note/save.js";
-import { refreshReminders } from "../reminders/reminders.js";
+import { refreshReminders } from "../reminders/state.js";
 import { formatCanonicalTag, formatReminderLabel } from "../reminders/tags.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { createMeter } from "./meter.js";
 import { splitTitle, tomorrowMorning } from "./spoken.js";
 
@@ -204,7 +204,7 @@ async function saveNote(value, inNote) {
   const { title, body } = splitTitle(value);
   const item = await call("create_note", { boardId });
   await call("save_item", { id: item.id, title, body });
-  await refreshBoards();
+  await refreshNotes();
   await openNote(item.id);
 }
 

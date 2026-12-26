@@ -1,21 +1,26 @@
 import { call, invoke } from "../core/backend.js";
 import { dateKey } from "../core/dates.js";
 import { openMenu } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
+import { signal } from "../core/signal.js";
 import { findByTitle } from "../core/state.js";
-import { renderHomeDay } from "../home/day.js";
 import { flushSave } from "../note/save.js";
-import { openNote } from "../note/note.js";
-import { refreshBoards } from "../shell/sidebar.js";
 
 const REFRESH_EVERY = 15 * 60_000;
 const REFRESH_ON_RETURN = 60_000;
+
+const changed = signal();
+
+/** After the events or the problems of `calendar` changed. */
+export const onCalendarChanged = changed.on;
 
 export const calendar = { events: [], problems: [] };
 let refreshedAt = 0;
 
 async function loadEvents() {
   calendar.events = await invoke("list_events").catch(() => calendar.events);
-  renderHomeDay();
+  changed.emit();
 }
 
 /** Shows what is already known, then what the calendars answer. */
@@ -25,7 +30,7 @@ export async function refreshCalendars() {
   const { changed, problems } = await invoke("refresh_calendars");
   calendar.problems = problems;
   if (changed) await loadEvents();
-  else renderHomeDay();
+  else changed.emit();
 }
 
 const refreshQuietly = () => refreshCalendars().catch(() => {});
@@ -68,7 +73,7 @@ async function writeNotes(event) {
   const { id } = await call("create_note", { boardId: null });
   const lines = facts.filter(([, value]) => value).map(([name, value]) => `- ${name} : ${value}`);
   await call("save_item", { id, title, body: `${lines.join("\n")}\n\n` });
-  await refreshBoards();
+  await refreshNotes();
   await openNote(id);
 }
 

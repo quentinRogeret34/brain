@@ -2,8 +2,7 @@ import { call, invoke } from "../core/backend.js";
 import { el } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { renderHomeDay } from "../home/day.js";
-import { remState } from "./reminders.js";
+import { remState, remindersChanged } from "./state.js";
 
 export async function renderReminderSettings(container) {
   if (!container) return;
@@ -91,5 +90,5 @@ export async function saveReminderSettings() {
   };
   remState.ritual = next;
   await call("save_daily_ritual", { config: next });
-  renderHomeDay();
+  remindersChanged();
 }

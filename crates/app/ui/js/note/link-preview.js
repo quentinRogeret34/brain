@@ -1,8 +1,8 @@
 import { $, el, icon } from "../core/dom.js";
 import { placeBelow } from "../core/menu.js";
+import { openLink } from "../core/routes.js";
 import { findByTitle, state } from "../core/state.js";
 import { plainText } from "../core/text.js";
-import { openLink } from "./links.js";
 import { pageMeta, shortUrl } from "./page-meta.js";
 
 let previewTimer = null;

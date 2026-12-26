@@ -1,12 +1,11 @@
-import { openChat } from "../chat/panel.js";
 import { call, invoke } from "../core/backend.js";
 import { dailyTitle } from "../core/dates.js";
 import { el, icon } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
+import { openChat, openNote } from "../core/routes.js";
 import { toast } from "../core/toast.js";
-import { openNote } from "../note/note.js";
 import { flushSave } from "../note/save.js";
-import { refreshBoards } from "../shell/sidebar.js";
-import { refreshReminders } from "./reminders.js";
+import { refreshReminders } from "./state.js";
 import { localDateKey } from "./tags.js";
 
 export async function prepareTomorrow({ carryOver = true } = {}) {
@@ -19,7 +18,7 @@ export async function prepareTomorrow({ carryOver = true } = {}) {
     toTitle: dailyTitle(tomorrow),
     carryOver,
   });
-  await refreshBoards();
+  await refreshNotes();
   await openNote(res.item.id);
   if (res.carried_count > 0) {
     toast(

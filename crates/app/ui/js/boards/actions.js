@@ -1,19 +1,16 @@
 import { call } from "../core/backend.js";
 import { $, el, icon } from "../core/dom.js";
 import { openMenu } from "../core/menu.js";
+import { noteChanged, refreshNotes } from "../core/notes.js";
+import { go, newNote } from "../core/routes.js";
 import { boardName, state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { renderFeed, updateFeed } from "../feed/feed.js";
-import { renderInspector } from "../note/inspector.js";
 import { indexPending } from "../note/indexing.js";
-import { newNote, renderNoteChrome, revealNoteBoard } from "../note/note.js";
 import { flushSave } from "../note/save.js";
 import { fillTemplate } from "../note/templates.js";
-import { go } from "../shell/navigation.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { scheduleAutoSync } from "../sync/engine.js";
 import { BOARD_TEMPLATES } from "./templates.js";
-import { boardPath, boardPathName, boardsInOrder, childBoards } from "./tree.js";
+import { boardPath, boardPathName, boardsInOrder, childBoards, revealBoard } from "./tree.js";
 
 let newBoardParent = null;
 
@@ -58,7 +55,7 @@ function openBoardParentMenu(anchor, board) {
       await call("move_board", { id: board.id, parentId });
       if (parentId) state.expanded.add(parentId);
       scheduleAutoSync();
-      await refreshBoards();
+      await refreshNotes();
     },
   );
 }
@@ -81,9 +78,10 @@ async function deleteBoard(board) {
   scheduleAutoSync();
   toast(`Board « ${board.name} » supprimé, ses notes sont dans l'accueil`);
   if (state.view === "board" && state.boardId === board.id) await go("home");
-  await refreshBoards();
-  if (state.view === "note") await revealNoteBoard();
-  else updateFeed();
+  await refreshNotes();
+  if (state.view !== "note") return;
+  revealBoard(state.note.board_id);
+  noteChanged();
 }
 
 async function renameBoard(board) {
@@ -102,12 +100,9 @@ async function renameBoard(board) {
       await call("rename_board", { id: board.id, name });
       scheduleAutoSync();
     }
-    await refreshBoards();
-    if (state.view === "note") {
-      renderNoteChrome();
-      renderInspector();
-    } else if ($("#canvas-view").hidden) renderFeed();
-    else $("#canvas-title").textContent = boardName(state.boardId);
+    await refreshNotes();
+    if (state.view === "note") noteChanged();
+    else if (!$("#canvas-view").hidden) $("#canvas-title").textContent = boardName(state.boardId);
   };
   input.addEventListener("blur", () => close(true));
   input.addEventListener("keydown", (event) => {
@@ -160,7 +155,7 @@ async function submitBoardForm(event) {
     scheduleAutoSync();
     indexPending();
   }
-  await refreshBoards();
+  await refreshNotes();
   await go("board", board.id);
 }
 

@@ -2,7 +2,7 @@ import { call } from "../core/backend.js";
 import { $, autosize, el, icon } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { cssVar, onThemeChanged } from "../diagrams/mermaid.js";
+import { applyDiagramTheme, cssVar } from "../diagrams/mermaid.js";
 import { paintTheme } from "./custom-theme.js";
 
 let saved = { id: "system", colors: null };
@@ -21,7 +21,7 @@ function applyTheme(id) {
   if (id === "custom") state.themeColors ??= { surface: cssVar("--surface"), accent: cssVar("--accent") };
   paintTheme(id, state.themeColors);
   renderThemePicker();
-  onThemeChanged();
+  applyDiagramTheme();
 }
 
 export function restoreTheme(id, colors) {
@@ -110,7 +110,7 @@ export function bindTheme() {
   for (const input of [$("#theme-surface"), $("#theme-accent")]) {
     input.addEventListener("input", pickThemeColors);
     // Diagrams wait for the final colour: "input" fires all along a drag in the colour picker.
-    input.addEventListener("change", onThemeChanged);
+    input.addEventListener("change", applyDiagramTheme);
   }
   $("#code-font").addEventListener("change", (event) => {
     applyCodeFont(event.target.value);

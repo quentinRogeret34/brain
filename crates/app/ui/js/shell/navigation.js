@@ -1,19 +1,19 @@
 import { revealBoard } from "../boards/tree.js";
 import { openCanvas } from "../canvas/canvas.js";
-import { refreshChatContext, toggleChat } from "../chat/panel.js";
-import { call } from "../core/backend.js";
+import { refreshChatContext } from "../chat/panel.js";
 import { $ } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { openDaily, openPalette, toggleChat } from "../core/routes.js";
 import { state } from "../core/state.js";
-import { loadFeed, rewindFeed } from "../feed/feed.js";
+import { renderFilters, rewindFeed, setLayout } from "../feed/feed.js";
 import { clearSelection } from "../feed/selection.js";
 import { resetHome } from "../home/home.js";
-import { discardDraft, openDaily } from "../note/note.js";
+import { discardDraft } from "../note/draft.js";
 import { flushSave } from "../note/save.js";
 import { prepareTomorrow } from "../reminders/daily.js";
 import { toggleFocus } from "./focus-mode.js";
 import { syncMobileViewClasses } from "./mobile.js";
-import { openPalette } from "./palette.js";
 import { renderSidebar } from "./sidebar.js";
 
 let feedTop = 0;
@@ -47,6 +47,7 @@ export async function go(view, boardId = null, { pinnedOnly = false, isBack = fa
   state.origin = { view, boardId, pinnedOnly };
   await discardDraft();
   renderSidebar();
+  renderFilters();
   refreshChatContext();
   if (view === "board" && state.layout === "canvas") {
     showView("canvas");
@@ -55,13 +56,7 @@ export async function go(view, boardId = null, { pinnedOnly = false, isBack = fa
   }
   showFeed();
   if (!isBack) rewindFeed();
-  await loadFeed();
-}
-
-export async function setLayout(layout) {
-  state.layout = layout;
-  call("set_pref", { key: "layout", value: layout });
-  if (state.view === "board") await go("board", state.boardId);
+  await refreshNotes();
 }
 
 export function back() {

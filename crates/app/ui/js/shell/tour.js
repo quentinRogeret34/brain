@@ -1,6 +1,6 @@
 import { $, el } from "../core/dom.js";
+import { go } from "../core/routes.js";
 import { state } from "../core/state.js";
-import { go } from "./navigation.js";
 import { toggleSidebar } from "./sidebar.js";
 
 const TOUR_KEY = "brain.tour.done";

@@ -1,13 +1,12 @@
 import { call } from "../core/backend.js";
 import { $, el, icon } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { UNTITLED, state } from "../core/state.js";
 import { TASK_LINE, plainText } from "../core/text.js";
-import { openNote } from "../note/note.js";
-import { refreshReminders } from "../reminders/reminders.js";
+import { refreshReminders } from "../reminders/state.js";
 import { describeReminderTag, extractReminderTag, stripReminderTags } from "../reminders/tags.js";
 import { renderScheduledSection } from "../reminders/views.js";
-import { refreshBoards } from "../shell/sidebar.js";
-import { renderFeed } from "./feed.js";
 
 export function collectTasks(includeDone) {
   return state.allItems
@@ -66,7 +65,6 @@ export async function toggleTaskLine(item, index) {
   if (!match) return;
   lines[index] = `${match[1]}[${match[2] === " " ? "x" : " "}] ${match[3]}`;
   await call("save_item", { id: item.id, title: item.title, body: lines.join("\n") });
-  await refreshBoards();
   await refreshReminders();
-  renderFeed();
+  await refreshNotes();
 }

@@ -1,13 +1,13 @@
 import { call } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
 import { openMenu } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { createDrawing, openDrawing } from "../diagrams/drawings.js";
 import { diagramSession, openDiagramEditor } from "../diagrams/editor.js";
 import { DIAGRAM_TEMPLATES } from "../diagrams/templates.js";
 import { trashNote } from "../note/actions.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { CARD_H, CARD_W, SECTION_H, SECTION_W, canvas, reloadCanvas, renderCanvas, snap } from "./canvas.js";
 import { viewportCenter } from "./view.js";
 
@@ -20,7 +20,7 @@ export async function createCard(x, y) {
   canvas.selected = node.id;
   renderCanvas();
   editNodeTitle(node);
-  refreshBoards();
+  refreshNotes();
 }
 
 async function addCanvasDrawing() {
@@ -41,7 +41,7 @@ async function addCanvasDiagram() {
   canvas.nodes.push(node);
   canvas.items.set(item.id, item);
   await editCanvasDiagram(item, DIAGRAM_TEMPLATES[0].code, "Diagramme");
-  refreshBoards();
+  refreshNotes();
 }
 
 export async function editCanvasDiagram(item, code, defaultTitle) {
@@ -51,7 +51,7 @@ export async function editCanvasDiagram(item, code, defaultTitle) {
     const updated = await call("save_item", { id: item.id, title, body: `\`\`\`mermaid\n${next}\n\`\`\`` });
     canvas.items.set(item.id, updated);
     renderCanvas();
-    refreshBoards();
+    refreshNotes();
   };
 }
 
@@ -109,7 +109,7 @@ export function editNodeTitle(node) {
     if (commit && item && value !== item.title) {
       const updated = await call("save_item", { id: item.id, title: value, body: item.body });
       canvas.items.set(item.id, updated);
-      refreshBoards();
+      refreshNotes();
     } else if (commit && !item && value !== node.title) {
       node.title = value || "Section";
       await call("save_board_node", { node });

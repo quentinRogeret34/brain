@@ -1,5 +1,5 @@
-import { openChat } from "../chat/panel.js";
 import { invoke } from "../core/backend.js";
+import { openChat } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { editor } from "../note/editor.js";

@@ -1,9 +1,10 @@
 import { el, icon } from "../core/dom.js";
-import { UNTITLED } from "../core/state.js";
+import { UNTITLED, state } from "../core/state.js";
 import { editor } from "../note/editor.js";
 import { prepareTomorrow } from "./daily.js";
 import { openNoteReminderPicker } from "./picker.js";
-import { completeReminder, dismissReminder, jumpToReminder, openSnoozeMenu, remState } from "./reminders.js";
+import { completeReminder, dismissReminder, jumpToReminder, openSnoozeMenu } from "./reminders.js";
+import { onRemindersChanged, remState } from "./state.js";
 import { formatReminderLabel, localDateKey } from "./tags.js";
 
 function reminderRowNode(rem) {
@@ -52,7 +53,7 @@ function reminderRowNode(rem) {
   );
 }
 
-export function scheduledSection() {
+function scheduledSection() {
   const host = remState.tasksHost;
   if (!host) return;
   if (!remState.items.length) {
@@ -158,4 +159,11 @@ export function buildReminderSection(note) {
       : [el("p", { class: "sidebar-hint", text: "Tape @rappel ou /rappel dans la note pour poser un rappel sur une tâche." })]),
   );
   return section;
+}
+
+export function bindReminderViews() {
+  onRemindersChanged(() => {
+    if (state.view === "tasks") scheduledSection();
+    if (state.view === "note") updateNoteBell(state.note);
+  });
 }

@@ -3,8 +3,8 @@ import { $, SVG_NS, el, icon } from "../core/dom.js";
 import { openMenu } from "../core/menu.js";
 import { UNTITLED, boardName, state } from "../core/state.js";
 import { normalize, plainText } from "../core/text.js";
-import { drawingSvg, getDrawing } from "../diagrams/drawings.js";
-import { renderMermaid } from "../diagrams/mermaid.js";
+import { drawingSvg, getDrawing, onDrawingClosed } from "../diagrams/drawings.js";
+import { onDiagramTheme, renderMermaid } from "../diagrams/mermaid.js";
 import { applyCanvasView, drawMinimap, fitCanvas } from "./view.js";
 
 export const CARD_W = 240;
@@ -249,6 +249,8 @@ export function renderLinks() {
 }
 
 export function bindCanvas() {
+  onDrawingClosed(() => $("#canvas-view").hidden || reloadCanvas());
+  onDiagramTheme(() => $("#canvas-view").hidden || renderCanvas());
   $("#canvas-ai").addEventListener("click", async () => {
     canvas.showAi = !canvas.showAi;
     $("#canvas-ai").classList.toggle("is-active", canvas.showAi);

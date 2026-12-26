@@ -5,11 +5,12 @@ import { bindCanvasFiles } from "./canvas/files.js";
 import { bindCanvasNodes } from "./canvas/nodes.js";
 import { bindCanvasPointer } from "./canvas/pointer.js";
 import { bindCanvasView } from "./canvas/view.js";
-import { initChat } from "./chat/panel.js";
+import { initChat, openChat, toggleChat } from "./chat/panel.js";
 import { bindMcpServers } from "./connectors/mcp-servers.js";
 import { bindErrorLog, call, invoke } from "./core/backend.js";
 import { $ } from "./core/dom.js";
 import { bindMenu } from "./core/menu.js";
+import { setRoutes } from "./core/routes.js";
 import { state } from "./core/state.js";
 import { bindToasts } from "./core/toast.js";
 import { bindDrawings } from "./diagrams/drawings.js";
@@ -21,23 +22,28 @@ import { bindBulkBar } from "./feed/selection.js";
 import { bindSwipe } from "./feed/swipe.js";
 import { bindHome } from "./home/home.js";
 import { bindNoteActions } from "./note/actions.js";
+import { discardStaleDraft } from "./note/draft.js";
+import { bindEditor } from "./note/editor-setup.js";
 import { bindExplore } from "./note/explore.js";
-import { indexPending } from "./note/indexing.js";
+import { bindIndexing, indexPending } from "./note/indexing.js";
 import { bindInspector } from "./note/inspector.js";
 import { bindLinkPreview } from "./note/link-preview.js";
-import { bindNote, discardStaleDraft } from "./note/note.js";
+import { bindNoteLinks, openLink } from "./note/links.js";
+import { bindNote, newNote, openDaily, openNote } from "./note/note.js";
 import { bindRelatedNotes } from "./note/related.js";
 import { bindAutosave } from "./note/save.js";
 import { bindTitle } from "./note/title.js";
-import { bindReminders, openReminderAlert, refreshReminders } from "./reminders/reminders.js";
+import { bindReminders, openReminderAlert } from "./reminders/reminders.js";
+import { refreshReminders } from "./reminders/state.js";
+import { bindReminderViews } from "./reminders/views.js";
 import { bindGlobalEvents } from "./shell/events.js";
 import { bindExternalChanges } from "./shell/external-changes.js";
 import { bindFocusMode } from "./shell/focus-mode.js";
 import { applyMobilePlatformCopy, bindMobile, syncMobileViewClasses } from "./shell/mobile.js";
-import { bindNavigation, go } from "./shell/navigation.js";
-import { bindPalette } from "./shell/palette.js";
-import { bindSettings } from "./shell/settings.js";
-import { applySidebar, bindSidebar, refreshBoards } from "./shell/sidebar.js";
+import { back, bindNavigation, go } from "./shell/navigation.js";
+import { bindPalette, openPalette } from "./shell/palette.js";
+import { bindSettings, openSettings } from "./shell/settings.js";
+import { applySidebar, bindSidebar } from "./shell/sidebar.js";
 import { applyCodeFont, applyPageWidth, bindTheme, restoreTheme } from "./shell/theme.js";
 import { bindTour, startTourOnce } from "./shell/tour.js";
 import { bindUpdates, checkUpdate } from "./shell/updates.js";
@@ -46,6 +52,7 @@ import { bindDictation } from "./voice/dictation.js";
 import { bindVoiceMode } from "./voice/voice-mode.js";
 
 function bindAll() {
+  setRoutes({ go, back, openNote, openDaily, newNote, openLink, openChat, toggleChat, openSettings, openPalette });
   bindErrorLog();
   bindToasts();
   bindMenu();
@@ -65,6 +72,7 @@ function bindAll() {
   bindSwipe();
   bindHome();
 
+  bindEditor();
   bindNote();
   bindTitle();
   bindNoteActions();
@@ -73,6 +81,9 @@ function bindAll() {
   bindRelatedNotes();
   bindLinkPreview();
   bindAutosave();
+  bindIndexing();
+  bindNoteLinks();
+  bindReminderViews();
 
   bindGlobalEvents();
   bindMobile();
@@ -120,7 +131,6 @@ async function boot() {
   }
   state.inspector = Boolean(!platform?.mobile && inspector === "1");
   $("#inspector-toggle").classList.toggle("is-active", state.inspector);
-  await refreshBoards();
   bindReminders();
   bindDictation();
   bindVoiceMode();

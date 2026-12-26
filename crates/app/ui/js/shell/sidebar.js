@@ -1,31 +1,16 @@
-import { boardTree } from "../boards/tree.js";
+import { boardTree } from "../boards/tree-rows.js";
 import { call } from "../core/backend.js";
 import { dateKey } from "../core/dates.js";
 import { $, el, icon } from "../core/dom.js";
+import { onNoteChanged, onNotesChanged } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { UNTITLED, state } from "../core/state.js";
-import { renderFilters } from "../feed/feed.js";
 import { collectTasks } from "../feed/tasks.js";
-import { editor } from "../note/editor.js";
-import { openNote } from "../note/note.js";
-
-export async function refreshBoards() {
-  const [boards, trash, allItems] = await Promise.all([
-    call("list_boards"),
-    call("list_trash"),
-    call("list_items", { boardId: null }),
-  ]);
-  state.boards = boards;
-  state.allItems = allItems;
-  state.trash = trash;
-  $("#trash-count").textContent = trash.length || "";
-  renderSidebar();
-  editor.refreshLinks();
-}
 
 export function renderSidebar() {
-  renderFilters();
   $("#nav-today").classList.toggle("is-active", state.view === "note" && state.note?.daily_date === dateKey(new Date()));
   $("#nav-home").classList.toggle("is-active", ["home", "all"].includes(state.view));
+  $("#trash-count").textContent = state.trash.length || "";
   $("#nav-trash").classList.toggle("is-active", state.view === "trash");
   $("#nav-tasks").classList.toggle("is-active", state.view === "tasks");
   const openTasks = collectTasks(false).reduce((sum, group) => sum + group.tasks.length, 0);
@@ -51,7 +36,7 @@ export function renderSidebar() {
     ),
   );
 
-  if (!$("#board-list .board-rename")) $("#board-list").replaceChildren(...boardTree());
+  if (!$("#board-list .board-rename")) $("#board-list").replaceChildren(...boardTree(renderSidebar));
   $("#boards-empty").hidden = state.boards.length > 0;
 }
 
@@ -73,5 +58,7 @@ export function applySidebar(collapsed) {
 }
 
 export function bindSidebar() {
+  onNotesChanged(renderSidebar);
+  onNoteChanged(renderSidebar);
   $("#sidebar-toggle").addEventListener("click", () => toggleSidebar());
 }

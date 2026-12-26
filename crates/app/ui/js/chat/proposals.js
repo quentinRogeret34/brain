@@ -1,13 +1,11 @@
 import { boardPathName } from "../boards/tree.js";
 import { call } from "../core/backend.js";
 import { el, icon } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
+import { go, openNote } from "../core/routes.js";
 import { UNTITLED, boardName, state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { updateFeed } from "../feed/feed.js";
-import { openNote } from "../note/note.js";
 import { flushSave } from "../note/save.js";
-import { go } from "../shell/navigation.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { computeLineDiff } from "./diff.js";
 import { noteChip } from "./inline.js";
 import { codeLines } from "./markdown.js";
@@ -16,12 +14,11 @@ import { chat, findItemById } from "./state.js";
 
 async function showChanged(itemId) {
   if (itemId && state.view === "note" && state.note?.id === itemId) await openNote(itemId);
-  else if (state.view !== "note") updateFeed();
 }
 
 export async function restoreRevision(revisionId, itemId) {
   await call("restore_revision", { revisionId });
-  await refreshBoards();
+  await refreshNotes();
   await showChanged(itemId);
 }
 
@@ -36,14 +33,13 @@ export async function applyProposal(proposal, onChange) {
     const revisionId = result?.revision_id ?? null;
     onChange({ itemId, revisionId });
 
-    await refreshBoards();
+    await refreshNotes();
 
     if (proposal.kind === "create_note") {
       toast(result?.message || `Note « ${proposal.payload?.title || UNTITLED} » créée`, {
         action: itemId ? "Ouvrir" : undefined,
         onAction: itemId ? () => openNote(itemId) : undefined,
       });
-      if (state.view !== "note") updateFeed();
     } else if (proposal.kind === "create_board") {
       toast(result?.message || "Board créé", {
         action: itemId ? "Ouvrir" : undefined,

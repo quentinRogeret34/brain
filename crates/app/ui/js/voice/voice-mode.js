@@ -5,16 +5,14 @@ import { invoke, listen } from "../core/backend.js";
 import { dailyTitle, dateKey } from "../core/dates.js";
 import { $, el, icon } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote, openSettings } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { plainText } from "../core/text.js";
 import { toast } from "../core/toast.js";
-import { updateFeed } from "../feed/feed.js";
-import { openNote } from "../note/note.js";
 import { flushSave } from "../note/save.js";
-import { refreshReminders } from "../reminders/reminders.js";
+import { refreshReminders } from "../reminders/state.js";
 import { formatCanonicalTag, formatReminderLabel } from "../reminders/tags.js";
-import { openSettings } from "../shell/settings.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { startDictation } from "./dictation.js";
 import { createMeter } from "./meter.js";
 import { splitTitle, tomorrowMorning } from "./spoken.js";
@@ -407,8 +405,7 @@ async function saveNote(text) {
   const boardId = state.view === "board" ? state.boardId : null;
   const created = await invoke("create_note", { boardId });
   const item = await invoke("save_item", { id: created.id, title, body });
-  await refreshBoards();
-  if (state.view !== "note") updateFeed();
+  await refreshNotes();
   invoke("index_item", { id: item.id }).catch(() => {});
   return item;
 }
@@ -417,8 +414,7 @@ const undoCreation = (id) => ({
   message: "C'est annulé, la note est à la corbeille.",
   undo: async () => {
     await invoke("trash_item", { id });
-    await refreshBoards();
-    if (state.view !== "note") updateFeed();
+    await refreshNotes();
   },
 });
 
@@ -458,9 +454,8 @@ async function removeLine(id, line) {
   lines.splice(at, 1);
   await invoke("save_item", { id, title: item.title, body: lines.join("\n") });
   if (state.note?.id === id) await openNote(id);
-  await refreshBoards();
   await refreshReminders();
-  if (state.view !== "note") updateFeed();
+  await refreshNotes();
 }
 
 function ignoreProposed() {

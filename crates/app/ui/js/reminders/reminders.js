@@ -1,51 +1,25 @@
 import { call, invoke, listen } from "../core/backend.js";
 import { addFloatingLayer } from "../core/menu.js";
+import { refreshFromOutside, refreshNotes } from "../core/notes.js";
+import { openDaily, openNote } from "../core/routes.js";
 import { UNTITLED, state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { renderFeed } from "../feed/feed.js";
-import { renderHomeDay } from "../home/day.js";
-import { renderInspector } from "../note/inspector.js";
-import { openDaily, openNote } from "../note/note.js";
-import { onExternalChange } from "../shell/external-changes.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { prepareTomorrow } from "./daily.js";
 import { closeReminderPopover, openReminderPicker } from "./picker.js";
+import { onRemindersChanged, refreshReminders, remState } from "./state.js";
 import { formatReminderLabel, presetTimestamps } from "./tags.js";
-import { scheduledSection, updateNoteBell } from "./views.js";
-
-export const remState = {
-  items: [],
-  ritual: { enabled: true, time: "18:30", weekdays_only: false, last_fired_date: null },
-  popoverCleanup: null,
-  tasksHost: null,
-  settingsRefs: null,
-};
-
-export async function refreshReminders() {
-  try {
-    const [items, ritual] = await Promise.all([
-      invoke("list_reminders", { includeDone: false }),
-      invoke("get_daily_ritual").catch(() => remState.ritual),
-    ]);
-    remState.items = Array.isArray(items) ? items : [];
-    if (ritual) remState.ritual = ritual;
-  } catch {
-    remState.items = [];
-  }
-  updateSidebarBadge();
-  renderHomeDay();
-  if (state.view === "tasks" && remState.tasksHost) scheduledSection();
-  if (state.view === "note" && state.note) {
-    updateNoteBell(state.note);
-    renderInspector();
-  }
-}
 
 function updateSidebarBadge() {
   const now = Date.now();
   const overdueCount = remState.items.filter((r) => r.remind_at <= now).length;
   const navTasks = document.getElementById("nav-tasks");
   if (navTasks) navTasks.classList.toggle("has-overdue", overdueCount > 0);
+}
+
+async function showChanged(rem) {
+  await refreshReminders();
+  await refreshNotes();
+  if (state.view === "note" && state.note?.id === rem.item_id) await openNote(rem.item_id);
 }
 
 export async function completeReminder(rem) {
@@ -55,32 +29,20 @@ export async function completeReminder(rem) {
   } else {
     toast("Rappel marqué comme fait");
   }
-  await refreshBoards();
-  if (state.view === "note" && state.note?.id === rem.item_id) {
-    await openNote(rem.item_id);
-  } else if (state.view !== "note") {
-    renderFeed();
-  }
-  await refreshReminders();
+  await showChanged(rem);
 }
 
 async function snoozeReminder(rem, newMs) {
   await call("snooze_reminder", { id: rem.id, remindAt: newMs });
   toast("Rappel reporté", { icon: "clock", detail: formatReminderLabel(newMs, rem.recurrence).label });
-  await refreshBoards();
-  if (state.view === "note" && state.note?.id === rem.item_id) {
-    await openNote(rem.item_id);
-  } else if (state.view !== "note") {
-    renderFeed();
-  }
-  await refreshReminders();
+  await showChanged(rem);
 }
 
 export async function dismissReminder(rem) {
   await call("dismiss_reminder", { id: rem.id });
   toast("Rappel ignoré");
   await refreshReminders();
-  if (state.view === "tasks") renderFeed();
+  if (state.view === "tasks") await refreshNotes();
 }
 
 export function openSnoozeMenu(anchor, rem) {
@@ -109,6 +71,7 @@ export async function openReminderAlert() {
 
 export function bindReminders() {
   addFloatingLayer(closeReminderPopover);
+  onRemindersChanged(updateSidebarBadge);
 
   listen("reminder-fired", async ({ payload }) => {
     await refreshReminders();
@@ -141,7 +104,7 @@ export function bindReminders() {
   });
 
   listen("reminders-changed", async () => {
-    await onExternalChange();
+    await refreshFromOutside();
     await refreshReminders();
   });
 

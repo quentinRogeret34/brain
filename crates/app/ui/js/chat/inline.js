@@ -1,7 +1,7 @@
 import { createMentionChip } from "../connectors/mention-chip.js";
 import { el, icon } from "../core/dom.js";
+import { openLink } from "../core/routes.js";
 import { findByTitle } from "../core/state.js";
-import { openLink } from "../note/links.js";
 
 function parseMentionLabel(raw) {
   const m = /^@([a-z0-9_]+):([a-z]+)\s+(.+)$/.exec(raw || "");

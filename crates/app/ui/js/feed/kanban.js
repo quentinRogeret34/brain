@@ -1,10 +1,10 @@
 import { call } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { STATUS_ORDER, UNTITLED, state, statusLabel } from "../core/state.js";
 import { plainText } from "../core/text.js";
 import { openStatusMenu } from "../note/actions.js";
-import { openNote } from "../note/note.js";
-import { loadFeed } from "./feed.js";
 
 export function renderKanban() {
   $("#kanban").replaceChildren(
@@ -32,7 +32,7 @@ export function renderKanban() {
                 event.stopPropagation();
                 openStatusMenu(statusBtn, item.status, async (nextStatus) => {
                   await call("set_status", { id: item.id, status: nextStatus });
-                  await loadFeed();
+                  await refreshNotes();
                 });
               },
             },
@@ -68,7 +68,7 @@ export function renderKanban() {
         column.classList.remove("is-over");
         const id = event.dataTransfer.getData("text/plain");
         await call("set_status", { id, status });
-        await loadFeed();
+        await refreshNotes();
       });
       return column;
     }),

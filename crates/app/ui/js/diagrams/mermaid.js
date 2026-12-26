@@ -1,5 +1,4 @@
-import { renderCanvas } from "../canvas/canvas.js";
-import { $ } from "../core/dom.js";
+import { signal } from "../core/signal.js";
 import { state } from "../core/state.js";
 import { redrawBlocks } from "../note/editor.js";
 import { loadScript } from "./vendor.js";
@@ -50,10 +49,15 @@ function initMermaid() {
   mermaidCache.clear();
 }
 
-export function onThemeChanged() {
+const themed = signal();
+
+/** After the diagrams took the colours of a new theme. */
+export const onDiagramTheme = themed.on;
+
+export function applyDiagramTheme() {
   if (window.BrainMermaid) initMermaid();
   redrawBlocks();
-  if (!$("#canvas-view").hidden) renderCanvas();
+  themed.emit();
 }
 
 export async function renderMermaid(code) {
@@ -77,6 +81,6 @@ export const mermaidMessage = (error) => String(error?.message ?? error).split("
 
 export function bindDiagramTheme() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    if (state.theme === "system") onThemeChanged();
+    if (state.theme === "system") applyDiagramTheme();
   });
 }

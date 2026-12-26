@@ -1,10 +1,9 @@
 import { call } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { go, openNote } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { openDrawing } from "../diagrams/drawings.js";
-import { openNote } from "../note/note.js";
-import { go } from "../shell/navigation.js";
 import { CARD_W, MIN_SIZE, canvas, canvasView, renderLinks, snap } from "./canvas.js";
 import { createCard, deleteSelectedNode, editCanvasDiagram, editNodeTitle } from "./nodes.js";
 import { applyCanvasView, drawMinimap, toWorld } from "./view.js";

@@ -2,15 +2,15 @@ import { boardPath, boardsInOrder } from "../boards/tree.js";
 import { call } from "../core/backend.js";
 import { $, armable, el } from "../core/dom.js";
 import { openMenu } from "../core/menu.js";
-import { UNTITLED, boardName, state } from "../core/state.js";
+import { onNotesChanged, refreshNotes } from "../core/notes.js";
+import { go, newNote } from "../core/routes.js";
+import { boardName, state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { homeTitle, renderHome } from "../home/home.js";
-import { newNote } from "../note/note.js";
-import { go, setLayout } from "../shell/navigation.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { scheduleAutoSync } from "../sync/engine.js";
 import { entryNode } from "./entry.js";
 import { renderKanban } from "./kanban.js";
+import { sortedItems } from "./order.js";
 import { renderBulk } from "./selection.js";
 import { renderTasks } from "./tasks.js";
 
@@ -24,29 +24,16 @@ const SORTS = [
 let feedQueue = [];
 let feedShown = 0;
 
-export async function loadFeed() {
-  await refreshBoards();
-  updateFeed();
-}
-
-/** Shows what `refreshBoards` last loaded. */
-export function updateFeed() {
+/** Shows what `refreshNotes` last loaded. */
+function updateFeed() {
   const { view, boardId } = state;
   if (view === "trash") state.items = state.trash;
   else if (view === "tasks") state.items = [];
   else if (view === "board") state.items = state.allItems.filter((item) => item.board_id === boardId);
   else if (view === "loose") state.items = state.allItems.filter((item) => !item.board_id);
   else state.items = state.allItems;
+  renderFilters();
   renderFeed();
-}
-
-export function sortedItems() {
-  const items = [...state.items];
-  const { sort } = state;
-  if (state.view === "trash") return items;
-  if (sort === "created") items.sort((a, b) => b.created_at - a.created_at);
-  else if (sort === "title") items.sort((a, b) => (a.title || UNTITLED).localeCompare(b.title || UNTITLED, "fr"));
-  return items;
 }
 
 const EMPTY = {
@@ -137,7 +124,7 @@ function growFeed(count, fromStart = false) {
   if (feedQueue.length) feedObserver.observe($("#feed").lastElementChild);
 }
 
-export function renderFeed() {
+function renderFeed() {
   if (state.pinnedOnly && !state.items.some((item) => item.pinned_at)) {
     state.pinnedOnly = false;
     renderFilters();
@@ -200,7 +187,14 @@ export function moveFeedFocus(delta) {
   entries[next].scrollIntoView({ block: "nearest" });
 }
 
+export async function setLayout(layout) {
+  state.layout = layout;
+  call("set_pref", { key: "layout", value: layout });
+  if (state.view === "board") await go("board", state.boardId);
+}
+
 export function bindFeed() {
+  onNotesChanged(() => $("#feed-view").hidden || updateFeed());
   $("#show-done").addEventListener("change", renderFeed);
 
   $("#feed-new").addEventListener("click", () => newNote());
@@ -210,6 +204,6 @@ export function bindFeed() {
     const count = await call("empty_trash");
     scheduleAutoSync();
     toast(`${count} note${count > 1 ? "s" : ""} supprimée${count > 1 ? "s" : ""} définitivement`);
-    await loadFeed();
+    await refreshNotes();
   });
 }

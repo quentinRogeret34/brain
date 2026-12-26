@@ -1,28 +1,28 @@
 import { openBoardMenu } from "../boards/actions.js";
 import { boardPath, revealBoard } from "../boards/tree.js";
-import { refreshChatContext, toggleChat } from "../chat/panel.js";
-import { call, invoke } from "../core/backend.js";
+import { refreshChatContext } from "../chat/panel.js";
+import { call } from "../core/backend.js";
 import { addDays, dailyTitle, dateKey, parseKey } from "../core/dates.js";
 import { $, autosize, el, icon } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { noteChanged, onNoteChanged, refreshNotes } from "../core/notes.js";
+import { back, go, toggleChat } from "../core/routes.js";
 import { UNTITLED, boardName, state, statusLabel } from "../core/state.js";
 import { wordCount } from "../core/text.js";
 import { clearSelection } from "../feed/selection.js";
 import { renderDailyBanner } from "../reminders/daily.js";
 import { updateNoteBell } from "../reminders/views.js";
-import { back, go, showView } from "../shell/navigation.js";
-import { refreshBoards, renderSidebar } from "../shell/sidebar.js";
+import { showView } from "../shell/navigation.js";
+import { renderSidebar } from "../shell/sidebar.js";
+import { discardDraft, setDraft } from "./draft.js";
 import { editor } from "./editor.js";
 import { renderInspector } from "./inspector.js";
 import { hidePreview } from "./link-preview.js";
 import { refreshNoteLinks } from "./links.js";
 import { refreshAi } from "./related.js";
-import { flushSave, onEdit } from "./save.js";
+import { flushSave, scheduleSave } from "./save.js";
 import { renderTabs } from "./tabs.js";
 import { NOTE_TEMPLATES, NOTE_TEMPLATE_GROUPS, fillTemplate } from "./templates.js";
-
-const DRAFT_KEY = "brain.draft";
-let draftId = null;
 
 const openBoardId = () => (state.view === "board" ? state.boardId : state.view === "note" ? state.note?.board_id : null);
 
@@ -30,35 +30,8 @@ export async function newNote(boardId = openBoardId()) {
   await flushSave();
   const item = await call("create_note", { boardId: boardId ?? null });
   await openNote(item.id);
-  refreshBoards();
+  refreshNotes();
   $("#title").focus();
-}
-
-function setDraft(id) {
-  draftId = id;
-  if (id) localStorage.setItem(DRAFT_KEY, id);
-  else localStorage.removeItem(DRAFT_KEY);
-}
-
-/** The app can be killed while an empty note is open, which happens often on iOS. */
-export async function discardStaleDraft() {
-  const id = localStorage.getItem(DRAFT_KEY);
-  if (!id) return;
-  setDraft(null);
-  await invoke("discard_blank_note", { id }).catch(() => {});
-}
-
-export async function discardDraft() {
-  if (!draftId || draftId === state.note?.id) return;
-  const id = draftId;
-  setDraft(null);
-  if (!(await call("discard_blank_note", { id }))) return;
-  const tab = state.tabs.indexOf(id);
-  if (tab >= 0) {
-    state.tabs.splice(tab, 1);
-    if (tab < state.tabIndex || state.tabIndex >= state.tabs.length) state.tabIndex = Math.max(0, state.tabIndex - 1);
-  }
-  await refreshBoards();
 }
 
 export async function openNote(id, { newTab = false, lineIndex = null } = {}) {
@@ -100,17 +73,19 @@ export async function openNote(id, { newTab = false, lineIndex = null } = {}) {
   if (lineIndex !== null && lineIndex !== undefined) {
     requestAnimationFrame(() => editor.scrollToLine(lineIndex));
   }
-  await Promise.all([revealNoteBoard(), refreshAi(), refreshNoteLinks()]);
+  revealBoard(note.board_id);
+  renderSidebar();
+  await Promise.all([refreshAi(), refreshNoteLinks()]);
 }
 
 export async function openDaily(date = new Date()) {
   await flushSave();
   const item = await call("open_daily", { date: dateKey(date), title: dailyTitle(date) });
-  if (!state.allItems.some((i) => i.id === item.id)) await refreshBoards();
+  if (!state.allItems.some((i) => i.id === item.id)) await refreshNotes();
   await openNote(item.id);
 }
 
-export function renderNoteChrome() {
+function renderNoteChrome() {
   const note = state.note;
   $("#day-nav").hidden = !note.daily_date;
   $("#note-board-name").textContent = boardName(note.board_id) ?? "Sans board";
@@ -144,13 +119,14 @@ function applyNoteTemplate(template) {
   $("#title").focus();
 }
 
-export function revealNoteBoard() {
-  if (!state.note) return;
-  revealBoard(state.note.board_id);
-  renderSidebar();
+export function onEdit(event) {
+  if (event?.target === $("#title")) autosize(event.target);
+  renderNoteChrome();
+  scheduleSave();
 }
 
 export function bindNote() {
+  onNoteChanged(renderNoteChrome);
   $("#note-templates-list").replaceChildren(
     ...NOTE_TEMPLATE_GROUPS.map(({ label, ids }) =>
       el(
@@ -173,8 +149,9 @@ export function bindNote() {
     openBoardMenu(event.currentTarget, state.note.board_id, async (boardId) => {
       await call("move_item", { id: state.note.id, boardId });
       state.note.board_id = boardId;
-      renderNoteChrome();
-      await Promise.all([refreshBoards(), revealNoteBoard()]);
+      revealBoard(boardId);
+      noteChanged();
+      await refreshNotes();
     });
   });
 }

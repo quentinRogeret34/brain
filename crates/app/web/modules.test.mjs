@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { BOARD_TEMPLATES } from "../ui/js/boards/templates.js";
 import { computeLineDiff } from "../ui/js/chat/diff.js";
@@ -85,6 +86,34 @@ test("any pair of colours gives a theme that can be read", () => {
         const ratio = contrast(tokens[text], tokens[background]);
         assert.ok(ratio >= 4.5, `${surface} ${accent}: ${text} on ${background} is ${ratio.toFixed(2)}`);
       }
+    }
+  }
+});
+
+test("two folders of the front never import each other in a loop", () => {
+  const root = new URL("../ui/js/", import.meta.url).pathname;
+  const files = readdirSync(root, { recursive: true }).filter((file) => file.endsWith(".js"));
+  const imports = new Map(
+    files.map((file) => [file, [...readFileSync(join(root, file), "utf8").matchAll(/^import[^;]*? from "(\.[^"]+)"/gms)].map(([, path]) => join(dirname(file), path))]),
+  );
+  const reached = new Map(
+    files.map((file) => {
+      const seen = new Set();
+      const queue = [...imports.get(file)];
+      while (queue.length) {
+        const next = queue.pop();
+        if (seen.has(next)) continue;
+        seen.add(next);
+        queue.push(...(imports.get(next) ?? []));
+      }
+      return [file, seen];
+    }),
+  );
+  const part = (file) => file.split("/")[0];
+  assert.ok(reached.get("main.js").size > 100);
+  for (const [file, seen] of reached) {
+    for (const other of seen) {
+      if (part(other) !== part(file)) assert.ok(!reached.get(other)?.has(file), `${file} <-> ${other}`);
     }
   }
 });

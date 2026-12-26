@@ -1,19 +1,19 @@
 import { call } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { UNTITLED, findByTitle, state } from "../core/state.js";
 import { plainText } from "../core/text.js";
 import { toast } from "../core/toast.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { updateInspectorLinks } from "./inspector.js";
 import { hidePreview } from "./link-preview.js";
-import { openNote } from "./note.js";
-import { flushSave } from "./save.js";
+import { flushSave, onNoteSaved } from "./save.js";
 
 export async function openLink(title) {
   await flushSave();
   hidePreview();
   const item = await call("resolve_or_create", { title, boardId: state.note?.board_id ?? null });
-  if (!findByTitle(title)) await refreshBoards();
+  if (!findByTitle(title)) await refreshNotes();
   await openNote(item.id);
 }
 
@@ -82,7 +82,7 @@ export async function refreshNoteLinks() {
             event.stopPropagation();
             await call("link_mention", { sourceId: item.id, targetId: note.id });
             toast(`Lien ajouté dans « ${item.title || UNTITLED} »`);
-            await refreshBoards();
+            await refreshNotes();
             await refreshNoteLinks();
           },
         }),
@@ -92,4 +92,8 @@ export async function refreshNoteLinks() {
   $("#mentions-count").textContent = mentions.length;
   $("#mentions-block").hidden = mentions.length === 0;
   $("#note-links").hidden = backlinks.length === 0 && mentions.length === 0;
+}
+
+export function bindNoteLinks() {
+  onNoteSaved(refreshNoteLinks);
 }

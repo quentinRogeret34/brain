@@ -1,11 +1,11 @@
 import { call } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { UNTITLED, boardName, state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { refreshBoards } from "../shell/sidebar.js";
-import { suggestionNode } from "./inspector.js";
-import { openNote } from "./note.js";
+import { suggestionNode } from "./suggestion.js";
 
 export async function openExplore(startId) {
   closeFloating();
@@ -53,7 +53,7 @@ async function renderExplore() {
               ? btn(`Ajouter à « ${boardName(boardId)} »`, async () => {
                   await call("move_item", { id: item.id, boardId });
                   toast(`« ${item.title || UNTITLED} » ajoutée au board`);
-                  await refreshBoards();
+                  await refreshNotes();
                   await renderExplore();
                 })
               : null,

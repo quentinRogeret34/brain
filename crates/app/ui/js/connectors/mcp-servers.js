@@ -1,11 +1,11 @@
 import { call } from "../core/backend.js";
 import { $, armable, el, icon } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
+import { refreshNotes } from "../core/notes.js";
+import { openNote } from "../core/routes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { editor } from "../note/editor.js";
-import { openNote } from "../note/note.js";
-import { refreshBoards } from "../shell/sidebar.js";
 import { renderHub } from "./hub.js";
 
 export const connectors = { servers: [], selected: null, tools: [], tool: null, lastResult: null };
@@ -336,7 +336,7 @@ function toolRunner(server, tool) {
         const item = await call("create_note", { boardId: state.view === "board" ? state.boardId : state.note?.board_id ?? null });
         await call("save_item", { id: item.id, title: `${server.name} : ${tool.name}`, body: connectors.lastResult });
         $("#connectors").close();
-        await refreshBoards();
+        await refreshNotes();
         await openNote(item.id);
       },
     }),
