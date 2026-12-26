@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0 - 2026-12-26
+
+- Notes : un lien web devient une pastille cliquable, avec l'icône et le titre de la page. Survole-la pour voir l'image et la description. ⌥ clic pour modifier l'adresse.
+- `[texte](adresse)` s'affiche aussi en pastille, avec ton texte.
+- Pour afficher l'aperçu, Brain charge la page du lien. Rien n'est chargé pour une note privée si le lien n'a jamais été consulté, ni pour une adresse de ton réseau local.
+
 ## 0.15.0 - 2026-12-25
 
 - Modèles de boards : le « + » de la barre latérale propose dix modèles, déjà remplis de notes. « Projet dev » crée des sous-boards Bugs, Idées, Plans et Specs. Il y a aussi Suivi de projet, Notes perso, Courses et repas, Voyage, Cours et révisions, Recherche d'emploi, Lectures et films, Objectifs et habitudes, Maison.
