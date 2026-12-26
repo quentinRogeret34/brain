@@ -4,6 +4,7 @@ import { BOARD_TEMPLATES } from "../ui/js/boards/templates.js";
 import { computeLineDiff } from "../ui/js/chat/diff.js";
 import { TASK_LINE, changedChars, commonEnds, normalize, plainText, wordCount } from "../ui/js/core/text.js";
 import { NOTE_TEMPLATES, NOTE_TEMPLATE_GROUPS, fillTemplate } from "../ui/js/note/templates.js";
+import { contrast, customTokens } from "../ui/js/shell/custom-theme.js";
 import { extractReminderTag, formatCanonicalTag, parseSpec, stripReminderTags } from "../ui/js/reminders/tags.js";
 
 test("plain text keeps the words and drops the syntax", () => {
@@ -47,4 +48,33 @@ test("templates fill the date and add no task", () => {
   }
   assert.deepEqual(NOTE_TEMPLATE_GROUPS.flatMap(({ ids }) => ids).sort(), Object.keys(NOTE_TEMPLATES).sort());
   assert.equal(fillTemplate(NOTE_TEMPLATES.meeting, new Date(2026, 11, 25)).title, "Réunion du 25 décembre 2026");
+});
+
+test("any pair of colours gives a theme that can be read", () => {
+  const palette = (steps) => steps.flatMap((red) => steps.flatMap((green) => steps.map((blue) => `#${red}${green}${blue}`)));
+  const signals = { "--ai": "#0a6478", "--danger": "#b3261e", "--warning": "#94560e" };
+  const texts = ["--text", "--text-body", "--text-secondary", "--text-muted", "--ai", "--danger", "--warning"];
+  const pairs = [
+    ...["--canvas", "--surface", "--surface-sunken", "--surface-hover", "--surface-active"].flatMap((background) => texts.map((text) => [text, background])),
+    ["--accent", "--surface"],
+    ["--accent", "--surface-sunken"],
+    ["--on-accent", "--accent"],
+    ["--on-accent", "--accent-hover"],
+    ["--accent-ink", "--accent-soft"],
+    ["--chip-text", "--chip-bg"],
+    ["--danger", "--danger-soft"],
+    ["--warning", "--warning-soft"],
+    ["--nav-text", "--nav-surface"],
+    ["--nav-text", "--nav-raised"],
+    ["--nav-muted", "--nav-surface"],
+  ];
+  for (const surface of palette(["00", "40", "80", "c0", "ff"])) {
+    for (const accent of palette(["00", "80", "ff"])) {
+      const tokens = customTokens({ surface, accent }, signals);
+      for (const [text, background] of pairs) {
+        const ratio = contrast(tokens[text], tokens[background]);
+        assert.ok(ratio >= 4.5, `${surface} ${accent}: ${text} on ${background} is ${ratio.toFixed(2)}`);
+      }
+    }
+  }
 });

@@ -93,10 +93,11 @@ function bindAll() {
 }
 
 async function boot() {
-  const [platform, settings, theme, layout, inspector, sidebar, expanded, pageWidth, codeFont] = await Promise.all([
+  const [platform, settings, theme, themeColors, layout, inspector, sidebar, expanded, pageWidth, codeFont] = await Promise.all([
     invoke("platform_info").catch(() => ({ mobile: false, os: "unknown" })),
     call("get_settings"),
     call("get_pref", { key: "theme" }),
+    call("get_pref", { key: "theme_colors" }),
     call("get_pref", { key: "layout" }),
     call("get_pref", { key: "inspector" }),
     call("get_pref", { key: "sidebar" }),
@@ -108,7 +109,7 @@ async function boot() {
   document.body.classList.toggle("is-mobile", Boolean(platform?.mobile));
   applyMobilePlatformCopy(Boolean(platform?.mobile));
   state.settings = settings;
-  restoreTheme(theme ?? "system");
+  restoreTheme(theme ?? "system", JSON.parse(themeColors ?? "null"));
   applyCodeFont(codeFont ?? "geist");
   await discardStaleDraft();
   state.layout = layout ?? "list";

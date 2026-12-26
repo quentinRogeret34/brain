@@ -1,42 +1,60 @@
 import { call } from "../core/backend.js";
-import { $, autosize, el } from "../core/dom.js";
+import { $, autosize, el, icon } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { onThemeChanged } from "../diagrams/mermaid.js";
+import { cssVar, onThemeChanged } from "../diagrams/mermaid.js";
+import { paintTheme } from "./custom-theme.js";
 
-export let savedTheme = "system";
+let saved = { id: "system", colors: null };
 
 const THEMES = [
   { id: "system", label: "Système", colors: ["#efede9", "#fffefc", "#2c6a61"] },
   { id: "papier", label: "Papier", colors: ["#ebe4d6", "#fbf7ee", "#8a4b2a"] },
   { id: "graphite", label: "Graphite", colors: ["#e9ebee", "#ffffff", "#2f4a6d"] },
   { id: "nuit", label: "Nuit", colors: ["#131416", "#1b1c1f", "#8fb3e3"] },
+  { id: "custom", label: "Personnalisé" },
 ];
 
-export function applyTheme(id) {
+function applyTheme(id) {
   state.theme = id;
-  if (id === "system") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = id;
+  // The first custom theme starts from the colours on screen.
+  if (id === "custom") state.themeColors ??= { surface: cssVar("--surface"), accent: cssVar("--accent") };
+  paintTheme(id, state.themeColors);
   renderThemePicker();
   onThemeChanged();
 }
 
-export function restoreTheme(id) {
-  savedTheme = id;
+export function restoreTheme(id, colors) {
+  saved = { id, colors };
+  state.themeColors = colors;
   applyTheme(id);
 }
 
-export async function saveTheme(id) {
-  savedTheme = id;
-  await call("set_pref", { key: "theme", value: id });
+const isThemeSaved = () => state.theme === saved.id && state.themeColors === saved.colors;
+
+export function revertTheme() {
+  if (!isThemeSaved()) restoreTheme(saved.id, saved.colors);
+}
+
+export async function saveTheme() {
+  if (isThemeSaved()) return;
+  saved = { id: state.theme, colors: state.themeColors };
+  await call("set_pref", { key: "theme", value: saved.id });
+  if (saved.colors) await call("set_pref", { key: "theme_colors", value: JSON.stringify(saved.colors) });
 }
 
 export function cycleTheme() {
-  const index = THEMES.findIndex((t) => t.id === state.theme);
-  const next = THEMES[(index + 1) % THEMES.length];
+  const themes = THEMES.filter(({ id }) => id !== "custom" || state.themeColors);
+  const index = themes.findIndex((t) => t.id === state.theme);
+  const next = themes[(index + 1) % themes.length];
   applyTheme(next.id);
-  saveTheme(next.id);
+  saveTheme();
   toast(`Thème : ${next.label}`);
+}
+
+function themeSwatch({ id, colors }) {
+  const shown = id === "custom" ? state.themeColors && [state.themeColors.surface, state.themeColors.accent] : colors;
+  return el("span", { class: "theme-swatch" }, ...(shown ? shown.map((c) => el("span", { style: `background:${c}` })) : [icon("palette")]));
 }
 
 export function renderThemePicker() {
@@ -51,11 +69,22 @@ export function renderThemePicker() {
           class: theme.id === state.theme ? "theme-option is-active" : "theme-option",
           onclick: () => applyTheme(theme.id),
         },
-        el("span", { class: "theme-swatch" }, ...theme.colors.map((c) => el("span", { style: `background:${c}` }))),
+        themeSwatch(theme),
         theme.label,
       ),
     ),
   );
+  $("#theme-colors").hidden = state.theme !== "custom";
+  if (state.themeColors) {
+    $("#theme-surface").value = state.themeColors.surface;
+    $("#theme-accent").value = state.themeColors.accent;
+  }
+}
+
+function pickThemeColors() {
+  state.themeColors = { surface: $("#theme-surface").value, accent: $("#theme-accent").value };
+  paintTheme("custom", state.themeColors);
+  renderThemePicker();
 }
 
 /** From 0, the reading width, to 100, the whole panel. */
@@ -78,6 +107,11 @@ export function applyCodeFont(id) {
 }
 
 export function bindTheme() {
+  for (const input of [$("#theme-surface"), $("#theme-accent")]) {
+    input.addEventListener("input", pickThemeColors);
+    // Diagrams wait for the final colour: "input" fires all along a drag in the colour picker.
+    input.addEventListener("change", onThemeChanged);
+  }
   $("#code-font").addEventListener("change", (event) => {
     applyCodeFont(event.target.value);
     call("set_pref", { key: "code_font", value: event.target.value });

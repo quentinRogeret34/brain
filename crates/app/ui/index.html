@@ -267,16 +267,16 @@
                 <span id="note-board-name">Sans board</span>
                 <svg class="icon" aria-hidden="true"><use href="#i-chevron-down" /></svg>
               </button>
-              <button class="status-pill" id="note-status" title="Statut">
-                <span class="status-dot"></span>
-                <span id="note-status-name">Statut</span>
-              </button>
               <span id="crumb-title" class="crumb-title"></span>
             </div>
             <div class="note-tools">
               <span id="saved-state" class="meta"></span>
               <span id="word-count" class="meta tabular"></span>
               <span class="tool-sep" aria-hidden="true"></span>
+              <button class="status-pill" id="note-status" title="Changer le statut" hidden>
+                <span class="status-dot"></span>
+                <span id="note-status-name"></span>
+              </button>
               <button class="btn btn-secondary btn-sm" id="prepare-tomorrow-btn" hidden title="Ouvrir la note de demain et reporter les tâches non terminées">
                 <svg class="icon" aria-hidden="true"><use href="#i-sunrise" /></svg>
                 <span class="btn-label">Préparer demain</span>
@@ -577,6 +577,11 @@
                     <span class="field-hint">Aperçu immédiat, conservé quand tu enregistres.</span>
                   </div>
                   <div class="theme-picker" id="theme-picker" role="radiogroup" aria-label="Thème"></div>
+                  <div class="theme-colors" id="theme-colors" hidden>
+                    <label><input type="color" id="theme-surface" /> Fond</label>
+                    <label><input type="color" id="theme-accent" /> Accent</label>
+                    <span class="field-hint">Brain en tire les autres teintes, et les ajuste si le texte devient illisible.</span>
+                  </div>
                 </div>
 
                 <div class="settings-card desktop-only">

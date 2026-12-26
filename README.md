@@ -66,7 +66,7 @@
 - Synchronisation entre machines : dossier local, S3, WebDAV ou Google Drive.
 
 **Personnaliser**
-- Thèmes Système, Papier, Graphite et Nuit, panneau latéral, onglets, visite guidée.
+- Thèmes Système, Papier, Graphite et Nuit, ou tes propres couleurs (fond et accent), panneau latéral, onglets, visite guidée.
 
 ## Captures
 

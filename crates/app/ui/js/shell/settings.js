@@ -9,7 +9,7 @@ import { indexPending } from "../note/indexing.js";
 import { renderReminderSettings, saveReminderSettings } from "../reminders/settings.js";
 import { renderSyncSettings, saveSyncSettings } from "../sync/settings.js";
 import { saveVoiceEngine } from "../voice/voice-mode.js";
-import { applyTheme, pageWidthSlider, renderThemePicker, saveTheme, savedTheme } from "./theme.js";
+import { pageWidthSlider, renderThemePicker, revertTheme, saveTheme } from "./theme.js";
 
 export const SETTINGS_SECTIONS = {
   general: {
@@ -131,10 +131,10 @@ export async function openSettings(section) {
 
 async function onSettingsClose() {
   if ($("#settings").returnValue !== "save") {
-    if (state.theme !== savedTheme) applyTheme(savedTheme);
+    revertTheme();
     return;
   }
-  if (state.theme !== savedTheme) await saveTheme(state.theme);
+  await saveTheme();
   const key = $("#api-key").value.trim();
   await call("save_settings", {
     apiKey: key || null,

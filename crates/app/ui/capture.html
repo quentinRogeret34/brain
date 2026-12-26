@@ -158,9 +158,12 @@
       text.addEventListener("input", detectReminder);
 
       async function syncTheme() {
-        const theme = await invoke("get_pref", { key: "theme" });
-        if (!theme || theme === "system") delete document.documentElement.dataset.theme;
-        else document.documentElement.dataset.theme = theme;
+        const [{ paintTheme }, theme, colors] = await Promise.all([
+          import("./js/shell/custom-theme.js"),
+          invoke("get_pref", { key: "theme" }),
+          invoke("get_pref", { key: "theme_colors" }),
+        ]);
+        paintTheme(theme ?? "system", JSON.parse(colors ?? "null"));
       }
 
       document.querySelectorAll("[data-preset]").forEach((btn) => {

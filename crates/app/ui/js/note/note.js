@@ -126,6 +126,7 @@ export function renderNoteChrome() {
   const words = wordCount(`${$("#title").value} ${editor.getDoc()}`);
   $("#word-count").textContent = `${words} mot${words > 1 ? "s" : ""}`;
   $("#note-templates").hidden = Boolean(note.daily_date || editor.getDoc().trim());
+  $("#note-status").hidden = !note.status;
   $("#note-status").dataset.status = note.status ?? "";
   $("#note-status-name").textContent = statusLabel(note.status);
   $("#pin-note").hidden = !note.pinned_at;

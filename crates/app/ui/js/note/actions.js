@@ -70,6 +70,7 @@ export function openNoteMenu(anchor) {
   const note = state.note;
   const actions = {
     remind: () => openNoteReminderPicker(anchor, note),
+    status: () => openStatusMenu(anchor, note.status, setNoteStatus),
     pin: toggleNotePin,
     private: toggleNotePrivate,
     review: toggleNoteReview,
@@ -82,6 +83,7 @@ export function openNoteMenu(anchor) {
     anchor,
     [
       ...(reminderAnchor() === anchor ? [{ value: "remind", label: "Programmer un rappel", icon: "bell" }] : []),
+      { value: "status", label: note.status ? `Statut : ${statusLabel(note.status)}` : "Définir un statut", icon: "circle-dot" },
       { value: "pin", label: note.pinned_at ? "Désépingler" : "Épingler", icon: "pin" },
       { value: "private", label: note.private ? "Rendre accessible à l'IA" : "Marquer comme privée", icon: "lock" },
       { value: "review", label: note.next_review_at ? "Retirer des révisions" : "Ajouter aux révisions", icon: "restore" },

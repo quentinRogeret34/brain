@@ -33,12 +33,12 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 - Editor: `.note-bar` (back, board crumb picker, title, word count, tools; rare actions live in the "..." menu, and the bar is a container that drops its least useful parts when narrow), `.note-doc` (700 px reading column, serif autosized title, body with contextual Bear-style Markdown hiding and Focus mode dimming/typewriter scrolling), `.ai-dots` indicator.
 - Floating layers: `.menu` (light), `.popover-inverse` (dark, with arrow via `--arrow-x` / `--arrow-y`), `.tour` (progress segments, Passer / Suivant), `.palette` (⌘K), `.dialog`, `.toast` (light: round `.toast-icon`, title, optional `.toast-detail` and action, e.g. Annuler; a new one replaces the last unless that one has an action, and phones show one at a time).
 
-- Status: `.status-dot` / `.status-chip` / `.status-pill`, colour from `[data-status]` (`active` accent, `on_hold` `--warning`, `done` muted, `dropped` dashed).
+- Status: `.status-dot` / `.status-chip` / `.status-pill` (tools of the note bar, only once a status is set; the "..." menu and the inspector set it), colour from `[data-status]` (`active` accent, `on_hold` `--warning`, `done` muted, `dropped` dashed).
 - `.segmented` (Liste / Kanban / Canvas), `.check-label`, `.kanban` + `.kanban-col` + `.kanban-card`, `.tasks` + `.task-row`.
 - `.bulkbar` and `.focus-chip`: dark pills at the bottom of the panel.
 - `.tabs` + `.tab`, `.inspector` (320 px right panel: properties, AI suggestions, links), `.suggestion` rows with shared terms.
 - Templates: `.board-dialog` (name, then a `.template-grid` of `.template-card` radios) creates a board with its first notes; `.note-templates` lists note templates by group (engineering, AI agents, daily life) under the editor for as long as the note is empty.
-- `.explore` dialog with a breadcrumb trail, `.theme-picker` with swatches.
+- `.explore` dialog with a breadcrumb trail, `.theme-picker` with swatches, `.theme-colors` below it for the custom theme.
 - Canvas (`canvas.js`): `.canvas-viewport` (adaptive dotted grid from `--grid` and `--grid-alpha`, semantic zoom `.is-zoom-far` / `.is-zoom-micro`), `.canvas-node.is-note|is-board|is-section` (hover connection anchors), `.canvas-links` (cubic Bezier paths from card borders: wiki links in accent, manual links in `--border-strong`, AI suggestions dashed `--ai`), `.canvas-guide`, `.canvas-zoom`, `.canvas-minimap`.
 
 - Notes named in the chat: `.chat-note` in messages (page icon, or lock when private; `.is-missing`, dashed with a plus, when no note has that title). While writing, `.chat-input-overlay` draws the same chips over the text field with a check mark, and leaves the brackets on what was not found.
@@ -53,6 +53,8 @@ Usage rules (spacing, type, motion, layout) taken from the competitor study live
 ## Themes
 
 `:root[data-theme="papier|graphite|nuit"]` in `tokens.css` overrides the system palette; "Système" removes the attribute. Each theme only redefines tokens, never component rules.
+
+"Personnalisé" takes two colours, background and accent. `customTokens` in `js/shell/custom-theme.js` derives the colour tokens from them, moves any that would fall under 4.5:1, and `paintTheme` sets them on `<html>`, over the built-in theme of the same brightness (`graphite` or `nuit`). They are plain hex values because Mermaid reads them.
 
 ## Rules
 

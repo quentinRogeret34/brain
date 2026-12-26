@@ -27,6 +27,7 @@ export const state = {
   explore: null,
   scopeAll: true,
   theme: "system",
+  themeColors: null,
   pageWidth: 0,
   settings: { has_key: false, model: "" },
 };
