@@ -7,17 +7,17 @@ use rusqlite::{OptionalExtension, params};
 const DAILY_RITUAL_SETTING: &str = "daily_ritual_config";
 
 impl Store {
+    /// The note of `date` (YYYY-MM-DD), even in the trash.
+    pub fn find_daily(&self, date: &str) -> Result<Option<Item>> {
+        Ok(self
+            .conn
+            .query_row(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE daily_date = ?1"), [date], row_to_item)
+            .optional()?)
+    }
+
     /// The note of `date` (YYYY-MM-DD), created with `title` if missing and restored if trashed.
     pub fn open_daily(&self, date: &str, title: &str) -> Result<Item> {
-        let existing = self
-            .conn
-            .query_row(
-                &format!("SELECT {ITEM_COLUMNS} FROM items WHERE daily_date = ?1"),
-                [date],
-                row_to_item,
-            )
-            .optional()?;
-        if let Some(item) = existing {
+        if let Some(item) = self.find_daily(date)? {
             if item.deleted_at.is_some() {
                 self.restore_item(&item.id)?;
                 return Ok(self.get_item(&item.id)?.unwrap_or(item));
@@ -56,17 +56,9 @@ impl Store {
 
     /// Returns unchecked `- [ ] ...` tasks from the daily note for `date` (YYYY-MM-DD).
     pub fn open_tasks_for_daily(&self, date: &str) -> Result<Vec<String>> {
-        let existing: Option<Item> = self
-            .conn
-            .query_row(
-                &format!(
-                    "SELECT {ITEM_COLUMNS} FROM items WHERE daily_date = ?1 AND deleted_at IS NULL"
-                ),
-                [date],
-                row_to_item,
-            )
-            .optional()?;
-        Ok(existing
+        Ok(self
+            .find_daily(date)?
+            .filter(|item| item.deleted_at.is_none())
             .map(|item| extract_open_tasks(&item.body))
             .unwrap_or_default())
     }

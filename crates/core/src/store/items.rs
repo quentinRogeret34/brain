@@ -39,6 +39,12 @@ pub struct Item {
     pub next_review_at: Option<i64>,
 }
 
+pub struct NoteHead {
+    pub id: String,
+    pub title: String,
+    pub updated_at: i64,
+}
+
 impl Item {
     pub fn embedding_text(&self) -> String {
         format!("{}\n\n{}", self.title, self.body).trim().to_string()
@@ -89,23 +95,25 @@ impl Store {
             review_count: 0,
             next_review_at: None,
         };
-        self.conn.execute(
-            "INSERT INTO items (id, workspace_id, author_id, kind, title, body, created_at, updated_at, board_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                item.id,
-                LOCAL_WORKSPACE,
-                LOCAL_AUTHOR,
-                item.kind,
-                item.title,
-                item.body,
-                item.created_at,
-                item.updated_at,
-                item.board_id
-            ],
-        )?;
-        self.index_wiki_links(&item.id, &item.body)?;
-        self.sync_inline_reminders(&item.id, &item.body)?;
+        self.atomically(|| {
+            self.conn.execute(
+                "INSERT INTO items (id, workspace_id, author_id, kind, title, body, created_at, updated_at, board_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![
+                    item.id,
+                    LOCAL_WORKSPACE,
+                    LOCAL_AUTHOR,
+                    item.kind,
+                    item.title,
+                    item.body,
+                    item.created_at,
+                    item.updated_at,
+                    item.board_id
+                ],
+            )?;
+            self.index_wiki_links(&item.id, &item.body)?;
+            self.sync_inline_reminders(&item.id, &item.body)
+        })?;
         Ok(item)
     }
 
@@ -121,22 +129,24 @@ impl Store {
     }
 
     pub fn update_item(&self, id: &str, title: &str, body: &str) -> Result<Item> {
-        let Some(mut item) = self.get_item(id)? else {
-            bail!("note introuvable : {id}");
-        };
-        if item.title == title && item.body == body {
-            return Ok(item);
-        }
-        item.title = title.into();
-        item.body = body.into();
-        item.updated_at = now_ms().max(item.updated_at + 1);
-        self.conn.execute(
-            "UPDATE items SET title = ?2, body = ?3, updated_at = ?4 WHERE id = ?1",
-            params![id, item.title, item.body, item.updated_at],
-        )?;
-        self.index_wiki_links(id, body)?;
-        self.sync_inline_reminders(id, body)?;
-        Ok(item)
+        self.atomically(|| {
+            let Some(mut item) = self.get_item(id)? else {
+                bail!("note introuvable : {id}");
+            };
+            if item.title == title && item.body == body {
+                return Ok(item);
+            }
+            item.title = title.into();
+            item.body = body.into();
+            item.updated_at = now_ms().max(item.updated_at + 1);
+            self.conn.execute(
+                "UPDATE items SET title = ?2, body = ?3, updated_at = ?4 WHERE id = ?1",
+                params![id, item.title, item.body, item.updated_at],
+            )?;
+            self.index_wiki_links(id, body)?;
+            self.sync_inline_reminders(id, body)?;
+            Ok(item)
+        })
     }
 
     pub fn move_item(&self, id: &str, board_id: Option<&str>) -> Result<()> {
@@ -226,6 +236,21 @@ impl Store {
         Ok(items)
     }
 
+    /// The live notes that agents may see, without their text, the last edited first.
+    pub fn shared_notes(&self) -> Result<Vec<NoteHead>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, updated_at FROM items WHERE deleted_at IS NULL AND private = 0 ORDER BY updated_at DESC",
+        )?;
+        let notes = stmt
+            .query_map([], |row| Ok(NoteHead { id: row.get(0)?, title: row.get(1)?, updated_at: row.get(2)? }))?
+            .collect::<Result<_, _>>()?;
+        Ok(notes)
+    }
+
+    pub fn count_notes(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM items WHERE deleted_at IS NULL", [], |row| row.get(0))?)
+    }
+
     pub fn list_trash(&self) -> Result<Vec<Item>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {ITEM_COLUMNS} FROM items WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
@@ -278,6 +303,40 @@ mod tests {
 
         let ids: Vec<String> = store.list_items(None).unwrap().into_iter().map(|i| i.id).collect();
         assert_eq!(ids, vec![a.id.clone(), b.id]);
+    }
+
+    #[test]
+    fn a_failed_update_leaves_the_note_as_it_was() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store.create_note("Titre", "Voir [[Avant]]", None).unwrap();
+        store.conn.execute_batch("DROP TABLE reminders").unwrap();
+
+        assert!(store.update_item(&note.id, "Autre", "Voir [[Après]]").is_err());
+        assert_eq!(store.get_item(&note.id).unwrap().unwrap(), note);
+        assert_eq!(store.backlinks_for_title("Avant", None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_metadata_change_keeps_the_note_searchable() {
+        let store = Store::open_in_memory().unwrap();
+        let note = store.create_note("Recette", "des poireaux", None).unwrap();
+        store.set_pinned(&note.id, true).unwrap();
+        assert_eq!(store.search_text("poireaux", 5).unwrap()[0].id, note.id);
+
+        store.update_item(&note.id, "Recette", "des carottes").unwrap();
+        assert!(store.search_text("poireaux", 5).unwrap().is_empty());
+        assert_eq!(store.search_text("carottes", 5).unwrap()[0].id, note.id);
+    }
+
+    #[test]
+    fn shared_notes_leave_out_private_and_trashed_ones() {
+        let store = Store::open_in_memory().unwrap();
+        let [open, secret, trashed] = ["Ouverte", "Secrète", "Jetée"].map(|title| store.create_note(title, "", None).unwrap());
+        store.set_private(&secret.id, true).unwrap();
+        store.trash_item(&trashed.id).unwrap();
+        let shared: Vec<String> = store.shared_notes().unwrap().into_iter().map(|note| note.id).collect();
+        assert_eq!(shared, [open.id]);
+        assert_eq!(store.count_notes().unwrap(), 2);
     }
 
     #[test]

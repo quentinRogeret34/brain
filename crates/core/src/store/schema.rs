@@ -178,6 +178,15 @@ CREATE TABLE calendar_events (
     PRIMARY KEY (connector, id)
 );
 CREATE INDEX calendar_events_start ON calendar_events(starts_at);
+", "
+DROP TRIGGER items_au;
+CREATE TRIGGER items_au AFTER UPDATE OF title, body ON items BEGIN
+    INSERT INTO items_fts(items_fts, rowid, title, body) VALUES ('delete', old.rowid, old.title, old.body);
+    INSERT INTO items_fts(rowid, title, body) VALUES (new.rowid, new.title, new.body);
+END;
+CREATE INDEX items_board ON items(board_id);
+CREATE INDEX edges_target ON edges(target);
+CREATE INDEX dismissed_suggestions_other ON dismissed_suggestions(other_id);
 "];
 
 // The migration that creates wiki_links; existing bodies must be parsed in Rust once it runs.

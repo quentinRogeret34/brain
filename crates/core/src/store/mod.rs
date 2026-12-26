@@ -17,7 +17,7 @@ mod search;
 mod snapshot;
 
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::path::Path;
@@ -28,7 +28,7 @@ pub use boards::{Board, BoardNode};
 pub use chat::{ChatMessage, ChatThread};
 pub use drawings::Drawing;
 pub use embeddings::{Scored, Suggestion};
-pub use items::{Item, STATUSES};
+pub use items::{Item, NoteHead, STATUSES};
 pub use revisions::NoteRevision;
 pub use search::rrf;
 pub use merge::MergeReport;
@@ -85,6 +85,18 @@ impl Store {
             }
         }
         Ok(store)
+    }
+
+    /// Runs `work` in one transaction, or in the one already open. It takes the write lock from the
+    /// start: a transaction that reads first fails at once if brain-mcp writes in between.
+    fn atomically<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        if !self.conn.is_autocommit() {
+            return work();
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let done = work()?;
+        tx.commit()?;
+        Ok(done)
     }
 
     /// Changes when another connection (e.g. brain-mcp) commits to the database.

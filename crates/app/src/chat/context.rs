@@ -1,6 +1,6 @@
-use brain_core::{CalendarEvent, Item, Store, french_daily_title};
+use brain_core::{CalendarEvent, Store, french_daily_title};
 use chrono::{DateTime, Days, Local, NaiveDate, NaiveTime};
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 const SPOKEN_REMINDERS: usize = 15;
 /// Local CLIs and spoken questions get the meetings of today and of the days after it.
@@ -50,7 +50,7 @@ pub(crate) fn build_chat_context(
     prompt: &str,
 ) -> (String, Vec<(String, String)>) {
     let mut sections = Vec::new();
-    let mut included_ids = std::collections::HashSet::new();
+    let mut included_ids = HashSet::new();
 
     if scope.kind == "note"
         && let Some(id) = scope.id
@@ -117,11 +117,11 @@ pub(crate) fn build_chat_context(
     }
 
     let known: Vec<(String, String)> = store
-        .list_items(None)
+        .shared_notes()
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| !i.private && !i.title.trim().is_empty())
-        .map(|i| (i.id, i.title))
+        .filter(|note| !note.title.trim().is_empty())
+        .map(|note| (note.id, note.title))
         .collect();
 
     (sections.join("\n\n"), known)
@@ -200,20 +200,15 @@ pub(crate) fn build_spoken_context(store: &Store) -> String {
             .map(|at| at.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
             .unwrap_or_default()
     };
-    let visible: HashMap<String, Item> = store
-        .list_items(None)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|i| !i.private)
-        .map(|i| (i.id.clone(), i))
-        .collect();
+    let visible = store.shared_notes().unwrap_or_default();
+    let visible_ids: HashSet<&str> = visible.iter().map(|note| note.id.as_str()).collect();
     let mut sections = vec![SPOKEN_FORMAT.to_string()];
 
     let reminders: Vec<String> = store
         .list_reminders(false)
         .unwrap_or_default()
         .into_iter()
-        .filter(|r| visible.contains_key(&r.item_id))
+        .filter(|r| visible_ids.contains(r.item_id.as_str()))
         .take(SPOKEN_REMINDERS)
         .map(|r| format!("- {} : {} (note [[{}]])", date(r.remind_at), r.line_text, r.item_title))
         .collect();
@@ -221,10 +216,12 @@ pub(crate) fn build_spoken_context(store: &Store) -> String {
         sections.push(format!("### Rappels à venir\n{}", reminders.join("\n")));
     }
 
-    let mut recent: Vec<&Item> = visible.values().filter(|i| !i.title.trim().is_empty()).collect();
-    recent.sort_by_key(|i| std::cmp::Reverse(i.updated_at));
-    let recent: Vec<String> =
-        recent.iter().take(10).map(|i| format!("- {} : [[{}]]", date(i.updated_at), i.title)).collect();
+    let recent: Vec<String> = visible
+        .iter()
+        .filter(|note| !note.title.trim().is_empty())
+        .take(10)
+        .map(|note| format!("- {} : [[{}]]", date(note.updated_at), note.title))
+        .collect();
     if !recent.is_empty() {
         sections.push(format!("### Notes modifiées récemment\n{}", recent.join("\n")));
     }

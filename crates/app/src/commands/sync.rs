@@ -35,7 +35,7 @@ pub(crate) struct SyncConfigView {
 
 #[derive(Serialize)]
 struct SyncVaultStats {
-    notes: usize,
+    notes: i64,
     boards: usize,
     reminders: usize,
 }
@@ -90,7 +90,7 @@ pub(crate) fn sync_environment(state: State<AppState>) -> CmdResult<SyncEnvironm
     let (stats, auto_sync) = {
         let store = state.store();
         let stats = SyncVaultStats {
-            notes: store.list_items(None).map_or(0, |v| v.len()),
+            notes: store.count_notes().unwrap_or(0),
             boards: store.list_boards().map_or(0, |v| v.len()),
             reminders: store.list_reminders(false).map_or(0, |v| v.len()),
         };

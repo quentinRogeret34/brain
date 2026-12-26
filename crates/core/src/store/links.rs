@@ -197,12 +197,14 @@ impl Store {
 
     /// Points every `[[old_title]]` link at `new_title`; returns how many notes changed.
     pub fn retarget_links(&self, old_title: &str, new_title: &str) -> Result<usize> {
-        let sources = self.backlinks_for_title(old_title, None)?;
-        for source in &sources {
-            let body = retarget_wiki_links(&source.body, old_title, new_title);
-            self.update_item(&source.id, &source.title, &body)?;
-        }
-        Ok(sources.len())
+        self.atomically(|| {
+            let sources = self.backlinks_for_title(old_title, None)?;
+            for source in &sources {
+                let body = retarget_wiki_links(&source.body, old_title, new_title);
+                self.update_item(&source.id, &source.title, &body)?;
+            }
+            Ok(sources.len())
+        })
     }
 
     pub fn link(&self, a: &str, b: &str, kind: &str) -> Result<()> {
@@ -332,7 +334,7 @@ mod tests {
             store
                 .conn
                 .execute_batch(
-                    "DROP TRIGGER items_deleted; DROP TRIGGER boards_deleted; DROP TABLE deletions;
+                    "DROP INDEX items_board; DROP INDEX edges_target; DROP TRIGGER items_deleted; DROP TRIGGER boards_deleted; DROP TABLE deletions;
                      DROP TABLE wiki_links; DROP INDEX items_daily_date;
                      ALTER TABLE items DROP COLUMN daily_date; ALTER TABLE items DROP COLUMN pinned_at;
                      ALTER TABLE items DROP COLUMN status;
