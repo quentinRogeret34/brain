@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0 - 2026-12-27
+
+- Tableaux : clique sur une cellule et écris dedans, sans passer par le Markdown. Tab va à la cellule suivante, Entrée à celle du dessous, et une ligne s'ajoute quand tu arrives à la fin. `/Tableau` crée un tableau prêt à remplir.
+- Tableaux : le bouton « Modifier en Markdown » au-dessus du tableau montre le texte brut, pour ajouter une colonne ou supprimer une ligne.
+- Listes de notes : les liens web s'affichent en pastilles cliquables, comme dans la note. Rien n'est chargé depuis la liste.
+
 ## 0.17.0 - 2026-12-26
 
 - Thème « Personnalisé » : choisis un fond et une couleur d'accent, Brain en déduit toutes les autres. Une couleur trop peu lisible est ajustée.
