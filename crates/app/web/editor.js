@@ -15,7 +15,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { autocompletion, closeBrackets, completionKeymap, startCompletion } from "@codemirror/autocomplete";
 import { Tag, styleTags, tags as t } from "@lezer/highlight";
-import { findWebLinks } from "./web-links.js";
+import { findWebLinks } from "../ui/js/core/web-links.js";
 
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
 const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;

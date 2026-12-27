@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findWebLinks } from "./web-links.js";
+import { findWebLinks } from "../ui/js/core/web-links.js";
 
 const found = (text) => findWebLinks(text).map(({ from, to, url, label }) => [text.slice(from, to), url, label]);
 

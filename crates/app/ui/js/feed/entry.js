@@ -8,7 +8,9 @@ import { openNote } from "../core/routes.js";
 import { UNTITLED, boardName, state, statusLabel } from "../core/state.js";
 import { normalize, plainText } from "../core/text.js";
 import { toast } from "../core/toast.js";
+import { findWebLinks } from "../core/web-links.js";
 import { copyLink, copyMarkdown, linkOption, togglePin, trashNote } from "../note/actions.js";
+import { createListLinkChip, openWebLink } from "../note/web-links.js";
 import { scheduleAutoSync } from "../sync/engine.js";
 import { selectEntry } from "./selection.js";
 
@@ -20,6 +22,37 @@ export function entryPreview(item) {
     .filter(Boolean);
   if (lines[0] && normalize(lines[0]) === normalize(item.title)) lines.shift();
   return lines.join(" ").slice(0, 300);
+}
+
+// A character of the private use area stands for each link, so that plainText leaves the addresses alone.
+const LINK_MARK = 0xe000;
+const MAX_LINKS = 10;
+
+function linkChip(link) {
+  const chip = createListLinkChip(link);
+  chip.addEventListener("click", (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || state.selected.size) return;
+    event.stopPropagation();
+    openWebLink(link.url);
+  });
+  return chip;
+}
+
+function entryBody(item) {
+  const links = findWebLinks(item.body).slice(0, MAX_LINKS);
+  let body = "";
+  let end = 0;
+  links.forEach(({ from, to }, index) => {
+    body += item.body.slice(end, from) + String.fromCharCode(LINK_MARK + index);
+    end = to;
+  });
+  const preview = entryPreview({ title: item.title, body: body + item.body.slice(end) });
+  if (!preview) return null;
+  const parts = preview.split(/([\ue000-\ue009])/).map((part) => {
+    const link = links[part.charCodeAt(0) - LINK_MARK];
+    return link ? linkChip(link) : part;
+  });
+  return el("p", { class: "entry-body" }, ...parts);
 }
 
 function statusChip(status) {
@@ -40,8 +73,8 @@ export function entryNode(item) {
     disabled: trash,
   });
   const main = el("div", { class: "entry-main" }, title, meta);
-  const preview = entryPreview(item);
-  if (preview) main.append(el("p", { class: "entry-body", text: preview }));
+  const body = entryBody(item);
+  if (body) main.append(body);
 
   const actions = el("div", { class: "entry-actions" });
   if (trash) {
