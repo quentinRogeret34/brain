@@ -3,10 +3,9 @@ import { ago } from "../core/dates.js";
 import { el, icon } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { DEFAULT_AGENTS } from "./agents.js";
 import { renderContextBar, updateComposerState } from "./composer.js";
 import { renderMessages, scrollToBottom } from "./messages.js";
-import { chat, currentAgentSpec, normalizeMessage, persistThreadMeta } from "./state.js";
+import { chat, normalizeMessage } from "./state.js";
 
 export function renderHeader() {
   if (!chat.refs.threadTitle) return;
@@ -42,7 +41,6 @@ export function renderThreadMenu() {
     rows.push(el("div", { class: "menu-sep" }));
     for (const thread of chat.threads) {
       const active = thread.id === chat.threadId;
-      const agentSpec = chat.agents.find((a) => a.id === thread.agent);
       const check = active ? icon("check") : null;
       check?.classList.add("check");
       rows.push(
@@ -60,10 +58,7 @@ export function renderThreadMenu() {
             "span",
             { class: "chat-thread-menu-main" },
             el("span", { class: "chat-thread-menu-title", text: thread.title || "Conversation" }),
-            el("span", {
-              class: "chat-thread-menu-meta",
-              text: `${agentSpec?.label ?? thread.agent} · ${ago(thread.updated_at)}`,
-            }),
+            el("span", { class: "chat-thread-menu-meta", text: ago(thread.updated_at) }),
           ),
           check,
         ),
@@ -74,39 +69,9 @@ export function renderThreadMenu() {
   menu.replaceChildren(...rows);
 }
 
-export function renderAgents() {
-  if (!chat.refs.agents) return;
-  chat.refs.agents.replaceChildren(
-    ...chat.agents.map((spec) =>
-      el("button", {
-        type: "button",
-        class: spec.id === chat.agent ? "chat-agent-pill is-active" : "chat-agent-pill",
-        title: spec.description,
-        text: spec.label,
-        onclick: () => setAgent(spec.id),
-      }),
-    ),
-  );
-  const active = currentAgentSpec();
-  if (chat.refs.input) {
-    chat.refs.input.placeholder = active.placeholder || "Écris un message... (@ pour joindre une note)";
-  }
-  if (chat.refs.agentBadge) {
-    chat.refs.agentBadge.textContent = active.label;
-  }
-}
-
 export async function ensureLoaded() {
   if (chat.loaded) return;
   chat.loaded = true;
-  try {
-    const agents = await invoke("list_agents");
-    if (Array.isArray(agents) && agents.length) chat.agents = agents;
-  } catch {
-    chat.agents = [...DEFAULT_AGENTS];
-  }
-  renderAgents();
-
   try {
     const threads = await invoke("list_chat_threads");
     if (Array.isArray(threads)) {
@@ -127,14 +92,8 @@ async function selectThread(id) {
   chat.streaming = false;
   updateComposerState();
   const thread = chat.threads.find((t) => t.id === id);
-  if (thread) {
-    if (thread.agent && chat.agents.some((a) => a.id === thread.agent)) {
-      chat.agent = thread.agent;
-    }
-    if (thread.scope_kind) chat.scope = thread.scope_kind;
-  }
+  if (thread?.scope_kind) chat.scope = thread.scope_kind;
   renderHeader();
-  renderAgents();
   renderContextBar();
   try {
     const msgs = await call("list_chat_messages", { threadId: id });
@@ -168,14 +127,6 @@ export async function deleteActiveThread() {
   toast("Conversation supprimée");
   if (chat.threads.length) await selectThread(chat.threads[0].id);
   else startNewThread();
-}
-
-function setAgent(id) {
-  if (!chat.agents.some((a) => a.id === id)) return;
-  chat.agent = id;
-  renderAgents();
-  if (!chat.messages.length) renderMessages();
-  persistThreadMeta();
 }
 
 export async function refreshChatThreads() {

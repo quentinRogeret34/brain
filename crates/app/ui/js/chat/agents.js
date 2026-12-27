@@ -1,80 +1,34 @@
-export const DEFAULT_AGENTS = [
-  {
-    id: "chat",
-    label: "Chat",
-    description: "Interroge tes notes avec citations [[Titre]].",
-    placeholder: "Pose une question sur tes notes...",
-    supports_web: false,
-  },
-  {
-    id: "redacteur",
-    label: "Rédacteur",
-    description: "Reformule, structure ou améliore la note active via proposition.",
-    placeholder: "Comment améliorer ou structurer cette note ?",
-    supports_web: false,
-  },
-  {
-    id: "recherche",
-    label: "Recherche",
-    description: "Cherche sur le web et propose une note sourcée reliée à ton savoir.",
-    placeholder: "Quel sujet explorer sur le web ?",
-    supports_web: true,
-  },
-  {
-    id: "mermaid",
-    label: "Mermaid",
-    description: "Crée ou corrige des diagrammes Mermaid prêts à insérer.",
-    placeholder: "Décris le diagramme à générer...",
-    supports_web: false,
-  },
-  {
-    id: "classifieur",
-    label: "Classifieur",
-    description: "Propose un board, un statut et des liens [[ ]] sans rien modifier seul.",
-    placeholder: "Analyse cette note et propose son classement...",
-    supports_web: false,
-  },
-  {
-    id: "coach",
-    label: "Coach",
-    description: "Rappel actif et interrogation élaborative pour ancrer tes idées.",
-    placeholder: "Demande des questions pour tester ta compréhension...",
-    supports_web: false,
-  },
+/** Called for one message with @ and their name. Without a name, the chat answers. */
+export const AGENTS = [
+  { id: "redacteur", label: "Rédacteur", hint: "améliore la note" },
+  { id: "recherche", label: "Recherche", hint: "cherche sur le web" },
+  { id: "mermaid", label: "Mermaid", hint: "dessine un diagramme" },
+  { id: "classifieur", label: "Classifieur", hint: "range la note" },
+  { id: "coach", label: "Coach", hint: "te fait réviser" },
 ];
 
-export const AGENT_STARTERS = {
-  chat: [
-    "Résume les points clés de ce contexte",
-    "Quelles notes sont liées à cette idée ?",
-    "Quelles contradictions ou angles morts vois-tu ?",
-  ],
-  redacteur: [
-    "Clarifie et structure cette note avec des titres",
-    "Rends le style plus concis sans perdre d'idées",
-    "Extrais les actions concrètes en liste de tâches",
-  ],
-  recherche: [
-    "Fais une synthèse sourcée sur ce sujet",
-    "Compare les meilleures approches actuelles",
-    "Trouve des références clés à relier à mes notes",
-  ],
-  mermaid: [
-    "Transforme cette note en organigramme Mermaid",
-    "Dessine un diagramme de séquence de ce flux",
-    "Crée une carte mentale des concepts clés",
-  ],
-  classifieur: [
-    "Propose le meilleur board, statut et liens [[ ]]",
-    "Quelles notes existantes devrais-je lier ici ?",
-    "Dois-je épingler ou découper cette note ?",
-  ],
-  coach: [
-    "Pose-moi 3 questions de rappel actif",
-    "Trouve les failles de mon raisonnement",
-    "Fais-moi reformuler l'idée principale avec mes mots",
-  ],
-};
+export const AGENT_MENTION = new RegExp(
+  `(?<=^|\\s)@(${AGENTS.flatMap(({ id, label }) => [label, id]).join("|")})(?![\\p{L}\\p{N}_:-])`,
+  "giu",
+);
+
+const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+export const findAgents = (query) => AGENTS.filter(({ label }) => fold(label).startsWith(fold(query)));
+
+/** The agent that a message calls, and what it is asked. */
+export function readAgent(text) {
+  const [name] = text.match(AGENT_MENTION) ?? [];
+  if (!name) return { agent: "chat", question: text };
+  const question = text.replace(AGENT_MENTION, "").replace(/ {2,}/g, " ").trim();
+  return { agent: AGENTS.find(({ id }) => id === fold(name.slice(1))).id, question: question || text };
+}
+
+export const STARTERS = [
+  "Résume les points clés de ce contexte",
+  "Quelles notes sont liées à cette idée ?",
+  "Quelles contradictions ou angles morts vois-tu ?",
+];
 
 export const TOOL_LABELS = {
   search_notes: "Recherche dans les notes",

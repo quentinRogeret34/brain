@@ -4,11 +4,11 @@ import { refreshNotes } from "../core/notes.js";
 import { openLink, openNote, openSettings } from "../core/routes.js";
 import { UNTITLED, state } from "../core/state.js";
 import { toast } from "../core/toast.js";
-import { AGENT_STARTERS, TOOL_LABELS } from "./agents.js";
+import { STARTERS, TOOL_LABELS } from "./agents.js";
 import { renderUserMentions } from "./inline.js";
 import { insertTextIntoActiveNote, renderMarkdownDom } from "./markdown.js";
 import { renderProposalCard } from "./proposals.js";
-import { chat, currentAgentSpec, withoutProposalBlocks } from "./state.js";
+import { chat, withoutProposalBlocks } from "./state.js";
 import { sendPrompt } from "./stream.js";
 
 function renderSteps(msg) {
@@ -213,15 +213,13 @@ export function scrollToBottom(force = false) {
 }
 
 function renderEmptyState() {
-  const spec = currentAgentSpec();
-  const starters = AGENT_STARTERS[spec.id] ?? AGENT_STARTERS.chat;
   const noKey = chat.effectiveBackend === "api" && state.settings && !state.settings.has_key;
 
   return el(
     "div",
     { class: "chat-empty" },
-    el("h3", { class: "chat-empty-title", text: spec.label }),
-    el("p", { class: "chat-empty-desc", text: spec.description }),
+    el("h3", { class: "chat-empty-title", text: "Chat" }),
+    el("p", { class: "chat-empty-desc", text: "Interroge tes notes. Tape @ pour joindre une note ou appeler un agent." }),
     noKey
       ? el(
           "button",
@@ -237,7 +235,7 @@ function renderEmptyState() {
     el(
       "div",
       { class: "chat-starters" },
-      ...starters.map((prompt) =>
+      ...STARTERS.map((prompt) =>
         el("button", {
           type: "button",
           class: "chat-starter",

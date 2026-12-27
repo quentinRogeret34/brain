@@ -143,7 +143,6 @@ pub fn run() {
             commands::reminders::send_test_notification,
             #[cfg(target_os = "ios")]
             commands::reminders::take_opened_alert,
-            commands::chat::list_agents,
             commands::chat::list_chat_threads,
             commands::chat::create_chat_thread,
             commands::chat::update_chat_thread,
@@ -152,6 +151,7 @@ pub fn run() {
             commands::chat::stop_chat_stream,
             commands::chat::send_chat_message,
             commands::chat::apply_agent_proposal,
+            commands::chat::ignore_agent_proposal,
             commands::mcp::mcp_server_info,
             commands::mcp::mcp_servers,
             commands::mcp::mcp_save_server,

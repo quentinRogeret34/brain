@@ -1,11 +1,12 @@
 use crate::chat::backend::Backend;
-use crate::chat::context::{Scope, build_chat_context, build_now, build_spoken_context, list_boards_for_filing, list_coming_events};
+use crate::chat::context::{
+    Scope, build_chat_context, build_now, build_spoken_context, list_boards_for_filing, list_coming_events, list_past_proposals,
+};
 use crate::chat::proposals::{ApplyProposalResult, apply_proposal};
 use crate::commands::search::{SEARCH_LIMIT, add_semantic_results};
 use crate::state::{AppState, CmdResult, err, lock};
 use brain_core::{
-    AgentEvent, AgentResult, AgentSpec, ChatMessage, ChatThread, ChatTurn, Proposal, Store, builtin_agents,
-    extract_citations,
+    AgentEvent, AgentResult, ChatMessage, ChatThread, ChatTurn, Proposal, Store, extract_citations,
 };
 use chrono::Local;
 use serde_json::json;
@@ -14,13 +15,10 @@ use tauri::{AppHandle, Emitter, State};
 
 const HISTORY_TURNS: usize = 12;
 /// The agents that file notes in boards.
-const FILING_AGENTS: &[&str] = &["chat", "recherche", "classifieur"];
+const FILING_AGENTS: &[&str] = &["chat", "recherche", "classifieur", "coach"];
 const SPOKEN_CONTEXT_NOTES: usize = 5;
-
-#[tauri::command]
-pub(crate) fn list_agents() -> Vec<AgentSpec> {
-    builtin_agents()
-}
+/// More would leave too little room for the notes that the user attached.
+const PROPOSED_CONTEXT_NOTES: usize = 2;
 
 #[tauri::command(async)]
 pub(crate) fn list_chat_threads(state: State<AppState>) -> CmdResult<Vec<ChatThread>> {
@@ -95,11 +93,10 @@ fn emit_event(app: &AppHandle, run_id: &str, event: AgentEvent) {
 }
 
 /// What was said before `prompt`, which is saved on the way.
-fn open_turn(store: &Store, thread_id: &str, prompt: &str) -> CmdResult<Vec<ChatTurn>> {
+fn open_turn(store: &Store, thread_id: &str, prompt: &str) -> CmdResult<Vec<ChatMessage>> {
     let prior = store.list_chat_messages(thread_id).map_err(err)?;
     store.append_chat_message(thread_id, "user", prompt, "[]", "[]", "[]").map_err(err)?;
-    let oldest = prior.len().saturating_sub(HISTORY_TURNS);
-    Ok(prior.into_iter().skip(oldest).map(|m| ChatTurn { role: m.role, content: m.content }).collect())
+    Ok(prior)
 }
 
 fn save_answer(
@@ -122,6 +119,7 @@ fn save_answer(
         .map_err(err)
 }
 
+/// `question` is the prompt without the name of the agent it calls, which would spoil the search in the notes.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn send_chat_message(
@@ -130,6 +128,7 @@ pub(crate) async fn send_chat_message(
     thread_id: String,
     agent: String,
     prompt: String,
+    question: Option<String>,
     scope_kind: String,
     scope_id: Option<String>,
     attached_ids: Option<Vec<String>>,
@@ -138,19 +137,23 @@ pub(crate) async fn send_chat_message(
 ) -> CmdResult<ChatMessage> {
     let backend = Backend::resolve(&state)?;
     let spoken = spoken.unwrap_or(false);
+    let question = question.unwrap_or_else(|| prompt.clone());
     let mut attached_ids = attached_ids.unwrap_or_default();
     if spoken {
-        let text = state.store().search_question(&prompt, SEARCH_LIMIT).map_err(err)?;
-        let found = add_semantic_results(&state, prompt.clone(), text).await?;
+        let text = state.store().search_question(&question, SEARCH_LIMIT).map_err(err)?;
+        let found = add_semantic_results(&state, question.clone(), text).await?;
         attached_ids.extend(found.into_iter().filter(|i| !i.private).take(SPOKEN_CONTEXT_NOTES).map(|i| i.id));
     }
 
     let (history, context, known_notes) = {
         let store = state.store();
-        let history = open_turn(&store, &thread_id, &prompt)?;
+        let prior = open_turn(&store, &thread_id, &prompt)?;
+        let (past_proposals, proposed_notes) = list_past_proposals(&store, &prior);
+        attached_ids.extend(proposed_notes.into_iter().take(PROPOSED_CONTEXT_NOTES));
         let scope = Scope { kind: &scope_kind, id: scope_id.as_deref() };
         let (mut context, known_notes) =
-            build_chat_context(&store, backend.note_budget(), scope, &attached_ids, &prompt);
+            build_chat_context(&store, backend.note_budget(), scope, &attached_ids, &question);
+        context.push_str(&past_proposals);
         let now = Local::now();
         context.push_str(&build_now(now));
         if spoken || !backend.has_tools() {
@@ -162,6 +165,9 @@ pub(crate) async fn send_chat_message(
         if !backend.has_tools() && FILING_AGENTS.contains(&agent.as_str()) {
             context.push_str(&list_boards_for_filing(&store));
         }
+        let oldest = prior.len().saturating_sub(HISTORY_TURNS);
+        let history: Vec<ChatTurn> =
+            prior.into_iter().skip(oldest).map(|m| ChatTurn { role: m.role, content: m.content }).collect();
         (history, context, known_notes)
     };
 
@@ -172,7 +178,7 @@ pub(crate) async fn send_chat_message(
         move |event| emit_event(&app, &run_id, event)
     };
     let handle = tauri::async_runtime::spawn(async move {
-        let answer = backend.run(store, &agent, &history, &context, &prompt, on_event).await.map_err(err);
+        let answer = backend.run(store, &agent, &history, &context, &question, on_event).await.map_err(err);
         let _ = tx.send(answer).await;
     });
     if let Some(previous) = lock(&state.chat_tasks).insert(thread_id.clone(), handle) {
@@ -199,5 +205,16 @@ pub(crate) async fn send_chat_message(
 
 #[tauri::command(async)]
 pub(crate) fn apply_agent_proposal(state: State<AppState>, proposal: Proposal) -> CmdResult<ApplyProposalResult> {
-    apply_proposal(&state.store(), &proposal)
+    let store = state.store();
+    let applied = apply_proposal(&store, &proposal)?;
+    let note = (proposal.kind != "create_board").then_some(applied.item_id());
+    if let Err(e) = store.settle_proposal(&proposal.id, "applied", note) {
+        eprintln!("applied proposal not recorded: {e}");
+    }
+    Ok(applied)
+}
+
+#[tauri::command(async)]
+pub(crate) fn ignore_agent_proposal(state: State<AppState>, id: String) -> CmdResult<()> {
+    state.store().settle_proposal(&id, "ignored", None).map_err(err)
 }

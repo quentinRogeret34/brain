@@ -12,11 +12,12 @@ import {
   openMentionPicker,
   pickMentionEntry,
   renderMentionPicker,
+  revealMention,
 } from "./mentions.js";
 import { renderMessages } from "./messages.js";
 import { chat } from "./state.js";
 import { bindStreamEvents, sendPrompt, stopStreaming } from "./stream.js";
-import { deleteActiveThread, ensureLoaded, renderAgents, renderThreadMenu, startNewThread } from "./threads.js";
+import { deleteActiveThread, ensureLoaded, renderThreadMenu, startNewThread } from "./threads.js";
 
 function setupResizer(handle) {
   handle.addEventListener("pointerdown", (event) => {
@@ -128,6 +129,7 @@ function onInputKey(event) {
       if (items.length) {
         chat.mention.index = (chat.mention.index + 1) % items.length;
         renderMentionPicker();
+        revealMention();
       }
       return;
     }
@@ -136,6 +138,7 @@ function onInputKey(event) {
       if (items.length) {
         chat.mention.index = (chat.mention.index + items.length - 1) % items.length;
         renderMentionPicker();
+        revealMention();
       }
       return;
     }
@@ -201,7 +204,7 @@ function chatComposer() {
   const textarea = el("textarea", {
     class: "chat-input",
     rows: "1",
-    placeholder: "Pose une question sur tes notes...",
+    placeholder: "Pose une question, @ pour une note ou un agent",
     "aria-label": "Message au chat",
   });
 
@@ -220,8 +223,8 @@ function chatComposer() {
     {
       type: "button",
       class: "icon-btn icon-btn-sm",
-      title: "Joindre une note (@)",
-      "aria-label": "Joindre une note",
+      title: "Joindre une note ou appeler un agent (@)",
+      "aria-label": "Joindre une note ou appeler un agent",
       onclick: () => {
         if (chat.mention.open) closeMentionPicker();
         else openMentionPicker(-1, "");
@@ -229,8 +232,6 @@ function chatComposer() {
     },
     icon("at-sign"),
   );
-
-  const agentBadge = el("span", { class: "chat-composer-agent", text: "Chat" });
 
   const backendBtn = el(
     "button",
@@ -260,7 +261,7 @@ function chatComposer() {
     icon("send"),
   );
 
-  Object.assign(chat.refs, { mentionPop, input: textarea, inputOverlay, agentBadge, backendBtn, sendBtn });
+  Object.assign(chat.refs, { mentionPop, input: textarea, inputOverlay, backendBtn, sendBtn });
   return el(
     "div",
     { class: "chat-composer-wrap" },
@@ -273,7 +274,6 @@ function chatComposer() {
         "div",
         { class: "chat-composer-foot" },
         attachBtn,
-        agentBadge,
         backendBtn,
         sendBtn,
       ),
@@ -288,11 +288,10 @@ export function initChat(host) {
 
   const resizeHandle = el("div", { class: "chat-resizer", title: "Redimensionner le panneau" });
   setupResizer(resizeHandle);
-  chat.refs.agents = el("div", { class: "chat-agents", role: "tablist", "aria-label": "Agents" });
   chat.refs.context = el("div", { class: "chat-context" });
   chat.refs.messages = el("div", { id: "chat-messages", class: "chat-messages", "aria-live": "polite" });
-  const { agents, context, messages } = chat.refs;
-  host.replaceChildren(resizeHandle, chatHeader(), agents, context, messages, chatComposer());
+  const { context, messages } = chat.refs;
+  host.replaceChildren(resizeHandle, chatHeader(), context, messages, chatComposer());
 
   document.addEventListener("pointerdown", (event) => {
     if (chat.threadMenuOpen && !event.target.closest(".chat-head")) {
@@ -305,14 +304,13 @@ export function initChat(host) {
   });
 
   bindStreamEvents();
-  renderAgents();
   renderContextBar();
   renderMessages();
   updateComposerState();
   refreshChatBackend();
 }
 
-export async function openChat({ agent, prompt, focus = true } = {}) {
+export async function openChat({ prompt, newThread = false, focus = true } = {}) {
   if (!chat.initialized) initChat(document.getElementById("chat-panel"));
   if (!chat.container) return;
 
@@ -323,13 +321,7 @@ export async function openChat({ agent, prompt, focus = true } = {}) {
 
   await ensureLoaded();
 
-  if (agent && chat.agents.some((a) => a.id === agent)) {
-    if (prompt && chat.messages.length && chat.agent !== agent) {
-      startNewThread();
-    }
-    chat.agent = agent;
-    renderAgents();
-  }
+  if (newThread && chat.messages.length) startNewThread();
 
   refreshChatContext();
   renderMessages();

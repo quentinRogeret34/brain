@@ -146,47 +146,6 @@ body.is-resizing-chat .chat-resizer::after {
   color: var(--text-muted);
 }
 
-/* Agent selector row */
-
-.chat-agents {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  flex: none;
-  scrollbar-width: none;
-}
-
-.chat-agents::-webkit-scrollbar {
-  display: none;
-}
-
-.chat-agent-pill {
-  flex: none;
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: transparent;
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
-}
-
-.chat-agent-pill:hover {
-  background: var(--surface-hover);
-  color: var(--text);
-}
-
-.chat-agent-pill.is-active {
-  background: var(--surface-active);
-  color: var(--text);
-}
-
 /* Context bar */
 
 .chat-context {
@@ -1131,16 +1090,17 @@ body.is-resizing-chat .chat-resizer::after {
   text-underline-offset: 3px;
 }
 
+/* No padding: over the text field, the name has to keep the width of the text. */
+.chat-agent {
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--ai) 12%, transparent);
+  color: var(--ai);
+}
+
 .chat-composer-foot {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.chat-composer-agent {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--text-muted);
 }
 
 .chat-backend-btn {

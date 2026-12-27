@@ -13,8 +13,8 @@ mod voxtral;
 mod web;
 
 pub use agent::{
-    AgentEvent, AgentResult, AgentSpec, AgentToolbox, ChatClient, ChatTurn, Citation,
-    DEFAULT_BASE_URL, Proposal, ToolStep, builtin_agents, extract_citations, web_search,
+    AgentEvent, AgentResult, AgentToolbox, ChatClient, ChatTurn, Citation,
+    DEFAULT_BASE_URL, Proposal, ToolStep, extract_citations, web_search,
 };
 pub use cli_agent::{
     CliBackendInfo, detect_cli_backends, parse_cli_json_line, parse_cli_proposals,

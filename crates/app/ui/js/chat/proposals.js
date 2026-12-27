@@ -70,6 +70,7 @@ export async function applyProposal(proposal, onChange) {
 
 export function ignoreProposal(proposal, onChange) {
   chat.proposalStates.set(proposal.id, "ignored");
+  call("ignore_agent_proposal", { id: proposal.id });
   onChange();
 }
 

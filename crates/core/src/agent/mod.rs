@@ -10,7 +10,6 @@ mod web_search;
 
 pub use citations::extract_citations;
 pub use client::ChatClient;
-pub use prompts::builtin_agents;
 pub use web_search::web_search;
 pub(crate) use prompts::agent_system_prompt;
 
@@ -20,16 +19,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const DEFAULT_BASE_URL: &str = "https://openrouter.ai/api/v1";
-
-/// Metadata describing one built-in specialized agent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentSpec {
-    pub id: String,
-    pub label: String,
-    pub description: String,
-    pub placeholder: String,
-    pub supports_web: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatTurn {

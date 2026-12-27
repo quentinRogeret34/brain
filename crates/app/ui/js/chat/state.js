@@ -1,6 +1,5 @@
 import { call } from "../core/backend.js";
 import { boardName, state } from "../core/state.js";
-import { DEFAULT_AGENTS } from "./agents.js";
 
 function safeJsonParse(raw, fallback) {
   if (Array.isArray(raw)) return raw;
@@ -18,8 +17,6 @@ export const chat = {
   initialized: false,
   loaded: false,
   open: false,
-  agents: [...DEFAULT_AGENTS],
-  agent: "chat",
   scope: "note", // "note" | "board" | "all"
   attachedIds: [],
   /** The notes named in the message being written. They join `attachedIds` when it is sent. */
@@ -40,10 +37,6 @@ export const chat = {
   listenersBound: false,
   refs: {},
 };
-
-export function currentAgentSpec() {
-  return chat.agents.find((a) => a.id === chat.agent) ?? chat.agents[0] ?? DEFAULT_AGENTS[0];
-}
 
 export function currentScopeId() {
   if (chat.scope === "note") return state.view === "note" ? state.note?.id ?? null : null;
@@ -98,7 +91,7 @@ export async function persistThreadMeta() {
     await call("update_chat_thread", {
       id: chat.threadId,
       title: null,
-      agent: chat.agent,
+      agent: null,
       scopeKind: effectiveScope(),
       scopeId: currentScopeId(),
     });

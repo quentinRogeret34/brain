@@ -1,7 +1,10 @@
 import { el, icon } from "../core/dom.js";
 import { UNTITLED, findByTitle, state } from "../core/state.js";
+import { AGENT_MENTION } from "./agents.js";
 import { NOTE_MENTION } from "./inline.js";
 import { chat, effectiveScope, findItemById, isContextPrivate, persistThreadMeta, scopeLabel } from "./state.js";
+
+const MENTIONS = new RegExp(`${NOTE_MENTION.source}|${AGENT_MENTION.source}`, "giu");
 
 function cycleScope() {
   const order = [];
@@ -106,14 +109,14 @@ function paintInputMentions() {
   const nodes = [];
   const mentioned = [];
   let last = 0;
-  for (const match of text.matchAll(NOTE_MENTION)) {
-    const item = findByTitle(match[1]);
+  for (const match of text.matchAll(MENTIONS)) {
+    const item = match[1] ? findByTitle(match[1]) : null;
     if (item) mentioned.push(item.id);
     nodes.push(
       text.slice(last, match.index),
       item
         ? el("span", { class: "chat-input-note" }, el("i", {}, "[["), icon(item.private ? "lock" : "check"), el("span", { text: match[0].slice(2, -2) }), el("i", {}, "]]"))
-        : el("span", { class: "chat-input-missing", text: match[0] }),
+        : el("span", { class: match[1] ? "chat-input-missing" : "chat-agent", text: match[0] }),
     );
     last = match.index + match[0].length;
   }

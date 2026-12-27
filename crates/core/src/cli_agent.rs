@@ -96,10 +96,9 @@ fn proposal_instructions(agent_id: &str) -> &'static str {
         "mermaid" => "\nSi tu proposes un diagramme à insérer dans la note active, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Diagramme Mermaid\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"```mermaid\\n...\\n```\"}}\n```",
         "classifieur" => "\nAjoute à la fin un bloc exact avec tes recommandations :\n```brain-proposal\n{\"kind\":\"classify_note\",\"title\":\"Classification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"board_name\":\"...\",\"status\":\"active\",\"pin\":false,\"links\":[\"Titre\"]}}\n```",
         "recherche" => "\nSi l'utilisateur veut sauvegarder la synthèse, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"create_note\",\"title\":\"Créer une note sourcée\",\"summary\":\"...\",\"payload\":{\"title\":\"...\",\"body\":\"...\",\"board_path\":null}}\n```\nS'il nomme un board, board_path donne son chemin depuis la racine, par exemple [\"<board>\",\"<sous-board>\"] : les boards qui manquent sont créés à la validation.",
-        "coach" => "",
         _ => concat!(
             "\nTu n'écris pas toi-même dans les notes, mais tu peux préparer un changement que l'utilisateur valide d'un clic. ",
-            "Dès qu'il demande d'ajouter, de modifier, de corriger ou de créer une note ou un board, ne réponds jamais que c'est impossible et ne lui demande pas de copier-coller : ",
+            "Dès qu'il demande d'ajouter, de modifier, de corriger ou de créer une note ou un board, ne réponds jamais que c'est impossible, même si tu l'as dit plus haut, et ne lui demande pas de copier-coller : ",
             "annonce le changement en une phrase, sans en répéter le contenu, puis termine par un bloc exact, en JSON valide sur une seule ligne (retours à la ligne écrits \\n), sous l'une de ces formes.\n",
             "Ajouter à la fin d'une note :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Ajouter à « <titre de la note> »\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"...\"}}\n```\n",
             "Modifier une note, ou ajouter ailleurs qu'à la fin :\n```brain-proposal\n{\"kind\":\"edit_note\",\"title\":\"Modifier « <titre de la note> »\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"new_title\":\"...\",\"new_body\":\"...\"}}\n```\n",
@@ -562,14 +561,14 @@ mod tests {
     }
 
     #[test]
-    fn chat_agent_can_propose_changes_but_coach_cannot() {
+    fn chat_and_coach_can_propose_changes() {
         let chat = proposal_instructions("chat");
         for kind in ["insert_snippet", "edit_note", "create_note", "create_board"] {
             assert!(chat.contains(kind));
         }
         let (_, examples) = parse_cli_proposals(chat);
         assert_eq!(examples.len(), 4);
-        assert!(proposal_instructions("coach").is_empty());
+        assert_eq!(proposal_instructions("coach"), chat);
     }
 
     #[test]

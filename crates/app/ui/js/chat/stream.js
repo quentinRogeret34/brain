@@ -1,5 +1,6 @@
 import { call, invoke, listen } from "../core/backend.js";
 import { flushSave } from "../note/save.js";
+import { readAgent } from "./agents.js";
 import { syncInput, updateComposerState } from "./composer.js";
 import { NOTE_MENTION } from "./inline.js";
 import { attachLinkedNotes, closeMentionPicker } from "./mentions.js";
@@ -34,6 +35,7 @@ export async function sendPrompt(explicitPrompt) {
   const text = (explicitPrompt ?? ta?.value ?? "").trim();
   if (!text) return;
   attachLinkedNotes(text);
+  const { agent, question } = readAgent(text);
 
   if (!explicitPrompt && ta) {
     ta.value = "";
@@ -46,11 +48,11 @@ export async function sendPrompt(explicitPrompt) {
 
   if (!chat.threadId) {
     try {
-      const plain = text.replace(NOTE_MENTION, (_, title, label) => label ?? title);
+      const plain = question.replace(NOTE_MENTION, (_, title, label) => label ?? title);
       const title = plain.length > 48 ? `${plain.slice(0, 48).trim()}…` : plain;
       const created = await call("create_chat_thread", {
         title,
-        agent: chat.agent,
+        agent,
         scopeKind,
         scopeId,
       });
@@ -87,8 +89,9 @@ export async function sendPrompt(explicitPrompt) {
     await flushSave();
     const result = await invoke("send_chat_message", {
       threadId: chat.threadId,
-      agent: chat.agent,
+      agent,
       prompt: text,
+      question,
       scopeKind,
       scopeId,
       attachedIds: [...chat.attachedIds],

@@ -1,4 +1,4 @@
-use brain_core::{CalendarEvent, Store, french_daily_title};
+use brain_core::{CalendarEvent, ChatMessage, Proposal, Store, french_daily_title};
 use chrono::{DateTime, Days, Local, NaiveDate, NaiveTime};
 use std::collections::HashSet;
 
@@ -32,6 +32,7 @@ pub(crate) struct Scope<'a> {
     pub(crate) id: Option<&'a str>,
 }
 const ATTACHED_NOTE_CHARS: usize = 3_500;
+const PAST_PROPOSALS: usize = 8;
 
 fn note_excerpt(body: &str, limit: usize) -> String {
     let total = body.chars().count();
@@ -125,6 +126,42 @@ pub(crate) fn build_chat_context(
         .collect();
 
     (sections.join("\n\n"), known)
+}
+
+/// What became of the changes proposed in a conversation, and the notes they are about, latest first.
+/// Without it, the assistant creates again a note that it already created.
+pub(crate) fn list_past_proposals(store: &Store, messages: &[ChatMessage]) -> (String, Vec<String>) {
+    let mut lines = Vec::new();
+    let mut note_ids: Vec<String> = Vec::new();
+    let proposals = messages.iter().rev().flat_map(|message| {
+        serde_json::from_str::<Vec<Proposal>>(&message.proposals_json).unwrap_or_default()
+    });
+    for proposal in proposals.take(PAST_PROPOSALS) {
+        let target = proposal.payload["item_id"].as_str();
+        let note = target
+            .and_then(|id| store.get_item(id).ok().flatten())
+            .filter(|note| !note.private && note.deleted_at.is_none());
+        let outcome = match (proposal.status.as_str(), &note) {
+            ("applied", None) if target.is_some() => "appliquée, mais la note a été supprimée ou rendue privée depuis".into(),
+            ("applied", Some(note)) => format!("appliquée à [[{}]] (id: {})", note.title, note.id),
+            ("applied", None) => "appliquée".into(),
+            ("ignored", _) => "refusée par l'utilisateur".into(),
+            _ => "pas de validation enregistrée, vérifie le contenu actuel des notes".to_string(),
+        };
+        lines.push(format!("- {} : {outcome}", proposal.title));
+        if let Some(note) = note.filter(|note| !note_ids.contains(&note.id)) {
+            note_ids.push(note.id);
+        }
+    }
+    if lines.is_empty() {
+        return (String::new(), note_ids);
+    }
+    let section = format!(
+        "\n\n### Changements déjà proposés dans cette conversation, du plus récent au plus ancien\n\
+        Pour compléter ou corriger une de ces notes, modifie-la : n'en crée pas une deuxième.\n{}",
+        lines.join("\n")
+    );
+    (section, note_ids)
 }
 
 /// Local CLIs have no tool to list the boards, so the agents that file notes get them up front.
@@ -240,6 +277,36 @@ mod tests {
         let context = |active| build_chat_context(&store, NoteBudget { active, attached: 0 }, scope, &[], "question").0;
         assert!(context(50).contains(&"é".repeat(50)) && !context(50).contains("Note coupée"));
         assert!(context(40).contains("il manque 10 caractères"), "{}", context(40));
+    }
+
+    #[test]
+    fn a_conversation_knows_the_notes_it_created() {
+        let store = Store::open_in_memory().unwrap();
+        let thread = store.create_chat_thread("Bébé", "chat", "all", None).unwrap();
+        let propose = |id: &str, title: &str, payload: serde_json::Value| {
+            let proposals = serde_json::json!([{ "id": id, "kind": "create_note", "title": title, "summary": "", "payload": payload, "status": "pending" }]);
+            store.append_chat_message(&thread.id, "assistant", "", "[]", &proposals.to_string(), "[]").unwrap();
+        };
+        let past = || list_past_proposals(&store, &store.list_chat_messages(&thread.id).unwrap());
+        assert_eq!(past(), (String::new(), Vec::new()));
+
+        let [kept, trashed, secret] = ["Habits", "Doublon", "Secret"].map(|title| store.create_note(title, "", None).unwrap().id);
+        for (id, note) in [("p1", &kept), ("p2", &trashed), ("p3", &secret)] {
+            propose(id, &format!("Créer {id}"), serde_json::json!({ "title": "x" }));
+            store.settle_proposal(id, "applied", Some(note)).unwrap();
+        }
+        propose("p4", "Créer p4", serde_json::json!({ "title": "x" }));
+        store.settle_proposal("p4", "ignored", None).unwrap();
+        propose("p5", "Modifier p5", serde_json::json!({ "item_id": kept }));
+        store.trash_item(&trashed).unwrap();
+        store.set_private(&secret, true).unwrap();
+
+        let (section, notes) = past();
+        assert_eq!(notes, std::slice::from_ref(&kept));
+        assert!(section.contains(&format!("- Créer p1 : appliquée à [[Habits]] (id: {kept})")), "{section}");
+        assert_eq!(section.matches("supprimée ou rendue privée").count(), 2, "{section}");
+        assert!(section.contains("- Créer p4 : refusée") && section.contains("- Modifier p5 : pas de validation"), "{section}");
+        assert!(!section.contains("Secret"), "{section}");
     }
 
     #[test]

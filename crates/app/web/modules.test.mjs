@@ -3,11 +3,25 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { BOARD_TEMPLATES } from "../ui/js/boards/templates.js";
+import { findAgents, readAgent } from "../ui/js/chat/agents.js";
 import { computeLineDiff } from "../ui/js/chat/diff.js";
 import { TASK_LINE, changedChars, commonEnds, normalize, plainText, wordCount } from "../ui/js/core/text.js";
 import { NOTE_TEMPLATES, NOTE_TEMPLATE_GROUPS, fillTemplate } from "../ui/js/note/templates.js";
 import { contrast, customTokens } from "../ui/js/shell/custom-theme.js";
 import { extractReminderTag, formatCanonicalTag, parseSpec, stripReminderTags } from "../ui/js/reminders/tags.js";
+
+test("a message calls an agent by its name, for that message only", () => {
+  assert.deepEqual(readAgent("@Coach Pose-moi une question"), { agent: "coach", question: "Pose-moi une question" });
+  assert.deepEqual(readAgent("Range ça @classifieur merci"), { agent: "classifieur", question: "Range ça merci" });
+  assert.equal(readAgent("@redacteur plus court").agent, "redacteur");
+  assert.equal(readAgent("@Rédacteur\nplus court").question, "plus court");
+  assert.deepEqual(readAgent("@Coach"), { agent: "coach", question: "@Coach" });
+  for (const text of ["Demande au coach", "moi@coach.fr", "@coaching sportif", "[@recherche:doc Plan](https://a.fr)"]) {
+    assert.deepEqual(readAgent(text), { agent: "chat", question: text });
+  }
+  assert.deepEqual(findAgents("red").map(({ id }) => id), ["redacteur"]);
+  assert.equal(findAgents("").length, 5);
+});
 
 test("plain text drops the images and keeps the name of a file", () => {
   const id = "0".repeat(32);

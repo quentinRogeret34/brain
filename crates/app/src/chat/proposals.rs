@@ -10,6 +10,12 @@ pub(crate) struct ApplyProposalResult {
     message: String,
 }
 
+impl ApplyProposalResult {
+    pub(crate) fn item_id(&self) -> &str {
+        &self.item_id
+    }
+}
+
 fn proposal_board_path(proposal: &Proposal) -> CmdResult<Vec<String>> {
     serde_json::from_value::<Option<Vec<String>>>(proposal.payload["board_path"].clone())
         .map(Option::unwrap_or_default)

@@ -67,8 +67,8 @@ export async function renderDailyBanner(container, note) {
           class: "btn btn-secondary btn-sm",
           onclick: () => {
             openChat({
-              agent: "coach",
-              prompt: "Aide-moi à prioriser mes tâches restantes d'aujourd'hui pour préparer ma journée de demain.",
+              newThread: true,
+              prompt: "@Coach Aide-moi à prioriser mes tâches restantes d'aujourd'hui pour préparer ma journée de demain.",
             });
           },
         }, icon("sparkles"), el("span", { text: "Prioriser" })),

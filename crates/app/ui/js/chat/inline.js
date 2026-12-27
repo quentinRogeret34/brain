@@ -2,6 +2,7 @@ import { createMentionChip } from "../connectors/mention-chip.js";
 import { el, icon } from "../core/dom.js";
 import { openLink } from "../core/routes.js";
 import { findByTitle } from "../core/state.js";
+import { AGENT_MENTION } from "./agents.js";
 
 function parseMentionLabel(raw) {
   const m = /^@([a-z0-9_]+):([a-z]+)\s+(.+)$/.exec(raw || "");
@@ -31,14 +32,19 @@ export function noteChip(title, label = title) {
   );
 }
 
+const RESOURCE_OR_NOTE = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)|`@([a-z0-9_]+):([a-z]+)\s+([^`\n]+)`|\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\]/g;
+const USER_MENTION = new RegExp(`${RESOURCE_OR_NOTE.source}|${AGENT_MENTION.source}`, "giu");
+
 export function renderUserMentions(text) {
   const frag = document.createDocumentFragment();
-  const re = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)|`@([a-z0-9_]+):([a-z]+)\s+([^`\n]+)`|\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\]/g;
   let last = 0;
-  let m;
-  while ((m = re.exec(text || "")) !== null) {
+  for (const m of (text || "").matchAll(USER_MENTION)) {
     if (m.index > last) frag.append(document.createTextNode(text.slice(last, m.index)));
-    last = re.lastIndex;
+    last = m.index + m[0].length;
+    if (m[10]) {
+      frag.append(el("span", { class: "chat-agent", text: m[0] }));
+      continue;
+    }
     if (m[8]) {
       frag.append(noteChip(m[8].trim(), (m[9] ?? m[8]).trim()));
       continue;

@@ -2,6 +2,7 @@ import { searchResources } from "../connectors/resources.js";
 import { el, icon } from "../core/dom.js";
 import { UNTITLED, boardName, findByTitle, state } from "../core/state.js";
 import { linkOption } from "../note/actions.js";
+import { findAgents, readAgent } from "./agents.js";
 import { renderContextBar, syncInput, updateComposerState } from "./composer.js";
 import { NOTE_MENTION } from "./inline.js";
 import { chat } from "./state.js";
@@ -10,6 +11,11 @@ let mentionSearchSeq = 0;
 
 export function mentionCandidates() {
   const q = chat.mention.query.trim().toLowerCase();
+  const { triggerStart } = chat.mention;
+  const text = chat.refs.input?.value ?? "";
+  // A message calls one agent, and [[ only names notes.
+  const callsAgent = text.startsWith("[[", triggerStart) || readAgent(text).agent !== "chat";
+  const agents = callsAgent ? [] : findAgents(q).map((agent) => ({ kind: "agent", agent }));
   const excluded = new Set(chat.mention.triggerStart >= 0 ? [] : chat.attachedIds);
   const notes = state.allItems
     .filter((item) => !excluded.has(item.id))
@@ -17,7 +23,7 @@ export function mentionCandidates() {
     .slice(0, 6)
     .map((item) => ({ kind: "note", item }));
   const external = (chat.mention.resources || []).slice(0, 6).map((res) => ({ kind: "resource", res }));
-  return [...notes, ...external];
+  return [...agents, ...notes, ...external];
 }
 
 export function openMentionPicker(triggerStart = -1, query = "") {
@@ -46,7 +52,8 @@ function insertMention(markdown) {
   if (ta) {
     const pos = ta.selectionStart ?? ta.value.length;
     const start = chat.mention.triggerStart >= 0 ? chat.mention.triggerStart : pos;
-    const before = ta.value.slice(0, start);
+    const head = ta.value.slice(0, start);
+    const before = markdown.startsWith("@") && /\S$/.test(head) ? `${head} ` : head;
     const after = ta.value.slice(pos);
     const snippet = `${markdown} `;
     ta.value = `${before}${snippet}${after}`;
@@ -60,7 +67,8 @@ function insertMention(markdown) {
 
 export function pickMentionEntry(entry) {
   if (!entry) return;
-  if (entry.kind === "resource") insertMention(entry.res.markdown);
+  if (entry.kind === "agent") insertMention(`@${entry.agent.label}`);
+  else if (entry.kind === "resource") insertMention(entry.res.markdown);
   // Two notes can share a title, and the link leads to the first one.
   else if (chat.mention.triggerStart >= 0 && findByTitle(entry.item.title)?.id === entry.item.id && linkOption(entry.item.title).length)
     insertMention(`[[${entry.item.title.trim()}]]`);
@@ -105,14 +113,14 @@ export function renderMentionPicker() {
   const items = mentionCandidates();
   pop.hidden = false;
   if (!items.length) {
-    pop.replaceChildren(el("div", { class: "chat-mention-empty", text: "Aucune note disponible." }));
+    pop.replaceChildren(el("div", { class: "chat-mention-empty", text: "Aucun résultat." }));
     return;
   }
   chat.mention.index = Math.max(0, Math.min(chat.mention.index, items.length - 1));
   pop.replaceChildren(
     ...items.map((entry, idx) => {
       const isRes = entry.kind === "resource";
-      const iconName = isRes
+      const iconName = entry.agent ? "sparkles" : isRes
         ? entry.res.kind === "image"
           ? "image"
           : entry.res.kind === "commit"
@@ -123,8 +131,8 @@ export function renderMentionPicker() {
         : entry.item.private
           ? "lock"
           : "lines";
-      const titleText = isRes ? entry.res.title : entry.item.title || UNTITLED;
-      const badgeText = isRes
+      const titleText = entry.agent?.label ?? (isRes ? entry.res.title : entry.item.title || UNTITLED);
+      const badgeText = entry.agent ? entry.agent.hint : isRes
         ? `${entry.res.connector} · ${entry.res.kind}`
         : boardName(entry.item.board_id);
       return el(
@@ -149,6 +157,11 @@ export function renderMentionPicker() {
       );
     }),
   );
+}
+
+/** The arrows can move past what the list shows. */
+export function revealMention() {
+  chat.refs.mentionPop.children[chat.mention.index]?.scrollIntoView({ block: "nearest" });
 }
 
 export function checkMentionTrigger() {

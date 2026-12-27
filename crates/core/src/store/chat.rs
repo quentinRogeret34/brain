@@ -214,11 +214,53 @@ impl Store {
         )?;
         Ok(msg)
     }
+
+    /// Keeps what became of a proposal, with the note it created. Does nothing for a proposal that is not saved.
+    pub fn settle_proposal(&self, proposal_id: &str, status: &str, item_id: Option<&str>) -> Result<()> {
+        let saved: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT id, proposals_json FROM chat_messages WHERE instr(proposals_json, ?1)",
+                [proposal_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((message_id, json)) = saved else { return Ok(()) };
+        let mut proposals: Vec<serde_json::Value> = serde_json::from_str(&json)?;
+        for proposal in proposals.iter_mut().filter(|proposal| proposal["id"] == proposal_id) {
+            proposal["status"] = status.into();
+            if let Some(item_id) = item_id {
+                proposal["payload"]["item_id"] = item_id.into();
+            }
+        }
+        self.conn.execute(
+            "UPDATE chat_messages SET proposals_json = ?2 WHERE id = ?1",
+            params![message_id, serde_json::to_string(&proposals)?],
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_settled_proposal_keeps_its_status_and_its_note() {
+        let store = Store::open_in_memory().unwrap();
+        let thread = store.create_chat_thread("Bébé", "chat", "all", None).unwrap();
+        let proposals = r#"[{"id":"p1","kind":"create_note","payload":{"title":"A"},"status":"pending"},{"id":"p2","status":"pending"}]"#;
+        store.append_chat_message(&thread.id, "assistant", "", "[]", proposals, "[]").unwrap();
+        store.settle_proposal("p1", "applied", Some("n1")).unwrap();
+        store.settle_proposal("p2", "ignored", None).unwrap();
+        store.settle_proposal("unknown", "applied", None).unwrap();
+
+        let saved: serde_json::Value =
+            serde_json::from_str(&store.list_chat_messages(&thread.id).unwrap()[0].proposals_json).unwrap();
+        assert_eq!(saved[0]["status"], "applied");
+        assert_eq!(saved[0]["payload"], serde_json::json!({ "title": "A", "item_id": "n1" }));
+        assert_eq!(saved[1], serde_json::json!({ "id": "p2", "status": "ignored" }));
+    }
 
     #[test]
     fn chat_threads_and_messages_lifecycle() {

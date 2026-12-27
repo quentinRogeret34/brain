@@ -25,8 +25,8 @@ export function reviewActions(item, onDone) {
         onclick: async () => {
           await openNote(item.id);
           openChat({
-            agent: "coach",
-            prompt: "Pose-moi une question de rappel actif sur cette note sans me donner la réponse.",
+            newThread: true,
+            prompt: "@Coach Pose-moi une question de rappel actif sur cette note sans me donner la réponse.",
           });
         },
       },
