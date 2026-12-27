@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.0 - 2026-12-27
+
+- Chat : le bandeau des agents disparaît. Tape `@` pour en appeler un : `@Rédacteur`, `@Recherche`, `@Mermaid`, `@Classifieur` ou `@Coach`. L'agent répond à ce message, puis le chat reprend la main.
+- Chat : l'assistant sait quelles notes il a déjà créées ou modifiées dans la conversation. Il les complète au lieu d'en créer une deuxième.
+- Chat : une proposition validée ou ignorée le reste après un redémarrage. Celles d'avant cette version peuvent encore s'afficher comme à valider.
+- Coach : il peut maintenant préparer un changement dans une note quand tu le demandes.
+- Images : clique sur une image pour la voir en grand, avec zoom et déplacement. « Modifier » ou ⌥ clic affiche son Markdown.
+
 ## 0.19.0 - 2026-12-27
 
 - Images : colle-les ou glisse-les dans une note, elles s'affichent en place. Clique sur une image pour modifier ou supprimer son Markdown.
