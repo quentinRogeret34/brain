@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.0 - 2026-12-27
+
+- Images : colle-les ou glisse-les dans une note, elles s'affichent en place. Clique sur une image pour modifier ou supprimer son Markdown.
+- Fichiers : un PDF, un son ou une vidéo devient une pastille. Clique dessus pour en enregistrer une copie. 10 Mo maximum par fichier.
+- Les images et les fichiers sont copiés dans Brain, donc visibles hors ligne. Ils suivent la synchronisation, sauf avec un Gist GitHub, et la sauvegarde les contient. Mets Brain à jour sur tous tes appareils pour les voir partout.
+- Un fichier retiré de tes notes reste dans ton espace de synchronisation.
+- Agents MCP : `add_attachment` ajoute une image ou un fichier à une note, `read_attachment` le relit.
+- Images du web (`![nom](https://...)`) : elles s'affichent dans la note. Dans une note privée, rien n'est chargé, pas même la miniature.
+- Tableaux : une note qui commence par un tableau s'affiche bien quand tu l'ouvres depuis un lien.
+
 ## 0.18.0 - 2026-12-27
 
 - Tableaux : clique sur une cellule et écris dedans, sans passer par le Markdown. Tab va à la cellule suivante, Entrée à celle du dessous, et une ligne s'ajoute quand tu arrives à la fin. `/Tableau` crée un tableau prêt à remplir.
