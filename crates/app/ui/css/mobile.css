@@ -538,6 +538,11 @@ body.is-mobile .desktop-only {
     display: none;
   }
 
+  /* These buttons write at the editor's cursor, which is not in the table cell. */
+  body:has(.cm-block-table :focus) .mobile-ed-btn:not(.mobile-ed-dismiss) {
+    display: none;
+  }
+
   .mobile-ed-btn {
     display: inline-flex;
     align-items: center;

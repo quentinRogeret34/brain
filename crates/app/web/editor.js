@@ -10,12 +10,13 @@ import {
   tooltips,
 } from "@codemirror/view";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
-import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentLess, indentMore, redo, undo } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { autocompletion, closeBrackets, completionKeymap, startCompletion } from "@codemirror/autocomplete";
 import { Tag, styleTags, tags as t } from "@lezer/highlight";
 import { findWebLinks } from "../ui/js/core/web-links.js";
+import { setCell, tableCells } from "./table-text.js";
 
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
 const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;
@@ -35,21 +36,12 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 const refreshLinks = StateEffect.define();
 const refreshBlocks = StateEffect.define();
+const setFocused = StateEffect.define();
 const FENCE_OPEN = /^```\s*(mermaid|drawing)\s*$/;
 const FENCE_CLOSE = /^```\s*$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_RULE = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
-// A `|` neither escaped nor inside a [[title|alias]] link.
-const CELL_BREAK = /(?<!\\)\|(?![^\[\]]*\]\])/;
 const CELL_INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*|\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]|\[([^\]]+)\]\([^)\s]+\)/g;
-
-function tableCells(row) {
-  return row
-    .trim()
-    .slice(1, -1)
-    .split(CELL_BREAK)
-    .map((cell) => cell.trim().replaceAll("\\|", "|"));
-}
 
 function inlineNodes(text, isResolved) {
   const nodes = [];
@@ -83,25 +75,135 @@ function linkStates(content, isResolved) {
   return [...content.matchAll(WIKI_LINK)].map((match) => Number(isResolved(match[1].trim()))).join("");
 }
 
-function renderTable(content, isResolved) {
+function focusedCell(root) {
+  const active = document.activeElement;
+  return root.contains(active) ? active.closest("th, td") : null;
+}
+
+function cellText(cell) {
+  return cell.textContent.replace(/[\n\u00a0]/g, " ").trim();
+}
+
+function showSource(cell) {
+  if (cellText(cell) === cell.dataset.source) return;
+  cell.textContent = cell.dataset.source;
+  getSelection().selectAllChildren(cell);
+  getSelection().collapseToEnd();
+}
+
+function showRendered(cell, isResolved) {
+  cell.replaceChildren(...inlineNodes(cell.dataset.source, isResolved));
+}
+
+/** Updates the cells in place: the one being edited keeps its focus and its cursor. */
+function syncTable(table, content, isResolved) {
   const [head, rule, ...rows] = content.split("\n");
   const aligns = tableCells(rule).map((cell) => (cell.endsWith(":") ? (cell.startsWith(":") ? "center" : "right") : ""));
-  const table = document.createElement("table");
-  const addRow = (parent, source, tag, lineOffset) => {
-    const row = parent.insertRow();
-    row.dataset.line = lineOffset;
+  const active = focusedCell(table);
+  const syncRow = (row, source, tag) => {
     const cells = tableCells(source);
+    while (row.cells.length > aligns.length) row.deleteCell(-1);
     aligns.forEach((align, index) => {
-      const cell = document.createElement(tag);
+      const cell = row.cells[index] ?? row.appendChild(document.createElement(tag));
+      cell.contentEditable = "plaintext-only";
       cell.style.textAlign = align;
-      cell.append(...inlineNodes(cells[index] ?? "", isResolved));
-      row.append(cell);
+      cell.dataset.source = cells[index] ?? "";
+      if (cell === active) showSource(cell);
+      else showRendered(cell, isResolved);
     });
   };
-  addRow(table.createTHead(), head, "th", 0);
-  const body = table.createTBody();
-  rows.forEach((row, index) => addRow(body, row, "td", index + 2));
-  return table;
+  const body = table.tBodies[0];
+  syncRow(table.tHead.rows[0], head, "th");
+  while (body.rows.length > rows.length) body.deleteRow(-1);
+  rows.forEach((source, index) => syncRow(body.rows[index] ?? body.insertRow(), source, "td"));
+}
+
+function tableBlock(view, table) {
+  const from = view.posAtDOM(table.closest(".cm-block"));
+  return findBlocks(view.state.doc).find((block) => block.from === from);
+}
+
+function cellLine(view, cell) {
+  const { rowIndex } = cell.parentElement;
+  const first = view.state.doc.lineAt(tableBlock(view, cell).from).number;
+  return view.state.doc.line(first + (rowIndex && rowIndex + 1));
+}
+
+function saveCell(view, cell) {
+  const line = cellLine(view, cell);
+  const insert = setCell(line.text, cell.cellIndex, cellText(cell));
+  if (insert !== line.text) view.dispatch({ changes: { from: line.from, to: line.to, insert } });
+}
+
+function focusCell(cell) {
+  cell.focus();
+  getSelection().selectAllChildren(cell);
+}
+
+function moveCell(view, cell, step) {
+  const table = cell.closest("table");
+  const cells = () => [...table.querySelectorAll("th, td")];
+  const target = cells().indexOf(cell) + step;
+  if (target >= cells().length) {
+    const insert = `\n|${"  |".repeat(cell.parentElement.cells.length)}`;
+    view.dispatch({ changes: { from: tableBlock(view, table).to, insert } });
+  }
+  if (target >= 0) focusCell(cells()[target]);
+}
+
+function editTableSource(view, table) {
+  const line = cellLine(view, focusedCell(table) ?? table.querySelector("th"));
+  view.dispatch({ selection: { anchor: line.to - 1 }, effects: setFocused.of(true) });
+  view.focus();
+}
+
+function bindTable(view, table, hooks) {
+  table.addEventListener("mousedown", (event) => {
+    const link = event.target.closest(".cm-wikilink");
+    if (link && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      return hooks.onOpenLink(link.dataset.title);
+    }
+    const cell = event.target.closest("th, td");
+    if (!cell || cell === document.activeElement || cellText(cell) === cell.dataset.source) return;
+    // The click would land in text that the focus replaces with its Markdown.
+    event.preventDefault();
+    cell.focus();
+  });
+  table.addEventListener("focusin", (event) => {
+    showSource(event.target);
+    view.requestMeasure();
+  });
+  table.addEventListener("focusout", (event) => {
+    showRendered(event.target, hooks.isResolved);
+    view.requestMeasure();
+  });
+  table.addEventListener("input", (event) => saveCell(view, event.target));
+  table.addEventListener("paste", (event) => {
+    event.preventDefault();
+    document.execCommand("insertText", false, event.clipboardData.getData("text/plain").replace(/\s+/g, " ").trim());
+  });
+  table.addEventListener("keydown", (event) => {
+    // WebKit sends the Enter that ends a composition with isComposing already false.
+    if (event.isComposing || event.keyCode === 229) return;
+    const cell = event.target;
+    if (event.key === "Tab" || event.key === "Enter") {
+      event.preventDefault();
+      moveCell(view, cell, event.key === "Enter" ? cell.parentElement.cells.length : event.shiftKey ? -1 : 1);
+    } else if (event.key === "Escape") {
+      event.stopPropagation();
+      cell.blur();
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+      event.preventDefault();
+      const at = cellLine(view, cell).from;
+      // On its own, an undo scrolls to the editor's cursor: far from the table, CodeMirror would take the table out of the page.
+      const dispatch = (tr) => view.dispatch([tr, tr.state.update({ effects: EditorView.scrollIntoView(tr.changes.mapPos(at)) })]);
+      (event.shiftKey ? redo : undo)({ state: view.state, dispatch });
+      if (cell.isConnected) return;
+      if (table.isConnected) focusCell([...table.querySelectorAll("th, td")].at(-1));
+      else view.focus();
+    }
+  });
 }
 
 // Fenced ```mermaid and ```drawing blocks, rendered as widgets by the host app, and tables.
@@ -140,7 +242,7 @@ class BlockWidget extends WidgetType {
     super();
     this.block = block;
     this.hooks = hooks;
-    this.version = block.kind === "table" ? linkStates(block.content, hooks.isResolved) : hooks.version();
+    this.version = hooks.version();
   }
   eq(other) {
     return other.block.kind === this.block.kind && other.block.content === this.block.content && other.version === this.version;
@@ -154,20 +256,10 @@ class BlockWidget extends WidgetType {
     tools.className = "cm-block-tools";
     dom.append(body, tools);
     const position = () => view.posAtDOM(dom);
-    if (this.block.kind === "table") body.append(renderTable(this.block.content, this.hooks.isResolved));
-    else this.hooks.renderBlock(this.block, body, tools, position);
+    this.hooks.renderBlock(this.block, body, tools, position);
     dom.addEventListener("mousedown", (event) => {
       if (event.target.closest(".cm-block-tools")) return;
       event.preventDefault();
-      const link = event.target.closest(".cm-wikilink");
-      if (link && (event.metaKey || event.ctrlKey)) return this.hooks.onOpenLink(link.dataset.title);
-      if (this.block.kind === "table") {
-        const first = view.state.doc.lineAt(position()).number;
-        const offset = Number(event.target.closest("tr")?.dataset.line ?? 0);
-        view.dispatch({ selection: { anchor: view.state.doc.line(first + offset).to - 1 } });
-        view.focus();
-        return;
-      }
       if (this.hooks.onBlockClick?.(this.block, position())) return;
       const line = view.state.doc.lineAt(position());
       const target = line.number < view.state.doc.lines ? view.state.doc.line(line.number + 1).from : line.from;
@@ -181,13 +273,62 @@ class BlockWidget extends WidgetType {
   }
 }
 
+class TableWidget extends WidgetType {
+  constructor(content, hooks) {
+    super();
+    this.content = content;
+    this.hooks = hooks;
+    this.links = linkStates(content, hooks.isResolved);
+  }
+  eq(other) {
+    return other.content === this.content && other.links === this.links;
+  }
+  toDOM(view) {
+    const dom = document.createElement("div");
+    dom.className = "cm-block cm-block-table";
+    const body = document.createElement("div");
+    body.className = "cm-block-body";
+    const table = document.createElement("table");
+    table.createTHead().insertRow();
+    table.createTBody();
+    syncTable(table, this.content, this.hooks.isResolved);
+    bindTable(view, table, this.hooks);
+    body.append(table);
+    const tools = document.createElement("div");
+    tools.className = "cm-block-tools";
+    const source = document.createElement("button");
+    source.type = "button";
+    source.className = "btn btn-secondary btn-sm";
+    source.textContent = "Modifier en Markdown";
+    source.addEventListener("mousedown", (event) => event.preventDefault());
+    source.addEventListener("click", () => editTableSource(view, table));
+    tools.append(source);
+    dom.append(body, tools);
+    return dom;
+  }
+  updateDOM(dom) {
+    syncTable(dom.querySelector("table"), this.content, this.hooks.isResolved);
+    return true;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+const editorFocused = StateField.define({
+  create: () => false,
+  update: (value, tr) => tr.effects.reduce((focused, effect) => (effect.is(setFocused) ? effect.value : focused), value),
+  provide: () => EditorView.focusChangeEffect.of((_state, focused) => setFocused.of(focused)),
+});
+
 function blockField(hooks) {
   const build = (state) => {
     const head = state.selection.main.head;
     const marks = [];
     for (const block of findBlocks(state.doc)) {
-      const inside = head >= block.from && head <= block.to;
-      const widget = new BlockWidget(block, hooks);
+      const table = block.kind === "table";
+      const inside = head >= block.from && head <= block.to && (!table || state.field(editorFocused));
+      const widget = table ? new TableWidget(block.content, hooks) : new BlockWidget(block, hooks);
       if (!inside) marks.push(Decoration.replace({ widget, block: true }).range(block.from, block.to));
       else if (block.kind === "mermaid") marks.push(Decoration.widget({ widget, block: true, side: 1 }).range(block.to));
     }
@@ -195,7 +336,7 @@ function blockField(hooks) {
   };
   return StateField.define({
     create: build,
-    update: (value, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refreshBlocks) || e.is(refreshLinks)) ? build(tr.state) : value),
+    update: (value, tr) => (tr.docChanged || tr.selection || tr.effects.some((e) => e.is(refreshBlocks) || e.is(refreshLinks) || e.is(setFocused)) ? build(tr.state) : value),
     provide: (field) => EditorView.decorations.from(field),
   });
 }
@@ -704,8 +845,14 @@ const SLASH = [
   { label: "Citation", detail: ">", insert: "> " },
   { label: "Bloc de code", detail: "```", insert: "```\n\n```", cursor: 4 },
   { label: "Séparateur", detail: "---", insert: "---\n" },
-  { label: "Tableau", detail: "| |", insert: "| Colonne | Colonne |\n| --- | --- |\n|  |  |", cursor: 2 },
+  { label: "Tableau", detail: "| |", insert: "| Colonne | Colonne |\n| --- | --- |\n|  |  |\n", then: enterTable },
 ];
+
+function enterTable(view, pos) {
+  const { from } = view.state.doc.lineAt(pos);
+  const table = [...view.contentDOM.querySelectorAll(".cm-block-table")].find((dom) => view.posAtDOM(dom) === from);
+  if (table) focusCell(table.querySelector("th"));
+}
 
 function slashSource(extra) {
   return (context) => slashCompletions(context, extra);
@@ -731,6 +878,7 @@ function slashCompletions(context, extra) {
         }
         const cursor = from + (item.cursor ?? item.insert.length);
         view.dispatch({ changes: { from, to, insert: item.insert }, selection: { anchor: cursor } });
+        item.then?.(view, from);
       },
     })),
   };
@@ -955,7 +1103,10 @@ export function create(parent, options = {}) {
     theme,
     placeholder(placeholderText),
     decorations(hooks),
+    editorFocused,
     blockField(hooks),
+    // An edit in a table cell leaves the editor's own cursor elsewhere in the note: do not scroll to it.
+    EditorView.scrollHandler.of((view) => Boolean(focusedCell(view.contentDOM))),
     selectionToolbar(FORMAT_BUTTONS),
     tooltips({ tooltipSpace }),
     autocompletion({
@@ -982,6 +1133,7 @@ export function create(parent, options = {}) {
     ]),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) onChange(update.state.doc.toString());
+      if (focusedCell(update.view.contentDOM)) return;
       if ((update.selectionSet || update.docChanged) && document.body.classList.contains("focus-mode")) {
         const scroller = update.view.dom.closest(".note-scroll");
         if (scroller) {
@@ -1035,7 +1187,7 @@ export function create(parent, options = {}) {
     view,
     getDoc: () => view.state.doc.toString(),
     setDoc(text) {
-      view.setState(EditorState.create({ doc: text, extensions: extensions() }));
+      view.setState(EditorState.create({ doc: text, extensions: [editorFocused.init(() => view.hasFocus), extensions()] }));
     },
     focus(atStart = false) {
       view.focus();
