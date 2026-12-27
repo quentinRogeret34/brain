@@ -16,12 +16,12 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { autocompletion, closeBrackets, completionKeymap, startCompletion } from "@codemirror/autocomplete";
 import { Tag, styleTags, tags as t } from "@lezer/highlight";
 import { findWebLinks } from "../ui/js/core/web-links.js";
+import { IMAGE, findGalleries } from "./gallery.js";
 import { setCell, tableCells } from "./table-text.js";
 
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
 const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;
 const MENTION_CODE = /`@([a-z0-9_]+):([a-z]+)\s+([^`\n]+)`/g;
-const MENTION_IMAGE = /!\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 const ATTACHMENT_LINK = /(?<!!)\[([^\]\n]+)\]\(attachment:([0-9a-f]{32})\)/g;
 const REMINDER_TAG = /@(?:rappel|remind|reminder)\(([^)\n]+)\)/gi;
 const TASK = /^(\s*(?:[-*+]|\d+[.)])\s)\[( |x|X)\]/;
@@ -338,6 +338,12 @@ function blockField(hooks) {
       if (!inside) marks.push(Decoration.replace({ widget, block: true }).range(block.from, block.to));
       else if (block.kind === "mermaid") marks.push(Decoration.widget({ widget, block: true, side: 1 }).range(block.to));
     }
+    for (const { from, to } of findGalleries(state.doc, hooks.showsImage)) {
+      const widget = new GalleryWidget(state.sliceDoc(from, to), hooks);
+      // While its Markdown is edited, the gallery stays under it.
+      if (state.field(editorFocused) && cursorTouches(state, from, to)) marks.push(Decoration.widget({ widget, block: true, side: 1 }).range(to));
+      else marks.push(Decoration.replace({ widget, block: true }).range(from, to));
+    }
     return Decoration.set(marks, true);
   };
   return StateField.define({
@@ -483,6 +489,24 @@ class WebLinkWidget extends WidgetType {
   }
 }
 
+/** An image that opens larger. `rangeAt` gives the part of the note where its Markdown is. */
+function imageBox(view, { source, label, url }, hooks, rangeAt) {
+  const dom = hooks.createImage({ url, label, onResize: () => view.requestMeasure() });
+  const edit = () => {
+    const { from, to } = rangeAt(view.posAtDOM(dom));
+    const start = from + Math.max(0, view.state.sliceDoc(from, to).indexOf(source));
+    view.dispatch({ selection: { anchor: start, head: start + source.length }, effects: setFocused.of(true) });
+    view.focus();
+  };
+  dom.addEventListener("mousedown", (event) => event.button === 0 && event.preventDefault());
+  dom.addEventListener("click", (event) => {
+    const image = dom.querySelector("img");
+    if (event.altKey || !image) edit();
+    else if (image.naturalWidth) hooks.onOpenImage({ image, label, edit });
+  });
+  return dom;
+}
+
 class ImageWidget extends WidgetType {
   constructor(source, label, url, hooks) {
     super();
@@ -495,20 +519,42 @@ class ImageWidget extends WidgetType {
     return other.source === this.source;
   }
   toDOM(view) {
-    const dom = this.hooks.createImage({ url: this.url, label: this.label, onResize: () => view.requestMeasure() });
-    const edit = () => {
-      const line = view.state.doc.lineAt(view.posAtDOM(dom));
-      const from = line.from + Math.max(0, line.text.indexOf(this.source));
-      view.dispatch({ selection: { anchor: from, head: from + this.source.length } });
-      view.focus();
-    };
-    dom.addEventListener("mousedown", (event) => event.button === 0 && event.preventDefault());
-    dom.addEventListener("click", (event) => {
-      const image = dom.querySelector("img");
-      if (event.altKey || !image) edit();
-      else if (image.naturalWidth) this.hooks.onOpenImage({ image, label: this.label, edit });
-    });
+    return imageBox(view, this, this.hooks, (pos) => view.state.doc.lineAt(pos));
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class GalleryWidget extends WidgetType {
+  constructor(content, hooks) {
+    super();
+    this.content = content;
+    this.hooks = hooks;
+  }
+  eq(other) {
+    return other.content === this.content;
+  }
+  toDOM(view) {
+    const dom = document.createElement("div");
+    dom.className = "cm-gallery";
+    this.updateDOM(dom, view);
     return dom;
+  }
+  // The images already shown are kept: loading them all again at each key typed would be slow.
+  updateDOM(dom, view) {
+    const { showsImage } = this.hooks;
+    const shown = [...dom.children];
+    const range = (pos) => findGalleries(view.state.doc, showsImage).find(({ from, to }) => pos >= from && pos <= to);
+    const boxes = [...this.content.matchAll(IMAGE)].map(([source, label, url]) => {
+      const at = shown.findIndex((box) => box.dataset.source === source);
+      if (at >= 0) return shown.splice(at, 1)[0];
+      const box = imageBox(view, { source, label: label.trim(), url }, this.hooks, range);
+      box.dataset.source = source;
+      return box;
+    });
+    dom.replaceChildren(...boxes);
+    return true;
   }
   ignoreEvent() {
     return true;
@@ -638,6 +684,7 @@ function buildDecorations(view, hooks) {
   const doc = view.state.doc;
   const hidden = Decoration.replace({});
   const editing = (from, to) => view.hasFocus && cursorTouches(view.state, from, to);
+  const galleries = findGalleries(doc, hooks.showsImage);
   for (const { from, to } of view.visibleRanges) {
     let pos = from;
     let inFence = fenceStateBefore(doc, from);
@@ -769,12 +816,16 @@ function buildDecorations(view, hooks) {
           );
         }
 
-        for (const match of line.text.matchAll(MENTION_IMAGE)) {
+        for (const match of line.text.matchAll(IMAGE)) {
           const start = line.from + match.index;
           const end = start + match[0].length;
           const imgUrl = match[2];
           if (hooks.showsImage(imgUrl)) {
             if (insideCode(start, end)) continue;
+            if (galleries.some((gallery) => start >= gallery.from && end <= gallery.to)) {
+              claim(start, end);
+              continue;
+            }
             const widget = new ImageWidget(match[0], match[1].trim(), imgUrl, hooks);
             // While its Markdown is edited, the image stays under it.
             if (editing(start, end)) marks.push(Decoration.widget({ widget, side: 1 }).range(end));

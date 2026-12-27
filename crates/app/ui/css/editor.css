@@ -31,6 +31,17 @@
   border-radius: var(--radius-md);
 }
 
+.note-body .cm-editor .cm-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.note-body .cm-editor .cm-gallery .cm-image {
+  margin: 0;
+}
+
 .note-body .cm-editor .cm-image-missing {
   display: block;
   padding: var(--space-3);

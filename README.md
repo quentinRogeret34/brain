@@ -41,7 +41,7 @@
 - Deux voix au choix : Voxtral, de Mistral, avec ta clé OpenRouter (Mac, Linux et iPhone), ou Whisper et la voix du système, sans rien envoyer (Mac et Linux). Le modèle Whisper se télécharge au premier usage (574 Mo sur Mac, 190 Mo sur Linux).
 
 **Illustrer**
-- Images affichées dans la note : colle-les ou glisse-les depuis le Finder. Les PDF, sons et vidéos deviennent une pastille (10 Mo maximum par fichier). Tout est copié dans la base et suit la synchronisation, sauf avec un Gist GitHub, qui n'accepte que du texte.
+- Images affichées dans la note : colle-les ou glisse-les depuis le Finder. Celles qui se suivent se rangent côte à côte quand leur largeur le permet. Les PDF, sons et vidéos deviennent une pastille (10 Mo maximum par fichier). Tout est copié dans la base et suit la synchronisation, sauf avec un Gist GitHub, qui n'accepte que du texte.
 - Diagrammes Mermaid rendus dans la note, aux couleurs du thème : organigramme, séquence, carte mentale, Gantt, classes, états, entités-relations, chronologie, camembert, quadrant, parcours utilisateur.
 - Éditeur de diagramme avec aperçu en direct et export SVG / PNG.
 - Dessins à main levée Excalidraw, hors ligne, intégrés dans les notes et le canvas.
