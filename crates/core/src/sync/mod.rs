@@ -33,6 +33,8 @@ pub enum SyncConfig {
     None,
     LocalFolder {
         path: String,
+        #[serde(default = "default_sync_key")]
+        file_name: String,
     },
     S3 {
         endpoint: String,
@@ -73,6 +75,27 @@ impl SyncConfig {
             Self::GithubGist { .. } => "github_gist",
         }
     }
+
+    /// The same storage, pointed at an attachment kept next to the snapshot. A Gist only holds text.
+    fn for_attachment(&self, id: &str) -> Option<Self> {
+        let name = format!("brain-file-{id}");
+        let beside = |path: &str| match path.rsplit_once('/') {
+            Some((folder, _)) => format!("{folder}/{name}"),
+            None => name.clone(),
+        };
+        let mut config = self.clone();
+        match &mut config {
+            Self::None | Self::GithubGist { .. } => return None,
+            Self::LocalFolder { file_name, .. } | Self::GoogleDrive { file_name, .. } => *file_name = name,
+            Self::S3 { key, .. } => *key = beside(key.trim()),
+            Self::WebDav { url, .. } => *url = beside(url.trim()),
+        }
+        Some(config)
+    }
+
+    pub fn keeps_attachments(&self) -> bool {
+        self.for_attachment("").is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -101,6 +124,8 @@ pub struct SyncStatus {
 
 pub struct SyncClient {
     client: reqwest::Client,
+    /// An attachment takes longer than the text of the notes.
+    files: reqwest::Client,
 }
 
 impl Default for SyncClient {
@@ -154,8 +179,8 @@ macro_rules! with_provider {
     ($config:expr, None => $none:expr, $provider:ident => $call:expr) => {
         match $config {
             SyncConfig::None => $none,
-            SyncConfig::LocalFolder { path } => {
-                let $provider = LocalFolder { path };
+            SyncConfig::LocalFolder { path, file_name } => {
+                let $provider = LocalFolder { path, file_name };
                 $call
             }
             SyncConfig::S3 { endpoint, region, bucket, key, path_style } => {
@@ -180,11 +205,13 @@ macro_rules! with_provider {
 
 impl SyncClient {
     pub fn new() -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-        Self { client }
+        let client = |seconds| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(seconds))
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new())
+        };
+        Self { client: client(30), files: client(300) }
     }
 
     pub async fn pull_raw(&self, config: &SyncConfig, secrets: &SyncSecrets) -> Result<Option<Vec<u8>>> {
@@ -193,6 +220,16 @@ impl SyncClient {
 
     pub async fn push_raw(&self, config: &SyncConfig, secrets: &SyncSecrets, data: &[u8]) -> Result<()> {
         with_provider!(config, None => Ok(()), provider => provider.push(&self.client, secrets, data).await)
+    }
+
+    pub async fn pull_attachment(&self, config: &SyncConfig, secrets: &SyncSecrets, id: &str) -> Result<Option<Vec<u8>>> {
+        let Some(config) = config.for_attachment(id) else { return Ok(None) };
+        with_provider!(&config, None => Ok(None), provider => provider.pull(&self.files, secrets).await)
+    }
+
+    pub async fn push_attachment(&self, config: &SyncConfig, secrets: &SyncSecrets, id: &str, data: &[u8]) -> Result<()> {
+        let Some(config) = config.for_attachment(id) else { return Ok(()) };
+        with_provider!(&config, None => Ok(()), provider => provider.push(&self.files, secrets, data).await)
     }
 
     pub async fn test_connection(&self, config: &SyncConfig, secrets: &SyncSecrets) -> Result<String> {
@@ -215,6 +252,7 @@ mod tests {
             (
                 SyncConfig::LocalFolder {
                     path: "~/Library/Mobile Documents/com~apple~CloudDocs/Brain".to_string(),
+                    file_name: DEFAULT_SYNC_KEY.to_string(),
                 },
                 "local_folder",
             ),
@@ -285,6 +323,21 @@ mod tests {
                 file_name: DEFAULT_SYNC_KEY.to_string(),
             }
         );
+    }
+
+    #[test]
+    fn attachments_are_kept_next_to_the_snapshot() {
+        let place = |json: serde_json::Value| serde_json::from_value::<SyncConfig>(json).unwrap().for_attachment("ab12");
+        let s3 = |key: &str| serde_json::json!({ "provider": "s3", "endpoint": "e", "region": "r", "bucket": "b", "key": key });
+        assert!(matches!(place(s3("notes/brain-sync.json")), Some(SyncConfig::S3 { key, .. }) if key == "notes/brain-file-ab12"));
+        assert!(matches!(place(s3("brain-sync.json")), Some(SyncConfig::S3 { key, .. }) if key == "brain-file-ab12"));
+        for url in ["https://c.fr/dav/Brain/", "https://c.fr/dav/Brain/custom.json"] {
+            let config = place(serde_json::json!({ "provider": "webdav", "url": url, "username": "u" }));
+            assert!(matches!(config, Some(SyncConfig::WebDav { url, .. }) if url == "https://c.fr/dav/Brain/brain-file-ab12"));
+        }
+        let drive = place(serde_json::json!({ "provider": "google_drive" }));
+        assert!(matches!(drive, Some(SyncConfig::GoogleDrive { file_name, .. }) if file_name == "brain-file-ab12"));
+        assert_eq!(place(serde_json::json!({ "provider": "github_gist" })), None);
     }
 
     #[tokio::test]

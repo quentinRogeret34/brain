@@ -16,6 +16,30 @@
   text-decoration-color: currentColor;
 }
 
+.note-body .cm-editor .cm-image {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: var(--space-2) 0;
+  cursor: pointer;
+}
+
+.note-body .cm-editor .cm-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 560px;
+  border-radius: var(--radius-md);
+}
+
+.note-body .cm-editor .cm-image-missing {
+  display: block;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
 .note-body .cm-editor .cm-h1 {
   padding-top: var(--space-6);
   padding-bottom: var(--space-1);

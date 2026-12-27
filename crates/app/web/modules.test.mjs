@@ -9,6 +9,11 @@ import { NOTE_TEMPLATES, NOTE_TEMPLATE_GROUPS, fillTemplate } from "../ui/js/not
 import { contrast, customTokens } from "../ui/js/shell/custom-theme.js";
 import { extractReminderTag, formatCanonicalTag, parseSpec, stripReminderTags } from "../ui/js/reminders/tags.js";
 
+test("plain text drops the images and keeps the name of a file", () => {
+  const id = "0".repeat(32);
+  assert.equal(plainText(`Vue ![01](https://a.fr/b.jpg)\n[facture.pdf](attachment:${id})`), "Vue \nfacture.pdf");
+});
+
 test("plain text keeps the words and drops the syntax", () => {
   assert.equal(plainText("## Titre\n- [ ] Appeler **Léa** @rappel(demain 9h)\n[[Plan|le plan]] et [[Notes]]"), "Titre\nAppeler Léa \nle plan et Notes");
   assert.equal(plainText("```mermaid\ngraph TD\n```"), "[Diagramme]");

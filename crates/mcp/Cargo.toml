@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 anyhow = "1"
+base64 = "0.22"
 brain-core = { path = "../core" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "6"

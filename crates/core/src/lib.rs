@@ -10,6 +10,7 @@ mod sync;
 mod text;
 mod voice;
 mod voxtral;
+mod web;
 
 pub use agent::{
     AgentEvent, AgentResult, AgentSpec, AgentToolbox, ChatClient, ChatTurn, Citation,
@@ -33,8 +34,8 @@ pub use reminders::{
     parse_reminder_spec, replace_tag_in_body, strip_reminder_tags, upcoming_rituals,
 };
 pub use store::{
-    Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NoteHead, NoteRevision, STATUSES,
-    Scored, Store, Suggestion, SyncEdge, SyncSnapshot, rrf,
+    Attachment, Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NoteHead, NoteRevision, STATUSES,
+    Scored, Store, Suggestion, SyncEdge, SyncSnapshot, MAX_ATTACHMENT_BYTES, attachment_ids, attachment_markdown, rrf,
 };
 pub use sync::{
     DEFAULT_SYNC_KEY, DetectedSyncTarget, S3RequestParams, SignedS3Request, SyncClient, SyncConfig,
@@ -42,3 +43,4 @@ pub use sync::{
 };
 pub use voice::{SpokenCommand, Transcript, VoiceIntent, interpret_voice, route_speech};
 pub use voxtral::Voxtral;
+pub use web::{download, is_public_page, public_client};

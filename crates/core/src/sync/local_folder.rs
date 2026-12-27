@@ -1,8 +1,8 @@
-use super::{DEFAULT_SYNC_KEY, Provider, SyncSecrets};
+use super::{Provider, SyncSecrets, effective_sync_name};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use uuid::Uuid;
 
 pub fn expand_sync_path(raw: &str) -> PathBuf {
@@ -33,18 +33,15 @@ fn expand_tilde(raw: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(trimmed))
 }
 
-fn local_sync_file(dir: &Path) -> PathBuf {
-    dir.join(DEFAULT_SYNC_KEY)
-}
-
 pub(super) struct LocalFolder<'a> {
     pub(super) path: &'a str,
+    pub(super) file_name: &'a str,
 }
 
 impl Provider for LocalFolder<'_> {
     async fn pull(&self, _http: &reqwest::Client, _secrets: &SyncSecrets) -> Result<Option<Vec<u8>>> {
         let dir = expand_tilde(self.path)?;
-        let target = local_sync_file(&dir);
+        let target = dir.join(effective_sync_name(self.file_name));
         match fs::read(&target) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
@@ -57,7 +54,7 @@ impl Provider for LocalFolder<'_> {
         fs::create_dir_all(&dir)
             .with_context(|| format!("création du dossier impossible : {}", dir.display()))?;
         let tmp = dir.join(".brain-sync.tmp");
-        let target = local_sync_file(&dir);
+        let target = dir.join(effective_sync_name(self.file_name));
         fs::write(&tmp, data)
             .with_context(|| format!("écriture temporaire impossible : {}", tmp.display()))?;
         fs::rename(&tmp, &target).with_context(|| {
@@ -85,7 +82,7 @@ impl Provider for LocalFolder<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::SyncClient;
+    use super::super::{DEFAULT_SYNC_KEY, SyncClient};
     use super::super::SyncConfig;
 
     #[tokio::test]
@@ -93,6 +90,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("brain-sync-test-{}", Uuid::new_v4()));
         let config = SyncConfig::LocalFolder {
             path: dir.to_string_lossy().into_owned(),
+            file_name: DEFAULT_SYNC_KEY.to_string(),
         };
         let secrets = SyncSecrets::default();
         let client = SyncClient::new();
@@ -116,6 +114,11 @@ mod tests {
         client.push_raw(&config, &secrets, payload_v2).await.unwrap();
         let pulled_v2 = client.pull_raw(&config, &secrets).await.unwrap();
         assert_eq!(pulled_v2.as_deref(), Some(payload_v2.as_slice()));
+
+        assert_eq!(client.pull_attachment(&config, &secrets, "ab12").await.unwrap(), None);
+        client.push_attachment(&config, &secrets, "ab12", b"\x89PNG").await.unwrap();
+        assert_eq!(client.pull_attachment(&config, &secrets, "ab12").await.unwrap().as_deref(), Some(&b"\x89PNG"[..]));
+        assert_eq!(client.pull_raw(&config, &secrets).await.unwrap().as_deref(), Some(payload_v2.as_slice()));
 
         let _ = fs::remove_dir_all(&dir);
     }

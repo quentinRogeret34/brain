@@ -41,6 +41,7 @@
 - Deux voix au choix : Voxtral, de Mistral, avec ta clé OpenRouter (Mac, Linux et iPhone), ou Whisper et la voix du système, sans rien envoyer (Mac et Linux). Le modèle Whisper se télécharge au premier usage (574 Mo sur Mac, 190 Mo sur Linux).
 
 **Illustrer**
+- Images affichées dans la note : colle-les ou glisse-les depuis le Finder. Les PDF, sons et vidéos deviennent une pastille (10 Mo maximum par fichier). Tout est copié dans la base et suit la synchronisation, sauf avec un Gist GitHub, qui n'accepte que du texte.
 - Diagrammes Mermaid rendus dans la note, aux couleurs du thème : organigramme, séquence, carte mentale, Gantt, classes, états, entités-relations, chronologie, camembert, quadrant, parcours utilisateur.
 - Éditeur de diagramme avec aperçu en direct et export SVG / PNG.
 - Dessins à main levée Excalidraw, hors ligne, intégrés dans les notes et le canvas.
@@ -145,9 +146,11 @@ Pour Claude Desktop, dans `claude_desktop_config.json` :
 }
 ```
 
-Outils exposés : `search_notes`, `list_notes`, `read_note`, `create_note`, `update_note`, `append_to_daily`, `list_boards`, `create_board`, `link_notes`, `get_backlinks`, `related_notes`, `list_tasks`, `list_reminders`, `add_reminder`, `complete_reminder`, `snooze_reminder`, `prepare_tomorrow`.
+Outils exposés : `search_notes`, `list_notes`, `read_note`, `create_note`, `update_note`, `add_attachment`, `read_attachment`, `append_to_daily`, `list_boards`, `create_board`, `link_notes`, `get_backlinks`, `related_notes`, `list_tasks`, `list_reminders`, `add_reminder`, `complete_reminder`, `snooze_reminder`, `prepare_tomorrow`.
 
 Le serveur lit la même base que l'app (variable `BRAIN_DB` pour en utiliser une autre). L'app se met à jour toute seule quand un agent écrit, sans écraser la note en cours d'édition. Les notes privées ne sont jamais exposées.
+
+`add_attachment` copie une image, un PDF, un son ou une vidéo dans une note, depuis une adresse web, un fichier de la machine ou du base64. `read_attachment` le rend à l'agent dans son format d'origine (3 Mo maximum).
 
 ### Brain comme client MCP
 
@@ -224,7 +227,7 @@ Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentiel
 - Une note marquée privée n'est envoyée ni aux modèles (embeddings, chat, agents) ni aux agents MCP.
 - En mode vocal avec Whisper, le son ne quitte pas la machine. Avec Voxtral, tes phrases et les réponses passent par OpenRouter et Mistral, chez des fournisseurs qui ne les conservent pas. Dans les deux cas, le texte d'une question part vers le modèle de chat choisi, comme dans Chat & Agents.
 - Agendas : Brain les lit sans jamais les modifier et garde une copie locale, qui n'est pas synchronisée. Les réunions sont données au modèle de chat quand tu lui parles à voix haute, quand tu passes par un CLI local ou quand il les demande.
-- Liens web : Brain charge la page d'un lien écrit dans une note pour afficher son titre et son image. Le site voit donc une visite venant de ta machine. Rien n'est chargé pour une note privée ni pour une adresse du réseau local.
+- Liens web : Brain charge la page d'un lien écrit dans une note pour afficher son titre et son image. Le site voit donc une visite venant de ta machine. Rien n'est chargé pour une note privée ni pour une adresse du réseau local. Une image en `![nom](https://...)` est chargée de la même façon, à chaque ouverture de la note.
 - Sans clé OpenRouter, tout fonctionne sauf les suggestions IA, la recherche par le sens et les agents.
 
 ## Raccourcis

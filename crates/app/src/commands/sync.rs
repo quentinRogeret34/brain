@@ -1,12 +1,13 @@
 use crate::secrets::{load_sync_secrets, merge_secrets, save_sync_secrets};
-use crate::state::{AppState, CmdResult, err};
+use crate::state::{AppState, CmdResult, err, lock};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use brain_core::{
-    DetectedSyncTarget, Store, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, detect_sync_targets,
+    DetectedSyncTarget, Store, SyncClient, SyncConfig, SyncSecrets, SyncSnapshot, SyncStatus, detect_sync_targets,
     expand_sync_path,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 use tauri::State;
 
 const SYNC_CONFIG_SETTING: &str = "sync_config";
@@ -228,6 +229,53 @@ pub(crate) async fn sync_test(
     state.sync.test_connection(&config, &effective).await.map_err(err)
 }
 
+/// Sends and fetches the images and other files of the notes. Returns how many came in and how many are still waiting:
+/// one that fails must not hold the notes back, and the next sync tries it again.
+async fn sync_attachments(
+    store: &Mutex<Store>,
+    client: &SyncClient,
+    config: &SyncConfig,
+    secrets: &SyncSecrets,
+) -> CmdResult<(usize, usize)> {
+    if !config.keeps_attachments() {
+        return Ok((0, 0));
+    }
+    let target = serde_json::to_string(config).map_err(err)?;
+    let (to_send, to_fetch) = {
+        let store = lock(store);
+        (store.unsent_attachments(&target).map_err(err)?, store.missing_attachments().map_err(err)?)
+    };
+    let (mut fetched, mut waiting) = (0, 0);
+    for id in to_send {
+        let Some(file) = lock(store).attachment(&id).map_err(err)? else { continue };
+        match client.push_attachment(config, secrets, &id, &file.data).await {
+            Ok(()) => lock(store).mark_attachment_sent(&id, &target).map_err(err)?,
+            Err(e) => {
+                eprintln!("attachment {id} not sent: {e:#}");
+                waiting += 1;
+            }
+        }
+    }
+    for id in to_fetch {
+        let kept = match client.pull_attachment(config, secrets, &id).await {
+            Ok(Some(data)) => {
+                let store = lock(store);
+                store.restore_attachment(&id, data).and_then(|()| store.mark_attachment_sent(&id, &target))
+            }
+            Ok(None) => Err(anyhow::anyhow!("not in the storage yet")),
+            Err(e) => Err(e),
+        };
+        match kept {
+            Ok(()) => fetched += 1,
+            Err(e) => {
+                eprintln!("attachment {id} not fetched: {e:#}");
+                waiting += 1;
+            }
+        }
+    }
+    Ok((fetched, waiting))
+}
+
 #[tauri::command]
 pub(crate) async fn sync_now(state: State<'_, AppState>) -> CmdResult<SyncStatus> {
     let config = load_sync_config(&state.store());
@@ -250,6 +298,9 @@ pub(crate) async fn sync_now(state: State<'_, AppState>) -> CmdResult<SyncStatus
         }
         store.export_snapshot(&device_id).map_err(err)?
     };
+    // Before the snapshot, so that another device finds the files of the notes it receives.
+    let (files_fetched, files_waiting) = sync_attachments(&state.store, &state.sync, &config, &secrets).await?;
+    items_merged += files_fetched;
     // The next merge compares the dates of the notes with this one, so it is the date of the export.
     let synced_at = snapshot.exported_at;
     let pulled = remote.is_some();
@@ -267,7 +318,9 @@ pub(crate) async fn sync_now(state: State<'_, AppState>) -> CmdResult<SyncStatus
     let status = SyncStatus {
         ok: true,
         provider: config.provider_name().to_string(),
-        message: if items_merged > 0 {
+        message: if files_waiting > 0 {
+            format!("Notes synchronisées, fichiers en attente : {files_waiting}")
+        } else if items_merged > 0 {
             format!("Synchronisé : {items_merged} élément{plural} fusionné{plural}")
         } else {
             "Synchronisé et à jour".into()
@@ -279,4 +332,36 @@ pub(crate) async fn sync_now(state: State<'_, AppState>) -> CmdResult<SyncStatus
     };
     let _ = state.store().set_json_setting(SYNC_LAST_SETTING, &status);
     Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_image_goes_from_one_device_to_another() {
+        let dir = std::env::temp_dir().join(format!("brain-files-{}", uuid::Uuid::new_v4()));
+        let config: SyncConfig =
+            serde_json::from_value(serde_json::json!({ "provider": "local_folder", "path": dir })).unwrap();
+        let (client, secrets) = (SyncClient::new(), SyncSecrets::default());
+        let sync = |store: &Mutex<Store>| {
+            tauri::async_runtime::block_on(sync_attachments(store, &client, &config, &secrets)).unwrap()
+        };
+        let (mac, phone) = (Mutex::new(Store::open_in_memory().unwrap()), Mutex::new(Store::open_in_memory().unwrap()));
+        let image = lock(&mac).add_attachment(b"\x89PNG image".to_vec()).unwrap();
+        lock(&mac).create_note("Photo", &brain_core::attachment_markdown("photo", &image), None).unwrap();
+        let snapshot = lock(&mac).export_snapshot("mac").unwrap();
+        lock(&phone).merge_snapshot(&snapshot, 0).unwrap();
+
+        assert_eq!(sync(&phone), (0, 1), "the Mac has not sent it yet");
+        assert_eq!(sync(&mac), (0, 0));
+        assert_eq!(sync(&phone), (1, 0));
+        assert_eq!(lock(&phone).attachment(&image.id).unwrap().unwrap(), image);
+
+        let file = dir.join(format!("brain-file-{}", image.id));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!((sync(&mac), sync(&phone)), ((0, 0), (0, 0)));
+        assert!(!file.exists(), "a file already sent is not sent again");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

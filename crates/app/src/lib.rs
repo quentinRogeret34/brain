@@ -26,7 +26,11 @@ fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     logging::start_log(app.path().app_log_dir()?);
     let dir = app.path().app_data_dir()?;
     std::fs::create_dir_all(&dir)?;
-    let store = Arc::new(Mutex::new(Store::open(dir.join("brain.db"))?));
+    let store = Store::open(dir.join("brain.db"))?;
+    if let Err(e) = store.delete_unused_attachments() {
+        eprintln!("unused attachments not deleted: {e}");
+    }
+    let store = Arc::new(Mutex::new(store));
     // Lets a Mac push its sync connection into the iOS container with `devicectl device copy to`.
     let transfer_file = dir.join("sync-transfer.txt");
     if let Ok(code) = std::fs::read_to_string(&transfer_file) {
@@ -114,6 +118,8 @@ pub fn run() {
             commands::links::retarget_links,
             commands::links::dismiss_suggestion,
             commands::links::board_suggestions,
+            commands::attachments::add_attachment,
+            commands::attachments::get_attachment,
             commands::drawings::create_drawing,
             commands::drawings::get_drawing,
             commands::drawings::save_drawing,

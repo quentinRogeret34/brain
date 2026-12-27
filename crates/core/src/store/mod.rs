@@ -1,5 +1,6 @@
 //! The SQLite database of the notes. Each file holds the types and the queries of one domain.
 
+mod attachments;
 mod boards;
 mod calendar;
 mod chat;
@@ -24,6 +25,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use schema::{MIGRATIONS, REMINDERS_MIGRATION, SCHEMA, WIKI_LINKS_MIGRATION};
 
+pub use attachments::{Attachment, MAX_ATTACHMENT_BYTES, attachment_ids, attachment_markdown};
 pub use boards::{Board, BoardNode};
 pub use chat::{ChatMessage, ChatThread};
 pub use drawings::Drawing;

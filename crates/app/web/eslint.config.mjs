@@ -1,6 +1,6 @@
 const browser =
   "window document localStorage navigator location setTimeout clearTimeout setInterval clearInterval requestAnimationFrame matchMedia getComputedStyle " +
-  "crypto performance ResizeObserver IntersectionObserver Event CustomEvent Node Image Blob File URL TextEncoder DOMParser XMLSerializer";
+  "crypto performance ResizeObserver IntersectionObserver Event CustomEvent Node Image Blob File FileReader atob URL TextEncoder DOMParser XMLSerializer";
 
 export default [
   {

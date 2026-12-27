@@ -34,6 +34,7 @@ impl Store {
                 board.updated_at = board.updated_at.max(version + 1);
             }
         }
+        self.restore_backup_files(&backup.files)?;
         self.merge_snapshot(&backup, 0)
     }
 

@@ -187,6 +187,14 @@ END;
 CREATE INDEX items_board ON items(board_id);
 CREATE INDEX edges_target ON edges(target);
 CREATE INDEX dismissed_suggestions_other ON dismissed_suggestions(other_id);
+", "
+CREATE TABLE attachments (
+    id TEXT PRIMARY KEY,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    sent_to TEXT
+);
 "];
 
 // The migration that creates wiki_links; existing bodies must be parsed in Rust once it runs.

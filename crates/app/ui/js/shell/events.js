@@ -164,6 +164,13 @@ export function bindGlobalEvents() {
     }
   });
 
+  // A file dropped outside the editor would open in place of the app.
+  for (const type of ["dragover", "drop"]) {
+    document.addEventListener(type, (event) => {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    });
+  }
+
   document.addEventListener("keyup", (event) => {
     if (event.key === "Meta" || event.key === "Control") document.body.classList.remove("mod-down");
   });

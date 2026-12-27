@@ -344,7 +344,7 @@ mod tests {
                      ALTER TABLE embeddings DROP COLUMN source_updated_at;
                      DROP TABLE dismissed_suggestions; DROP TABLE board_nodes; DROP TABLE drawings;
                      DROP TABLE chat_messages; DROP TABLE chat_threads; DROP TABLE note_revisions;
-                     DROP TABLE reminders; DROP TABLE calendar_events;
+                     DROP TABLE reminders; DROP TABLE calendar_events; DROP TABLE attachments;
                      PRAGMA user_version = 1;",
                 )
                 .unwrap();

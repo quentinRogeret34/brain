@@ -22,6 +22,7 @@ const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
 const MENTION_LINK = /\[@([a-z0-9_]+):([a-z]+)\s+([^\]]+)\]\(([^)\s]+)\)/g;
 const MENTION_CODE = /`@([a-z0-9_]+):([a-z]+)\s+([^`\n]+)`/g;
 const MENTION_IMAGE = /!\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+const ATTACHMENT_LINK = /(?<!!)\[([^\]\n]+)\]\(attachment:([0-9a-f]{32})\)/g;
 const REMINDER_TAG = /@(?:rappel|remind|reminder)\(([^)\n]+)\)/gi;
 const TASK = /^(\s*(?:[-*+]|\d+[.)])\s)\[( |x|X)\]/;
 const HEADING_PREFIX = /^(#{1,6})\s+/;
@@ -315,9 +316,14 @@ class TableWidget extends WidgetType {
   }
 }
 
+/** Whether the cursor is where the user put it. A note opened by a link keeps the focus, but its cursor is only at the start. */
 const editorFocused = StateField.define({
   create: () => false,
-  update: (value, tr) => tr.effects.reduce((focused, effect) => (effect.is(setFocused) ? effect.value : focused), value),
+  update: (value, tr) =>
+    tr.effects.reduce(
+      (focused, effect) => (effect.is(setFocused) ? effect.value : focused),
+      value || ["select", "input", "delete"].some((event) => tr.isUserEvent(event)),
+    ),
   provide: () => EditorView.focusChangeEffect.of((_state, focused) => setFocused.of(focused)),
 });
 
@@ -467,6 +473,64 @@ class WebLinkWidget extends WidgetType {
       event.preventDefault();
       event.stopPropagation();
       if (!event.altKey) return this.hooks.onOpenWebLink(this.url);
+      view.dispatch({ selection: { anchor: view.posAtDOM(chip) + 1 } });
+      view.focus();
+    });
+    return chip;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class ImageWidget extends WidgetType {
+  constructor(source, label, url, hooks) {
+    super();
+    this.source = source;
+    this.label = label;
+    this.url = url;
+    this.hooks = hooks;
+  }
+  eq(other) {
+    return other.source === this.source;
+  }
+  toDOM(view) {
+    const dom = this.hooks.createImage({ url: this.url, label: this.label, onResize: () => view.requestMeasure() });
+    dom.addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const line = view.state.doc.lineAt(view.posAtDOM(dom));
+      const from = line.from + Math.max(0, line.text.indexOf(this.source));
+      view.dispatch({ selection: { anchor: from, head: from + this.source.length } });
+      view.focus();
+    });
+    return dom;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+class FileWidget extends WidgetType {
+  constructor(name, id, hooks) {
+    super();
+    this.name = name;
+    this.id = id;
+    this.hooks = hooks;
+  }
+  eq(other) {
+    return other.name === this.name && other.id === this.id;
+  }
+  toDOM(view) {
+    const chip = this.hooks.createMentionChip({ connector: "local_files", kind: "file", title: this.name, editable: true });
+    chip.classList.add("is-clickable");
+    chip.title = `Enregistrer ${this.name} (⌥clic pour éditer)`;
+    chip.addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.altKey) return this.hooks.onSaveFile(this.id, this.name);
       view.dispatch({ selection: { anchor: view.posAtDOM(chip) + 1 } });
       view.focus();
     });
@@ -705,12 +769,23 @@ function buildDecorations(view, hooks) {
         for (const match of line.text.matchAll(MENTION_IMAGE)) {
           const start = line.from + match.index;
           const end = start + match[0].length;
+          const imgUrl = match[2];
+          if (hooks.showsImage(imgUrl)) {
+            if (insideCode(start, end)) continue;
+            const widget = new ImageWidget(match[0], match[1].trim(), imgUrl, hooks);
+            // While its Markdown is edited, the image stays under it.
+            if (editing(start, end)) marks.push(Decoration.widget({ widget, side: 1 }).range(end));
+            else if (claim(start, end)) marks.push(Decoration.replace({ widget }).range(start, end));
+            continue;
+          }
           if (editing(start, end)) continue;
           if (!claim(start, end)) continue;
-          const imgUrl = match[2];
-          const connector = /drive\.google\.com|googleusercontent\.com/i.test(imgUrl)
-            ? "google_drive"
-            : "local_files";
+          const drive = /drive\.google\.com|googleusercontent\.com/i.test(imgUrl);
+          if (!drive && /^https:/i.test(imgUrl)) {
+            marks.push(Decoration.replace({ widget: new WebLinkWidget({ url: imgUrl, label: match[1].trim() }, hooks) }).range(start, end));
+            continue;
+          }
+          const connector = drive ? "google_drive" : "local_files";
           marks.push(
             Decoration.replace({
               widget: new MentionChipWidget({
@@ -724,6 +799,13 @@ function buildDecorations(view, hooks) {
               }),
             }).range(start, end),
           );
+        }
+
+        for (const match of line.text.matchAll(ATTACHMENT_LINK)) {
+          const start = line.from + match.index;
+          const end = start + match[0].length;
+          if (insideCode(start, end) || editing(start, end) || !claim(start, end)) continue;
+          marks.push(Decoration.replace({ widget: new FileWidget(match[1].trim(), match[2], hooks) }).range(start, end));
         }
 
         const webLinks = [];
@@ -914,6 +996,14 @@ function wikiSource(getNoteTitles) {
   };
 }
 
+/** Text copied from an office app comes with a picture of itself: the text wins. */
+function takeFiles(data, pos, onFiles) {
+  const files = [...(data?.files ?? [])];
+  if (!files.length || (data.types.includes("text/html") && data.getData("text/plain").trim())) return false;
+  onFiles(files, pos);
+  return true;
+}
+
 function selectionToolbar(buttons) {
   return StateField.define({
     create: () => null,
@@ -1087,10 +1177,14 @@ export function create(parent, options = {}) {
     createMentionChip,
     createWebLinkChip,
     onOpenWebLink,
+    showsImage = () => false,
+    createImage,
+    onSaveFile,
+    onFiles = () => {},
     describeReminder,
     completeReminder,
   } = options;
-  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, onReminderClick, describeReminder, createMentionChip, createWebLinkChip, onOpenWebLink, version: blockVersion };
+  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, onReminderClick, describeReminder, createMentionChip, createWebLinkChip, onOpenWebLink, showsImage, createImage, onSaveFile, version: blockVersion };
 
   const extensions = () => [
     history(),
@@ -1159,6 +1253,9 @@ export function create(parent, options = {}) {
       }
     }),
     EditorView.domEventHandlers({
+      paste: (event, view) => takeFiles(event.clipboardData, view.state.selection.main.head, onFiles),
+      drop: (event, view) =>
+        takeFiles(event.dataTransfer, view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? view.state.doc.length, onFiles),
       mousedown(event, view) {
         const task = event.target.closest(".cm-task");
         if (task) {
@@ -1187,7 +1284,7 @@ export function create(parent, options = {}) {
     view,
     getDoc: () => view.state.doc.toString(),
     setDoc(text) {
-      view.setState(EditorState.create({ doc: text, extensions: [editorFocused.init(() => view.hasFocus), extensions()] }));
+      view.setState(EditorState.create({ doc: text, extensions: extensions() }));
     },
     focus(atStart = false) {
       view.focus();

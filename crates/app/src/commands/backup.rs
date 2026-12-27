@@ -22,7 +22,7 @@ impl From<MergeReport> for BackupImportResult {
 
 fn snapshot(state: &AppState) -> CmdResult<SyncSnapshot> {
     let device_id = state.device_id()?;
-    state.store().export_snapshot(&device_id).map_err(err)
+    state.store().export_backup(&device_id).map_err(err)
 }
 
 fn import(state: &AppState, json: &[u8]) -> CmdResult<BackupImportResult> {

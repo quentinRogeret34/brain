@@ -1,3 +1,4 @@
+use super::attachments::BackupFile;
 use super::boards::{Board, BoardNode};
 use super::drawings::Drawing;
 use super::items::{BLANK, ITEM_COLUMNS, Item, row_to_item};
@@ -36,9 +37,17 @@ pub struct SyncSnapshot {
     pub reminders: Vec<SyncReminder>,
     #[serde(default)]
     pub deletions: Vec<SyncDeletion>,
+    /// Only in a backup: a sync sends the files apart, one by one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<BackupFile>,
 }
 
 impl Store {
+    /// Everything in one file, attachments included.
+    pub fn export_backup(&self, device_id: &str) -> Result<SyncSnapshot> {
+        Ok(SyncSnapshot { files: self.backup_files()?, ..self.export_snapshot(device_id)? })
+    }
+
     /// Exports a full snapshot of boards, items (including trashed), edges, board_nodes, and drawings.
     /// Two devices with the same content export the same lists, in the same order.
     pub fn export_snapshot(&self, device_id: &str) -> Result<SyncSnapshot> {
@@ -138,6 +147,7 @@ impl Store {
             drawings,
             reminders,
             deletions,
+            files: Vec::new(),
         })
     }
 }

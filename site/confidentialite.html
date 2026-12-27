@@ -46,14 +46,14 @@
         <li>Les agents en ligne de commande que tu relies (Claude Code, Gemini CLI, Codex, Antigravity) reçoivent le texte nécessaire à ta demande et suivent leur propre politique.</li>
         <li>Les connecteurs et serveurs MCP que tu branches ne reçoivent que les requêtes que tu lances.</li>
         <li>La synchronisation envoie une copie de tes données vers le stockage que tu as choisi : un dossier, un bucket S3, un serveur WebDAV, un Gist GitHub secret ou Google Drive.</li>
-        <li>Quand une note contient un lien web, Brain charge la page pour afficher son titre, son icône et son image. Le site voit une visite venant de ta machine, mais ne reçoit rien de ta note. Rien n'est chargé pour une note privée.</li>
+        <li>Quand une note contient un lien web, Brain charge la page pour afficher son titre, son icône et son image. Le site voit une visite venant de ta machine, mais ne reçoit rien de ta note. Les images du web placées dans une note sont chargées de la même façon. Rien n'est chargé pour une note privée.</li>
         <li>Au lancement, Brain consulte la dernière version publiée sur GitHub pour proposer les mises à jour.</li>
       </ul>
       <p>Une note marquée privée n'est envoyée ni aux modèles, ni aux agents, ni aux serveurs MCP.</p>
 
       <h2>Google Drive</h2>
-      <p>Si tu connectes Google Drive, Brain demande l'accès <code>drive.appdata</code> : un dossier caché, réservé à Brain, dans ton Drive. Brain y lit et y écrit un seul fichier, <code>brain-sync.json</code>, qui contient tes notes, boards et rappels. Avec cet accès, Brain ne voit aucun de tes autres fichiers.</p>
-      <p>Si tu indiques un dossier Drive précis à la place, Brain demande l'accès à ton Drive pour pouvoir écrire dans ce dossier, et n'y lit ou n'écrit que son fichier de synchronisation.</p>
+      <p>Si tu connectes Google Drive, Brain demande l'accès <code>drive.appdata</code> : un dossier caché, réservé à Brain, dans ton Drive. Brain y lit et y écrit <code>brain-sync.json</code>, qui contient tes notes, boards et rappels, et un fichier <code>brain-file-...</code> pour chaque image ou document ajouté à une note. Avec cet accès, Brain ne voit aucun de tes autres fichiers.</p>
+      <p>Si tu indiques un dossier Drive précis à la place, Brain demande l'accès à ton Drive pour pouvoir écrire dans ce dossier, et n'y lit ou n'écrit que ses fichiers de synchronisation.</p>
       <p>Les données de Google Drive ne circulent qu'entre ta machine et Google : elles ne sont ni vendues, ni partagées, ni utilisées pour entraîner des modèles d'IA, ni lues par un humain.</p>
 
       <h2>Google Agenda</h2>

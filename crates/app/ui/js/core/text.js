@@ -11,6 +11,7 @@ export function plainText(markdown) {
     .replace(/^\s*```.*$\n?/gm, "")
     .replace(/^\s*\|[\s:|-]+\|\s*$\n?/gm, "")
     .replace(/^\s*\|(.+)\|\s*$/gm, (_, cells) => cells.split("|").map((cell) => cell.trim()).join(" · "))
+    .replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, "")
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
     .replace(/\[\[([^\]]+)\]\]/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")

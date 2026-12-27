@@ -1,8 +1,11 @@
 //! MCP server (stdio, JSON-RPC 2.0) exposing Brain notes to agents such as Claude Code.
 
 use anyhow::{Context, Result, anyhow, bail};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use brain_core::{
-    Item, OpenRouter, Store, format_canonical_tag, french_daily_title, parse_reminder_spec, rrf,
+    Item, MAX_ATTACHMENT_BYTES, OpenRouter, Store, attachment_ids, attachment_markdown, download, expand_sync_path,
+    format_canonical_tag, french_daily_title, parse_reminder_spec, rrf,
 };
 use chrono::{Duration, Local, NaiveDate};
 use serde_json::{Value, json};
@@ -12,10 +15,14 @@ use std::path::PathBuf;
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const DEFAULT_MODEL: &str = "openai/text-embedding-3-small";
 const SEARCH_MIN_SCORE: f32 = 0.3;
+// Agents refuse heavier images.
+const MAX_READ_BYTES: usize = 3 * 1024 * 1024;
 const INSTRUCTIONS: &str = "Brain est la base de notes personnelle de l'utilisateur. Les notes sont en Markdown ; \
 [[Titre]] crée un lien vers une autre note ; @rappel(YYYY-MM-DD HH:MM) ou @rappel(YYYY-MM-DD HH:MM | daily) \
 programme un rappel avec notification ; un bloc ```mermaid contient un diagramme Mermaid ; \
-un bloc ```drawing contient l'identifiant d'un dessin Excalidraw (son texte est inclus par read_note). \
+un bloc ```drawing contient l'identifiant d'un dessin Excalidraw (son texte est inclus par read_note) ; \
+![nom](attachment:id) montre une image gardée dans Brain : ajoute-la avec add_attachment plutôt que par un lien vers le web, \
+et regarde-la avec read_attachment. \
 Les notes sont rangées dans des boards. Cherche avant de créer pour éviter les doublons. \
 Les notes marquées privées ne sont jamais exposées.";
 
@@ -69,6 +76,26 @@ fn tools() -> Value {
             "Modifie une note : nouveau titre, corps remplacé, ou texte ajouté à la fin (append).",
             json!({ "id": string("Identifiant"), "title": string("Nouveau titre"), "body": string("Nouveau corps complet"), "append": string("Texte à ajouter à la fin") }),
             &["id"]
+        ),
+        tool(
+            "add_attachment",
+            "Copie un fichier dans une note : image (PNG, JPEG, GIF, WebP, HEIC, AVIF), PDF, son (MP3, M4A, WAV) ou vidéo (MP4, MOV), 10 Mo maximum. Donne une seule source : url, path ou data. Renvoie le Markdown du fichier.",
+            json!({
+                "id": string("Identifiant de la note"),
+                "title": string("Titre exact de la note"),
+                "url": string("Adresse web publique du fichier, que Brain télécharge"),
+                "path": string("Chemin du fichier sur cette machine"),
+                "data": string("Contenu du fichier en base64"),
+                "name": string("Nom ou description, affiché si l'image manque"),
+                "append": { "type": "boolean", "description": "Ajouter le fichier à la fin de la note (true par défaut). Avec false, place toi-même le Markdown renvoyé avec update_note." }
+            }),
+            &[]
+        ),
+        tool(
+            "read_attachment",
+            "Renvoie une image, un PDF ou un son d'une note, dans son format d'origine.",
+            json!({ "id": string("Identifiant de la note"), "title": string("Titre exact de la note"), "attachment": string("Identifiant du fichier, après attachment: dans la note") }),
+            &["attachment"]
         ),
         tool(
             "append_to_daily",
@@ -227,6 +254,8 @@ impl Server {
             "read_note" => self.render_note(&self.note(args)?).map(Value::String),
             "create_note" => self.create_note(args),
             "update_note" => self.update_note(args),
+            "add_attachment" => self.add_attachment(args),
+            "read_attachment" => self.read_attachment(args),
             "append_to_daily" => self.append_to_daily(args),
             "list_boards" => self.list_boards(),
             "create_board" => {
@@ -289,6 +318,51 @@ impl Server {
             self.store.save_revision(&item.id, "Avant modification par un agent")?;
         }
         self.summary(&self.store.update_item(&item.id, title, &body)?)
+    }
+
+    fn add_attachment(&self, args: &Value) -> Result<Value> {
+        let item = self.note(args)?;
+        let sources = ["url", "path", "data"].map(|key| str_arg(args, key));
+        let (data, source) = match sources {
+            [Some(url), None, None] => {
+                let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+                (runtime.block_on(download(url, MAX_ATTACHMENT_BYTES))?, url.split(['?', '#']).next().unwrap_or(url))
+            }
+            [None, Some(path), None] => {
+                let file = expand_sync_path(path);
+                let size = std::fs::metadata(&file).with_context(|| format!("fichier introuvable : {path}"))?.len();
+                if size > MAX_ATTACHMENT_BYTES as u64 {
+                    bail!("fichier trop lourd : {} Mo maximum", MAX_ATTACHMENT_BYTES / 1024 / 1024);
+                }
+                (std::fs::read(&file)?, path)
+            }
+            [None, None, Some(data)] => (STANDARD.decode(data.trim()).context("data n'est pas du base64")?, ""),
+            _ => bail!("indique une seule source : url, path ou data"),
+        };
+        let attachment = self.store.add_attachment(data)?;
+        let name = str_arg(args, "name").or_else(|| source.rsplit(['/', '\\']).next()).unwrap_or_default();
+        let markdown = attachment_markdown(name, &attachment);
+        if args["append"].as_bool().unwrap_or(true) {
+            self.update_note(&json!({ "id": item.id, "append": markdown }))?;
+        }
+        Ok(json!({ "note": item.id, "attachment": attachment.id, "mime_type": attachment.mime, "markdown": markdown }))
+    }
+
+    /// An MCP content block. The file has to be in a note that the agent may read.
+    fn read_attachment(&self, args: &Value) -> Result<Value> {
+        let id = str_arg(args, "attachment").context("attachment manquant")?.trim_start_matches("attachment:");
+        if !attachment_ids(&self.note(args)?.body).contains(id) {
+            bail!("cette note ne contient pas le fichier {id}");
+        }
+        let file = self.store.attachment(id)?.context("fichier absent de cet appareil : il arrivera avec la synchronisation")?;
+        if file.data.len() > MAX_READ_BYTES {
+            bail!("fichier trop lourd pour être lu par un agent : {} Mo maximum", MAX_READ_BYTES / 1024 / 1024);
+        }
+        let data = STANDARD.encode(&file.data);
+        Ok(match file.mime.split('/').next() {
+            Some(kind @ ("image" | "audio")) => json!({ "type": kind, "data": data, "mimeType": file.mime }),
+            _ => json!({ "type": "resource", "resource": { "uri": format!("attachment:{id}"), "mimeType": file.mime, "blob": data } }),
+        })
     }
 
     fn append_to_daily(&self, args: &Value) -> Result<Value> {
@@ -457,6 +531,7 @@ impl Server {
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 Ok(match self.call(name, &args) {
                     Ok(Value::String(text)) => json!({ "content": [{ "type": "text", "text": text }] }),
+                    Ok(block) if name == "read_attachment" => json!({ "content": [block] }),
                     Ok(value) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }] }),
                     Err(error) => json!({ "content": [{ "type": "text", "text": error.to_string() }], "isError": true }),
                 })
@@ -526,6 +601,38 @@ mod tests {
 
         server.call("update_note", &json!({ "id": note.id, "append": "suite" })).unwrap();
         assert_eq!(server.store.get_item(&note.id).unwrap().unwrap().body, "après\n\nsuite");
+    }
+
+    #[test]
+    fn a_file_goes_into_a_note_and_comes_back_with_its_type() {
+        let server = server();
+        let note = server.store.create_note("Photo", "avant", None).unwrap();
+        let path = std::env::temp_dir().join(format!("brain-{}.pdf", note.id));
+        std::fs::write(&path, b"%PDF-1.7").unwrap();
+        let png = STANDARD.encode(b"\x89PNG image");
+        let added = server.call("add_attachment", &json!({ "id": note.id, "data": png, "name": "Vue" })).unwrap();
+        let pdf = server.call("add_attachment", &json!({ "id": note.id, "path": path, "append": false })).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let body = server.store.get_item(&note.id).unwrap().unwrap().body;
+        assert_eq!(body, format!("avant\n\n{}", added["markdown"].as_str().unwrap()));
+        assert!(pdf["markdown"].as_str().unwrap().starts_with("[brain-"));
+
+        let read = |attachment: &Value| {
+            let params = json!({ "name": "read_attachment", "arguments": { "id": note.id, "attachment": attachment } });
+            server.handle(&json!({ "id": 1, "method": "tools/call", "params": params })).unwrap()["result"].clone()
+        };
+        assert_eq!(read(&added["attachment"]), json!({ "content": [{ "type": "image", "data": png, "mimeType": "image/png" }] }));
+        assert_eq!(read(&pdf["attachment"])["isError"], true, "not in the note");
+        server.call("update_note", &json!({ "id": note.id, "append": pdf["markdown"] })).unwrap();
+        assert_eq!(read(&pdf["attachment"])["content"][0]["resource"]["mimeType"], "application/pdf");
+
+        for wrong in [json!({}), json!({ "data": png, "url": "https://a.fr/b.png" }), json!({ "data": "dGV4dGU=" }), json!({ "url": "http://127.0.0.1/a.png" })] {
+            let mut args = wrong.clone();
+            args["id"] = json!(note.id);
+            assert!(server.call("add_attachment", &args).is_err(), "{wrong}");
+        }
+        server.store.set_private(&note.id, true).unwrap();
+        assert!(read(&added["attachment"])["content"][0]["text"].as_str().unwrap().contains("privée"));
     }
 
     #[test]
