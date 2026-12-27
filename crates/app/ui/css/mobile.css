@@ -115,6 +115,14 @@ body.is-mobile .desktop-only {
     padding-right: 52px;
   }
 
+  .board-add {
+    top: var(--space-3);
+  }
+
+  .board-add ~ .sidebar-hint {
+    padding-right: 52px;
+  }
+
   .board-row .board-more {
     top: 0;
     opacity: 1;

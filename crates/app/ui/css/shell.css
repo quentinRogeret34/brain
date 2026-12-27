@@ -91,6 +91,7 @@
 }
 
 .sidebar-section {
+  position: relative;
   padding-top: var(--space-3);
 }
 
@@ -106,8 +107,20 @@
   color: var(--text-secondary);
 }
 
-.section-head .icon-btn {
-  margin-left: auto;
+/* On the first row of the tree, "Sans board", or beside the hint when there is no board. */
+.board-add {
+  position: absolute;
+  top: calc(var(--space-3) + 4px);
+  right: var(--space-1);
+  z-index: 1;
+}
+
+.board-add ~ .sidebar-hint {
+  padding-right: var(--space-8);
+}
+
+.is-loose .nav-item {
+  padding-right: var(--space-8);
 }
 
 .nav-list {
