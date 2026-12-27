@@ -496,14 +496,17 @@ class ImageWidget extends WidgetType {
   }
   toDOM(view) {
     const dom = this.hooks.createImage({ url: this.url, label: this.label, onResize: () => view.requestMeasure() });
-    dom.addEventListener("mousedown", (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      event.stopPropagation();
+    const edit = () => {
       const line = view.state.doc.lineAt(view.posAtDOM(dom));
       const from = line.from + Math.max(0, line.text.indexOf(this.source));
       view.dispatch({ selection: { anchor: from, head: from + this.source.length } });
       view.focus();
+    };
+    dom.addEventListener("mousedown", (event) => event.button === 0 && event.preventDefault());
+    dom.addEventListener("click", (event) => {
+      const image = dom.querySelector("img");
+      if (event.altKey || !image) edit();
+      else if (image.naturalWidth) this.hooks.onOpenImage({ image, label: this.label, edit });
     });
     return dom;
   }
@@ -1179,12 +1182,13 @@ export function create(parent, options = {}) {
     onOpenWebLink,
     showsImage = () => false,
     createImage,
+    onOpenImage,
     onSaveFile,
     onFiles = () => {},
     describeReminder,
     completeReminder,
   } = options;
-  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, onReminderClick, describeReminder, createMentionChip, createWebLinkChip, onOpenWebLink, showsImage, createImage, onSaveFile, version: blockVersion };
+  const hooks = { renderBlock, onBlockClick, onOpenLink, isResolved, onReminderClick, describeReminder, createMentionChip, createWebLinkChip, onOpenWebLink, showsImage, createImage, onOpenImage, onSaveFile, version: blockVersion };
 
   const extensions = () => [
     history(),

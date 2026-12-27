@@ -1,23 +1,28 @@
-import { $ } from "../core/dom.js";
+import { $, el } from "../core/dom.js";
 import { closeFloating } from "../core/menu.js";
 
 const VIEWER_PADDING = 16;
 const VIEWER_MAX_ZOOM = 5;
-const viewer = { svg: null, width: 0, height: 0, x: 0, y: 0, zoom: 1, fit: 1, pointers: new Map(), isTap: false, lastTap: null, edit: null };
+const viewer = { content: null, width: 0, height: 0, x: 0, y: 0, zoom: 1, fit: 1, pointers: new Map(), isTap: false, lastTap: null, edit: null };
 
 export function openDiagramViewer(svg, edit) {
+  const box = el("div");
+  box.innerHTML = svg;
+  const content = box.querySelector("svg");
+  const { width, height } = content.viewBox.baseVal;
+  openViewer({ content, width, height, label: "Diagramme", edit });
+}
+
+/** Shows an SVG or an image as large as the window allows, with zoom. */
+export function openViewer({ content, width, height, label, edit }) {
   closeFloating();
-  const stage = $("#viewer-stage");
-  stage.innerHTML = svg;
-  viewer.svg = stage.querySelector("svg");
-  viewer.edit = edit;
-  viewer.lastTap = null;
+  Object.assign(viewer, { content, width, height, edit, lastTap: null });
   viewer.pointers.clear();
-  const { width, height } = viewer.svg.viewBox.baseVal;
-  Object.assign(viewer, { width, height });
-  viewer.svg.setAttribute("width", width);
-  viewer.svg.setAttribute("height", height);
-  viewer.svg.style.maxWidth = "none";
+  content.setAttribute("width", width);
+  content.setAttribute("height", height);
+  content.style.maxWidth = "none";
+  $("#viewer-stage").replaceChildren(content);
+  $("#diagram-viewer").setAttribute("aria-label", label);
   $("#diagram-viewer").showModal();
   fitDiagram();
 }
@@ -34,7 +39,7 @@ function placeDiagram(zoom, x, y) {
   viewer.zoom = zoom;
   viewer.x = place(x, viewer.width * zoom, stage.clientWidth);
   viewer.y = place(y, viewer.height * zoom, stage.clientHeight);
-  viewer.svg.style.transform = `translate(${viewer.x}px, ${viewer.y}px) scale(${zoom})`;
+  viewer.content.style.transform = `translate(${viewer.x}px, ${viewer.y}px) scale(${zoom})`;
   $("#viewer-zoom-fit").textContent = `${Math.round(zoom * 100)} %`;
 }
 
@@ -46,7 +51,7 @@ function zoomDiagram(factor, at, pan = { x: 0, y: 0 }) {
 
 function zoomDiagramFromCenter(factor) {
   const stage = $("#viewer-stage");
-  viewer.svg.classList.add("is-animated");
+  viewer.content.classList.add("is-animated");
   zoomDiagram(factor, { x: stage.clientWidth / 2, y: stage.clientHeight / 2 });
 }
 
@@ -66,7 +71,7 @@ function onViewerPointerDown(event) {
   viewer.isTap = viewer.pointers.size === 0;
   viewer.pointers.set(event.pointerId, { ...point, start: point });
   event.currentTarget.setPointerCapture(event.pointerId);
-  viewer.svg.classList.remove("is-animated");
+  viewer.content.classList.remove("is-animated");
 }
 
 function onViewerPointerMove(event) {
@@ -89,9 +94,17 @@ function onViewerPointerUp(event) {
     return;
   }
   viewer.lastTap = null;
-  viewer.svg.classList.add("is-animated");
+  viewer.content.classList.add("is-animated");
   const target = viewer.zoom > viewer.fit * 1.05 ? viewer.fit : Math.max(1, viewer.fit * 2);
   zoomDiagram(target / viewer.zoom, pointer);
+}
+
+/** On a trackpad, a pinch comes as a wheel with Ctrl held. */
+function onViewerWheel(event) {
+  event.preventDefault();
+  viewer.content.classList.remove("is-animated");
+  if (event.ctrlKey || event.metaKey) zoomDiagram(Math.exp(-event.deltaY * 0.01), viewerPoint(event));
+  else zoomDiagram(1, viewerPoint(event), { x: -event.deltaX, y: -event.deltaY });
 }
 
 export function bindDiagramViewer() {
@@ -100,6 +113,7 @@ export function bindDiagramViewer() {
   viewerStage.addEventListener("pointermove", onViewerPointerMove);
   viewerStage.addEventListener("pointerup", onViewerPointerUp);
   viewerStage.addEventListener("pointercancel", onViewerPointerUp);
+  viewerStage.addEventListener("wheel", onViewerWheel, { passive: false });
   new ResizeObserver(() => {
     if (!$("#diagram-viewer").open) return;
     if (viewer.zoom === viewer.fit) fitDiagram();

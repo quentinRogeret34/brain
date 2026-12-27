@@ -2,6 +2,7 @@ import { call } from "../core/backend.js";
 import { el } from "../core/dom.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
+import { openViewer } from "../diagrams/viewer.js";
 import { editor } from "./editor.js";
 
 const REFERENCE = "attachment:";
@@ -16,7 +17,7 @@ export function showsImage(url) {
 const load = (id) => call("get_attachment", { id });
 
 export function createImage({ url, label, onResize }) {
-  const image = el("img", { alt: label, title: label, draggable: "false", referrerpolicy: "no-referrer", onload: onResize });
+  const image = el("img", { alt: label, title: `Agrandir ${label} (⌥clic pour éditer)`, draggable: "false", referrerpolicy: "no-referrer", onload: onResize });
   const box = el("span", { class: "cm-image" }, image);
   const fail = () => {
     box.replaceChildren(el("span", { class: "cm-image-missing", text: `Image indisponible : ${label}` }));
@@ -26,6 +27,11 @@ export function createImage({ url, label, onResize }) {
   if (!url.startsWith(REFERENCE)) image.src = url;
   else load(url.slice(REFERENCE.length)).then((file) => (file ? (image.src = `data:${file.mime};base64,${file.data}`) : fail()), fail);
   return box;
+}
+
+export function openImage({ image, label, edit }) {
+  const content = el("img", { src: image.src, alt: label, draggable: "false", referrerpolicy: "no-referrer" });
+  openViewer({ content, width: image.naturalWidth, height: image.naturalHeight, label, edit });
 }
 
 /** Saved rather than opened: the file can come from an agent. */

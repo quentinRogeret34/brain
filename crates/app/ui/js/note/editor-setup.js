@@ -9,7 +9,7 @@ import { openDiagramEditor } from "../diagrams/editor.js";
 import { DIAGRAM_TEMPLATES } from "../diagrams/templates.js";
 import { openEditorInsertPicker, openInlineTagMenu } from "../reminders/picker.js";
 import { completeReminderQuery, describeReminderTag } from "../reminders/tags.js";
-import { createImage, insertFiles, saveAttachment, showsImage } from "./attachments.js";
+import { createImage, insertFiles, openImage, saveAttachment, showsImage } from "./attachments.js";
 import { createEditor, editor } from "./editor.js";
 import { hoverLink } from "./link-preview.js";
 import { onEdit } from "./note.js";
@@ -45,6 +45,7 @@ export function bindEditor() {
     onOpenWebLink: (url) => openWebLink(url),
     showsImage: (url) => showsImage(url),
     createImage: (image) => createImage(image),
+    onOpenImage: (image) => openImage(image),
     onSaveFile: (id, name) => saveAttachment(id, name),
     onFiles: (files, pos) => insertFiles(files, pos),
     describeReminder: (tag, done) => describeReminderTag(tag, done),

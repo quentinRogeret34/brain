@@ -175,6 +175,19 @@
   display: flex;
 }
 
+/* The buttons of the window sit in its top left corner. */
+body:not(.is-mobile) .diagram-viewer {
+  width: calc(100vw - 2 * var(--space-8));
+  height: calc(100dvh - 2 * var(--space-8));
+  margin: auto;
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+}
+
+body:not(.is-mobile) .viewer-stage {
+  cursor: grab;
+}
+
 .viewer-bar {
   display: flex;
   align-items: center;
@@ -201,14 +214,14 @@
   -webkit-touch-callout: none;
 }
 
-.viewer-stage svg {
+.viewer-stage > * {
   position: absolute;
   top: 0;
   left: 0;
   transform-origin: 0 0;
 }
 
-.viewer-stage svg.is-animated {
+.viewer-stage > .is-animated {
   transition: transform var(--dur-slow) var(--ease-out);
 }
 

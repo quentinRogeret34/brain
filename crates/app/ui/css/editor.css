@@ -21,7 +21,7 @@
   width: fit-content;
   max-width: 100%;
   margin: var(--space-2) 0;
-  cursor: pointer;
+  cursor: zoom-in;
 }
 
 .note-body .cm-editor .cm-image img {

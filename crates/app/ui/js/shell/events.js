@@ -202,7 +202,7 @@ export function bindGlobalEvents() {
     toast(due ? "Rappel programmé" : "Ajouté à la note du jour", { icon: due && "bell", detail: due, action: "Ouvrir", onAction: () => openNote(item.id) });
   });
 
-  for (const dlgId of ["palette", "board-dialog", "explore", "settings", "connectors", "diagram-dialog"]) {
+  for (const dlgId of ["palette", "board-dialog", "explore", "settings", "connectors", "diagram-dialog", "diagram-viewer"]) {
     const dlg = document.getElementById(dlgId);
     dlg?.addEventListener("click", (event) => {
       if (event.target === dlg) dlg.close("cancel");
