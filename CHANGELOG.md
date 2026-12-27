@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.0 - 2026-12-27
+
+- Images : celles qui se suivent dans une note s'affichent côte à côte quand leur largeur le permet. Une image large garde sa ligne. Écris un texte entre deux images pour les séparer.
+- Menu : le bouton « + » qui crée un board est maintenant sur la ligne « Sans board ». La liste des boards remonte d'autant.
+
 ## 0.20.0 - 2026-12-27
 
 - Chat : le bandeau des agents disparaît. Tape `@` pour en appeler un : `@Rédacteur`, `@Recherche`, `@Mermaid`, `@Classifieur` ou `@Coach`. L'agent répond à ce message, puis le chat reprend la main.
