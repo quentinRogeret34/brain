@@ -115,6 +115,12 @@ pub fn run() {
             commands::links::resolve_or_create,
             commands::links::link_mention,
             commands::pages::fetch_page_head,
+            commands::browser::summarize_link,
+            commands::browser::set_link_summary,
+            #[cfg(target_os = "macos")]
+            commands::browser::chrome_connected,
+            #[cfg(target_os = "macos")]
+            commands::browser::connect_chrome,
             commands::links::retarget_links,
             commands::links::dismiss_suggestion,
             commands::links::board_suggestions,

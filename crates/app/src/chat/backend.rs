@@ -1,7 +1,7 @@
 use crate::chat::context::NoteBudget;
 use crate::chat::toolbox::StoreToolbox;
 use crate::state::{AppState, CmdResult, lock};
-use brain_core::{AgentEvent, AgentResult, ChatClient, ChatTurn, Store, run_cli_agent};
+use brain_core::{AgentEvent, AgentResult, ChatClient, ChatTurn, Store, run_cli_agent, summarize_with_cli};
 use std::sync::{Arc, Mutex};
 
 /// Who answers the chat: an API that calls tools on the notes, or a command line tool of this machine.
@@ -35,6 +35,13 @@ impl Backend {
 
     pub(crate) fn note_budget(&self) -> NoteBudget {
         if self.has_tools() { NoteBudget::API } else { NoteBudget::CLI }
+    }
+
+    pub(crate) async fn summarize(self, page: &str) -> anyhow::Result<String> {
+        match self {
+            Self::Api(client) => client.summarize(page).await,
+            Self::Cli { id, model } => summarize_with_cli(&id, model.as_deref(), page).await,
+        }
     }
 
     pub(crate) async fn run(

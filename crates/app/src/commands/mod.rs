@@ -6,6 +6,7 @@
 pub(crate) mod attachments;
 pub(crate) mod backup;
 pub(crate) mod boards;
+pub(crate) mod browser;
 pub(crate) mod calendar;
 pub(crate) mod chat;
 pub(crate) mod connectors;

@@ -1,0 +1,105 @@
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#fffefc, #21201e);
+  --field: light-dark(#f5f3ef, #272523);
+  --border: light-dark(#d8d3cb, #4a4640);
+  --text: light-dark(#1c1a17, #eeebe5);
+  --text-secondary: light-dark(#5c574f, #b6b0a6);
+  --accent: light-dark(#2c6a61, #73b8ac);
+  --on-accent: light-dark(#ffffff, #0e1e1b);
+  --danger: light-dark(#b3261e, #ff8a80);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  width: 320px;
+  margin: 0;
+  padding: 16px;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: var(--text);
+  font: 14px/1.45 system-ui, sans-serif;
+}
+
+form {
+  display: grid;
+  gap: 12px;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+input:not([type="checkbox"]),
+select,
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+button {
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+form:not([hidden]) + #status:not(:empty) {
+  margin-top: 12px;
+}
+
+#status.is-error {
+  color: var(--danger);
+}

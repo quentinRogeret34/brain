@@ -22,6 +22,7 @@
 - [Captures](#captures)
 - [Installation](#installation)
 - [Brain et les agents (MCP)](#brain-et-les-agents-mcp)
+- [Extension Chrome](#extension-chrome)
 - [Développement](#développement)
 - [Architecture](#architecture)
 - [Données et confidentialité](#données-et-confidentialité)
@@ -156,6 +157,15 @@ Le serveur lit la même base que l'app (variable `BRAIN_DB` pour en utiliser une
 
 « Connecteurs », en bas de la barre latérale : ajoute un serveur en commande locale (`npx`, `uvx`, `docker`...) ou en HTTP (Streamable HTTP). Les jetons et variables d'environnement vont dans le trousseau. Choisis un outil, remplis le formulaire généré depuis son schéma, puis crée une note avec le résultat ou insère-le dans la note ouverte.
 
+## Extension Chrome
+
+Sur Mac, l'extension enregistre la page ouverte dans Brain, même quand l'app est fermée.
+
+1. Dans Chrome, ouvre `chrome://extensions`, active le mode développeur, clique sur « Charger l'extension non empaquetée » et choisis le dossier `extension/` de ce dépôt.
+2. Dans Brain, ouvre Réglages > Intégrations et clique sur « Connecter Chrome ».
+
+L'icône de Brain, ou ⌥⇧B, ouvre une fenêtre avec le titre, le board, un commentaire et la case « Privée ». La page devient une note : adresse, commentaire, texte sélectionné, puis texte de l'article en Markdown (titres, listes, code et tableaux, sans les menus, les images ni les adresses des liens), coupé vers 20 000 caractères. Une adresse déjà enregistrée n'est pas ajoutée deux fois. Dans la note, « Résumer » ajoute un résumé IA avec le moteur de chat des réglages. D'un PDF ou d'une page interne de Chrome, seuls le titre, l'adresse et le commentaire sont gardés.
+
 ## Développement
 
 Prérequis : Rust stable (édition 2024), CMake et Clang (pour whisper.cpp), sous Linux `libasound2-dev`, et, seulement pour reconstruire les bundles JavaScript, Node 20+.
@@ -207,7 +217,8 @@ crates/
             reminders, calendar, chat, connectors, sync, diagrams, canvas, voice ; main.js lance tout
       css/  tokens.css et un fichier par partie, dans l'ordre d'index.html
     web/  sources des bundles (CodeMirror, Mermaid, Excalidraw), build esbuild, lint et tests
-  mcp/    binaire brain-mcp : serveur MCP stdio (JSON-RPC, sans SDK)
+  mcp/    binaire brain-mcp : serveur MCP stdio (JSON-RPC, sans SDK) et pont de l'extension Chrome
+extension/ extension Chrome (Manifest V3, sans build ; vendor/ contient Readability et Turndown)
 docs/     captures du README
 DESIGN.md design system : tokens, composants, thèmes
 ```
@@ -227,6 +238,7 @@ Le design system est décrit dans [DESIGN.md](DESIGN.md). L'étude concurrentiel
 - Une note marquée privée n'est envoyée ni aux modèles (embeddings, chat, agents) ni aux agents MCP.
 - En mode vocal avec Whisper, le son ne quitte pas la machine. Avec Voxtral, tes phrases et les réponses passent par OpenRouter et Mistral, chez des fournisseurs qui ne les conservent pas. Dans les deux cas, le texte d'une question part vers le modèle de chat choisi, comme dans Chat & Agents.
 - Agendas : Brain les lit sans jamais les modifier et garde une copie locale, qui n'est pas synchronisée. Les réunions sont données au modèle de chat quand tu lui parles à voix haute, quand tu passes par un CLI local ou quand il les demande.
+- Extension Chrome : elle ne lit une page que lorsque tu cliques dessus, et la donne à Brain sur ta machine. Le texte suit ensuite les règles de toute note : il est synchronisé, et part vers OpenRouter pour l'indexation si une clé est réglée, sauf si la note est privée.
 - Liens web : Brain charge la page d'un lien écrit dans une note pour afficher son titre et son image. Le site voit donc une visite venant de ta machine. Rien n'est chargé pour une note privée ni pour une adresse du réseau local. Une image en `![nom](https://...)` est chargée de la même façon, à chaque ouverture de la note.
 - Sans clé OpenRouter, tout fonctionne sauf les suggestions IA, la recherche par le sens et les agents.
 

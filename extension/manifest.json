@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Brain",
+  "description": "Enregistre la page ouverte dans Brain.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmMf6SKe+qtrfKDYsmxAOTJtpURvRFl20ulQ+rOosYQ80r0o3KGYnjA7OhIpT3jZwyYrt8bceckZNedBt9vYgqYGxVvv/CMzI2jDH2XPRNdGae8JsxE2Jz3CRS+71G/fFNIeRU3/5t5JsDVbt57rocIPXSzuSP4NrMRUc95uCxUbceiCRBfLdV1HFj+hqwtvVQuM9wHIVjw9K/vXuh9QeXBQ7oT0bLKuzdq/GeX1/pq0szYhw6Gma804nnGVXZuYkk4vHXvLSzXHtJHrU+CFX03AQnCJsBTf+oGiDfbsW37d+Vb5j42En7QbG7ngb/Dqn/ljiEOpuwTsojf6MQbiulQIDAQAB",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "icons": { "32": "icons/32.png", "128": "icons/128.png" },
+  "action": { "default_title": "Enregistrer dans Brain", "default_popup": "popup.html" },
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+B" } }
+  }
+}

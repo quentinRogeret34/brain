@@ -18,7 +18,7 @@ pub use agent::{
 };
 pub use cli_agent::{
     CliBackendInfo, detect_cli_backends, parse_cli_json_line, parse_cli_proposals,
-    pick_auto_backend, resolve_binary, run_cli_agent,
+    pick_auto_backend, resolve_binary, run_cli_agent, summarize_with_cli,
 };
 pub use calendar::{CalendarEvent, GOOGLE_CALENDAR_SCOPE};
 pub use connectors::{
@@ -34,8 +34,8 @@ pub use reminders::{
     parse_reminder_spec, replace_tag_in_body, strip_reminder_tags, upcoming_rituals,
 };
 pub use store::{
-    Attachment, Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NoteHead, NoteRevision, STATUSES,
-    Scored, Store, Suggestion, SyncEdge, SyncSnapshot, MAX_ATTACHMENT_BYTES, attachment_ids, attachment_markdown, rrf,
+    Attachment, Board, BoardNode, ChatMessage, ChatThread, Drawing, Item, MergeReport, NewLink, NoteHead, NoteRevision, STATUSES,
+    Scored, Store, Suggestion, SyncEdge, SyncSnapshot, MAX_ATTACHMENT_BYTES, attachment_ids, attachment_markdown, page_text, rrf,
 };
 pub use sync::{
     DEFAULT_SYNC_KEY, DetectedSyncTarget, S3RequestParams, SignedS3Request, SyncClient, SyncConfig,

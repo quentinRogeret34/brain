@@ -18,6 +18,7 @@ import { discardDraft, setDraft } from "./draft.js";
 import { editor } from "./editor.js";
 import { renderInspector } from "./inspector.js";
 import { hidePreview } from "./link-preview.js";
+import { renderSummaryButton } from "./link-summary.js";
 import { refreshNoteLinks } from "./links.js";
 import { refreshAi } from "./related.js";
 import { flushSave, scheduleSave } from "./save.js";
@@ -107,6 +108,7 @@ function renderNoteChrome() {
   $("#pin-note").hidden = !note.pinned_at;
   $("#private-note").hidden = !note.private;
   updateNoteBell(note);
+  renderSummaryButton();
   refreshChatContext();
 }
 

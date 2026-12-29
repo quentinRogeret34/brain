@@ -1,5 +1,5 @@
 use crate::agent::{
-    AgentEvent, AgentResult, ChatTurn, Proposal, ToolStep, agent_system_prompt, web_search,
+    AgentEvent, AgentResult, ChatTurn, Proposal, SUMMARY_AGENT, ToolStep, agent_system_prompt, web_search,
 };
 use anyhow::{Context, Result, bail};
 use futures_util::future::join;
@@ -92,6 +92,7 @@ pub fn pick_auto_backend(has_api_key: bool, is_local_api: bool) -> String {
 
 fn proposal_instructions(agent_id: &str) -> &'static str {
     match agent_id {
+        SUMMARY_AGENT => "",
         "redacteur" => "\nSi tu proposes une modification de la note, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"edit_note\",\"title\":\"Modification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"new_title\":\"...\",\"new_body\":\"...\"}}\n```\nnew_body remplace toute la note. Pour ajouter un texte à la fin, ou si tu n'as qu'une version coupée de la note, utilise plutôt :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Ajout proposé\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"...\"}}\n```",
         "mermaid" => "\nSi tu proposes un diagramme à insérer dans la note active, ajoute à la fin un bloc exact :\n```brain-proposal\n{\"kind\":\"insert_snippet\",\"title\":\"Diagramme Mermaid\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"snippet\":\"```mermaid\\n...\\n```\"}}\n```",
         "classifieur" => "\nAjoute à la fin un bloc exact avec tes recommandations :\n```brain-proposal\n{\"kind\":\"classify_note\",\"title\":\"Classification proposée\",\"summary\":\"...\",\"payload\":{\"item_id\":\"<id>\",\"board_name\":\"...\",\"status\":\"active\",\"pin\":false,\"links\":[\"Titre\"]}}\n```",
@@ -382,6 +383,10 @@ async fn stream_cli_answer(cmd: Command, backend: &str, on_event: &impl Fn(Agent
         );
     }
     Ok(text)
+}
+
+pub async fn summarize_with_cli(backend: &str, model: Option<&str>, page: &str) -> Result<String> {
+    Ok(run_cli_agent(backend, model, SUMMARY_AGENT, &[], "", page, |_| {}).await?.content)
 }
 
 #[allow(clippy::too_many_arguments)]

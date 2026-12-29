@@ -673,7 +673,7 @@ fn find_tags_in_line(line: &str) -> Vec<(String, String)> {
     found
 }
 
-fn match_reminder_keyword(tail: &str) -> Option<(usize, &str)> {
+pub(crate) fn match_reminder_keyword(tail: &str) -> Option<(usize, &str)> {
     let lower = tail.to_ascii_lowercase();
     for kw in ["rappel", "reminder", "remind"] {
         if lower.starts_with(kw) && tail.as_bytes().get(kw.len()) == Some(&b'(') {

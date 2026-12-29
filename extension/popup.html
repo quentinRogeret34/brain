@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <title>Enregistrer dans Brain</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <form id="form" hidden>
+      <label>Titre <input id="title" autocomplete="off" /></label>
+      <label>Board <select id="board"></select></label>
+      <label>Commentaire <textarea id="comment" rows="3"></textarea></label>
+      <p id="selection" class="hint" hidden>Le texte sélectionné sera cité dans la note.</p>
+      <p id="no-text" class="hint" hidden>Le texte de cette page n'est pas lisible : seule son adresse est gardée.</p>
+      <label class="check"><input type="checkbox" id="private" /> Privée : jamais envoyée à l'IA</label>
+      <button id="save">Enregistrer</button>
+    </form>
+    <p id="status" role="status">Connexion à Brain...</p>
+  </body>
+</html>

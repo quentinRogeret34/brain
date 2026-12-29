@@ -11,7 +11,7 @@ mod web_search;
 pub use citations::extract_citations;
 pub use client::ChatClient;
 pub use web_search::web_search;
-pub(crate) use prompts::agent_system_prompt;
+pub(crate) use prompts::{SUMMARY_AGENT, agent_system_prompt};
 
 use anyhow::Result;
 use chrono::NaiveDate;

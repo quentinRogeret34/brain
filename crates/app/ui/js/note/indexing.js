@@ -1,4 +1,5 @@
 import { invoke } from "../core/backend.js";
+import { onOutsideChange } from "../core/notes.js";
 import { state } from "../core/state.js";
 import { changedChars } from "../core/text.js";
 import { toast } from "../core/toast.js";
@@ -38,4 +39,5 @@ function indexLater({ id, title, body }) {
 
 export function bindIndexing() {
   onNoteSaved(indexLater);
+  onOutsideChange(indexPending);
 }

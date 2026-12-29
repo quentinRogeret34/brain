@@ -1,5 +1,7 @@
 //! MCP server (stdio, JSON-RPC 2.0) exposing Brain notes to agents such as Claude Code.
 
+mod chrome;
+
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -553,6 +555,9 @@ fn main() -> Result<()> {
     let server = Server { store: Store::open(&path)? };
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
+    if chrome::is_caller(std::env::args().nth(1)) {
+        return chrome::answer_one(&server.store, &mut stdin.lock(), &mut stdout);
+    }
     for line in stdin.lock().lines() {
         let line = line?;
         if line.trim().is_empty() {

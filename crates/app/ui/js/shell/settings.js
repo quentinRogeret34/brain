@@ -1,4 +1,5 @@
 import { refreshChatBackend } from "../chat/backend.js";
+import { bindChromeCard, renderChromeCard } from "../connectors/chrome.js";
 import { renderMcpServerInfo } from "../connectors/mcp-servers.js";
 import { call, invoke } from "../core/backend.js";
 import { $, el } from "../core/dom.js";
@@ -30,7 +31,7 @@ export const SETTINGS_SECTIONS = {
   },
   integrations: {
     title: "Intégrations & MCP",
-    sub: "Donne accès à Brain à tes agents IA.",
+    sub: "Donne accès à Brain à Chrome et à tes agents IA.",
   },
   app: {
     title: "Application",
@@ -119,6 +120,7 @@ export async function openSettings(section) {
   }
   renderThemePicker();
   renderMcpServerInfo();
+  renderChromeCard();
   if ($("#ritual-settings")) renderReminderSettings($("#ritual-settings"));
   if ($("#sync-settings")) renderSyncSettings($("#sync-settings"));
   setSettingsTab(typeof section === "string" ? section : activeSettingsTab);
@@ -158,6 +160,7 @@ export function bindSettings() {
   $("#open-settings").addEventListener("click", () => openSettings());
   $("#settings-close")?.addEventListener("click", () => $("#settings").close("cancel"));
   $("#chat-backend")?.addEventListener("change", updateChatBackendFields);
+  bindChromeCard();
   document.querySelectorAll(".settings-tab").forEach((btn) =>
     btn.addEventListener("click", () => setSettingsTab(btn.dataset.settingsTab)),
   );

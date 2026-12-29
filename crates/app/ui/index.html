@@ -275,6 +275,10 @@
                 <span class="status-dot"></span>
                 <span id="note-status-name"></span>
               </button>
+              <button class="btn btn-secondary btn-sm" id="summarize-link" hidden title="Ajouter un résumé IA de la page en haut de la note">
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles" /></svg>
+                <span class="btn-label">Résumer</span>
+              </button>
               <button class="btn btn-secondary btn-sm" id="prepare-tomorrow-btn" hidden title="Ouvrir la note de demain et reporter les tâches non terminées">
                 <svg class="icon" aria-hidden="true"><use href="#i-sunrise" /></svg>
                 <span class="btn-label">Préparer demain</span>
@@ -739,6 +743,14 @@
 
               <!-- Section: Intégrations & MCP -->
               <section class="settings-panel" data-settings-panel="integrations" role="tabpanel" hidden>
+                <div class="settings-card settings-card-inline" id="chrome-card" hidden>
+                  <div>
+                    <h4 class="settings-card-title">Extension Chrome</h4>
+                    <p class="field-hint" id="chrome-hint"></p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="connect-chrome"></button>
+                </div>
+
                 <div class="settings-card desktop-only">
                   <div class="settings-card-head">
                     <h4 class="settings-card-title">Serveur MCP de Brain</h4>

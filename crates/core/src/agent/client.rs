@@ -1,9 +1,10 @@
-use super::prompts::build_system_prompt;
+use super::prompts::{SUMMARY_AGENT, agent_system_prompt, build_system_prompt};
 use super::run::Run;
-use super::stream::ToolCall;
+use super::stream::{SseAccumulator, ToolCall};
 use super::tools::tool_definitions;
 use super::{AgentEvent, AgentResult, AgentToolbox, ChatTurn, DEFAULT_BASE_URL};
 use anyhow::{Context, Result, bail};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -72,6 +73,17 @@ impl ChatClient {
             }
         }
         Ok(run.finish())
+    }
+
+    pub async fn summarize(&self, page: &str) -> Result<String> {
+        let messages = conversation(&agent_system_prompt(SUMMARY_AGENT), &[], page);
+        let mut stream = self.request(&messages, None).await?.bytes_stream();
+        let mut answer = SseAccumulator::default();
+        while let Some(chunk) = stream.next().await {
+            answer.push_chunk(&chunk.context("erreur pendant le streaming de la réponse")?, &mut |_| {});
+        }
+        answer.finish(&mut |_| {});
+        Ok(answer.into_parts().0)
     }
 
     async fn request(&self, messages: &[Value], tools: Option<&Vec<Value>>) -> Result<reqwest::Response> {
