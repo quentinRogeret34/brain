@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.1 - 2026-12-29
+
+- Images : celles qui arrivent par la synchronisation s'affichent dans la note déjà ouverte. Il fallait la rouvrir.
+
 ## 0.22.0 - 2026-12-29
 
 - Extension Chrome (Mac) : enregistre la page ouverte dans Brain, avec un commentaire et le texte sélectionné, même quand l'app est fermée. La page devient une note du board « Liens » et se retrouve avec ⌘K. Coche « Privée » pour qu'elle ne parte jamais vers l'IA. Pour l'installer, suis le README.

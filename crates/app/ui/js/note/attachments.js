@@ -1,5 +1,6 @@
 import { call } from "../core/backend.js";
 import { el } from "../core/dom.js";
+import { onOutsideChange } from "../core/notes.js";
 import { state } from "../core/state.js";
 import { toast } from "../core/toast.js";
 import { openViewer } from "../diagrams/viewer.js";
@@ -14,6 +15,9 @@ export function showsImage(url) {
   return url.startsWith("https://") && !DRIVE.test(url) && !state.note?.private;
 }
 
+/** How to show an image whose file was not on this device, by box. */
+const retries = new WeakMap();
+
 const load = (id) => call("get_attachment", { id });
 
 export function createImage({ url, label, onResize }) {
@@ -24,9 +28,26 @@ export function createImage({ url, label, onResize }) {
     onResize();
   };
   image.addEventListener("error", fail);
-  if (!url.startsWith(REFERENCE)) image.src = url;
-  else load(url.slice(REFERENCE.length)).then((file) => (file ? (image.src = `data:${file.mime};base64,${file.data}`) : fail()), fail);
+  if (!url.startsWith(REFERENCE)) {
+    image.src = url;
+    return box;
+  }
+  const show = async () => {
+    const file = await load(url.slice(REFERENCE.length)).catch(() => null);
+    if (!file) return fail();
+    box.replaceChildren(image);
+    image.src = `data:${file.mime};base64,${file.data}`;
+  };
+  retries.set(box, show);
+  show();
   return box;
+}
+
+/** The files of a note can come after its text, while it is open. */
+export function bindAttachments() {
+  onOutsideChange(() => {
+    for (const missing of document.querySelectorAll(".cm-image-missing")) retries.get(missing.parentElement)?.();
+  });
 }
 
 export function openImage({ image, label, edit }) {

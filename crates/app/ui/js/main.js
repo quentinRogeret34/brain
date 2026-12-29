@@ -25,6 +25,7 @@ import { bindNoteActions } from "./note/actions.js";
 import { discardStaleDraft } from "./note/draft.js";
 import { bindEditor } from "./note/editor-setup.js";
 import { bindExplore } from "./note/explore.js";
+import { bindAttachments } from "./note/attachments.js";
 import { bindLinkSummary } from "./note/link-summary.js";
 import { bindIndexing, indexPending } from "./note/indexing.js";
 import { bindInspector } from "./note/inspector.js";
@@ -84,6 +85,7 @@ function bindAll() {
   bindAutosave();
   bindIndexing();
   bindLinkSummary();
+  bindAttachments();
   bindNoteLinks();
   bindReminderViews();
 
