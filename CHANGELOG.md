@@ -1,6 +1,6 @@
 # Changelog
 
-## À venir
+## 0.22.0 - 2026-12-29
 
 - Extension Chrome (Mac) : enregistre la page ouverte dans Brain, avec un commentaire et le texte sélectionné, même quand l'app est fermée. La page devient une note du board « Liens » et se retrouve avec ⌘K. Coche « Privée » pour qu'elle ne parte jamais vers l'IA. Pour l'installer, suis le README.
 - Liens enregistrés : le bouton « Résumer » ajoute un résumé IA en haut de la note.
