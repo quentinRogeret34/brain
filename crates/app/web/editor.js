@@ -238,6 +238,14 @@ function findBlocks(doc) {
   return blocks;
 }
 
+/** CodeMirror measures a widget without its margins: the space around a block goes inside, or clicks below it land on a later line. */
+function spaced(block) {
+  const dom = document.createElement("div");
+  dom.className = "cm-block-space";
+  dom.append(block);
+  return dom;
+}
+
 class BlockWidget extends WidgetType {
   constructor(block, hooks) {
     super();
@@ -267,7 +275,7 @@ class BlockWidget extends WidgetType {
       view.dispatch({ selection: { anchor: target } });
       view.focus();
     });
-    return dom;
+    return spaced(dom);
   }
   ignoreEvent() {
     return true;
@@ -305,7 +313,7 @@ class TableWidget extends WidgetType {
     source.addEventListener("click", () => editTableSource(view, table));
     tools.append(source);
     dom.append(body, tools);
-    return dom;
+    return spaced(dom);
   }
   updateDOM(dom) {
     syncTable(dom.querySelector("table"), this.content, this.hooks.isResolved);

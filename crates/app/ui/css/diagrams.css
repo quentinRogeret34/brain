@@ -1,6 +1,9 @@
+.note-body .cm-editor .cm-block-space {
+  padding: var(--space-3) 0;
+}
+
 .note-body .cm-editor .cm-block {
   position: relative;
-  margin: var(--space-3) 0;
   padding: var(--space-5);
   border-radius: var(--radius-lg);
   background: var(--surface);

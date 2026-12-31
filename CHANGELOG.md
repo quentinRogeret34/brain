@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.2 - 2026-12-31
+
+- Éditeur : un clic sous un tableau, un diagramme ou un dessin place le curseur au bon endroit. Il tombait plus bas, un peu plus à chaque bloc.
+
 ## 0.22.1 - 2026-12-29
 
 - Images : celles qui arrivent par la synchronisation s'affichent dans la note déjà ouverte. Il fallait la rouvrir.
