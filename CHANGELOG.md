@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.22.3 - 2027-01-01
+
+- Éditeur : les `**` ne restent plus affichés autour d'un gras qui contient de l'italique, un lien ou un rappel. Même correction dans les tableaux et le chat.
+- Éditeur : les `_` de `_italique_` et de `__gras__` sont masqués, comme les `*`.
+
 ## 0.22.2 - 2026-12-31
 
 - Éditeur : un clic sous un tableau, un diagramme ou un dessin place le curseur au bon endroit. Il tombait plus bas, un peu plus à chaque bloc.

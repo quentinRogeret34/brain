@@ -11,12 +11,14 @@ import {
 } from "@codemirror/view";
 import { EditorSelection, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore, redo, undo } from "@codemirror/commands";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { autocompletion, closeBrackets, completionKeymap, startCompletion } from "@codemirror/autocomplete";
 import { Tag, styleTags, tags as t } from "@lezer/highlight";
+import { EM, STRONG } from "../ui/js/core/text.js";
 import { findWebLinks } from "../ui/js/core/web-links.js";
 import { IMAGE, findGalleries } from "./gallery.js";
+import { inlineMarks } from "./inline-marks.js";
 import { setCell, tableCells } from "./table-text.js";
 
 const WIKI_LINK = /\[\[([^\[\]\n|]+)(\|[^\[\]\n]+)?\]\]/g;
@@ -27,12 +29,6 @@ const REMINDER_TAG = /@(?:rappel|remind|reminder)\(([^)\n]+)\)/gi;
 const TASK = /^(\s*(?:[-*+]|\d+[.)])\s)\[( |x|X)\]/;
 const HEADING_PREFIX = /^(#{1,6})\s+/;
 const QUOTE_PREFIX = /^>\s?/;
-const INLINE_SYNTAX = [
-  { regex: /`([^`\n]+)`/g, open: 1, close: 1 },
-  { regex: /\*\*([^*\n]+)\*\*/g, open: 2, close: 2 },
-  { regex: /~~([^~\n]+)~~/g, open: 2, close: 2 },
-  { regex: /(?<!\*)\*([^*\n]+)\*(?!\*)/g, open: 1, close: 1 },
-];
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const refreshLinks = StateEffect.define();
@@ -42,13 +38,16 @@ const FENCE_OPEN = /^```\s*(mermaid|drawing)\s*$/;
 const FENCE_CLOSE = /^```\s*$/;
 const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const TABLE_RULE = /^\s*\|(?:\s*:?-+:?\s*\|)+\s*$/;
-const CELL_INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|~~([^~]+)~~|\*([^*]+)\*|\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]|\[([^\]]+)\]\([^)\s]+\)/g;
+const CELL_INLINE = new RegExp(
+  `${/`([^`]+)`/.source}|${STRONG.source}|~~([^~]+)~~|${EM.source}|${/\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]|\[([^\]]+)\]\([^)\s]+\)/.source}`,
+  "g",
+);
 
 function inlineNodes(text, isResolved) {
   const nodes = [];
   const wrapIn = (tag, content) => {
     const node = document.createElement(tag);
-    node.textContent = content;
+    node.append(...[content].flat());
     nodes.push(node);
     return node;
   };
@@ -58,9 +57,9 @@ function inlineNodes(text, isResolved) {
     nodes.push(text.slice(last, match.index));
     last = match.index + whole.length;
     if (code) wrapIn("code", code);
-    else if (strong) wrapIn("strong", strong);
-    else if (strike) wrapIn("s", strike);
-    else if (emphasis) wrapIn("em", emphasis);
+    else if (strong) wrapIn("strong", inlineNodes(strong, isResolved));
+    else if (strike) wrapIn("s", inlineNodes(strike, isResolved));
+    else if (emphasis) wrapIn("em", inlineNodes(emphasis, isResolved));
     else if (label) nodes.push(label);
     else {
       const link = wrapIn("span", alias ?? title);
@@ -690,6 +689,7 @@ function buildDecorations(view, hooks) {
   const { isResolved, onReminderClick, describeReminder, createMentionChip } = hooks;
   const marks = [];
   const doc = view.state.doc;
+  const tree = syntaxTree(view.state);
   const hidden = Decoration.replace({});
   const editing = (from, to) => view.hasFocus && cursorTouches(view.state, from, to);
   const galleries = findGalleries(doc, hooks.showsImage);
@@ -870,26 +870,17 @@ function buildDecorations(view, hooks) {
           marks.push(Decoration.replace({ widget: new FileWidget(match[1].trim(), match[2], hooks) }).range(start, end));
         }
 
-        const webLinks = [];
         for (const link of findWebLinks(line.text)) {
           const start = line.from + link.from;
           const end = line.from + link.to;
-          if (insideCode(start, end) || editing(start, end) || !isFree(start, end)) continue;
-          webLinks.push([start, end]);
+          if (insideCode(start, end) || editing(start, end) || !claim(start, end)) continue;
           marks.push(Decoration.replace({ widget: new WebLinkWidget(link, hooks) }).range(start, end));
         }
-        const cutsWebLink = (a, b) => webLinks.some(([x, y]) => a < y && b > x);
 
-        for (const { regex, open, close } of INLINE_SYNTAX) {
-          for (const match of line.text.matchAll(regex)) {
-            const start = line.from + match.index;
-            const end = start + match[0].length;
-            if (editing(start, end)) continue;
-            if (cutsWebLink(start, start + open) || cutsWebLink(end - close, end)) continue;
-            if (!claim(start, end)) continue;
-            marks.push(hidden.range(start, start + open));
-            marks.push(hidden.range(end - close, end));
-          }
+        // Only the markers are claimed: a passage can hold another one, a link or a reminder.
+        for (const passage of inlineMarks(tree, line.from, line.to)) {
+          if (editing(passage.from, passage.to) || !passage.marks.every(([a, b]) => isFree(a, b))) continue;
+          for (const [a, b] of passage.marks) marks.push(hidden.range(a, b));
         }
       }
       pos = line.to + 1;
@@ -906,7 +897,9 @@ function decorations(hooks) {
       }
       update(update) {
         const forced = update.transactions.some((tr) => tr.effects.some((e) => e.is(refreshLinks)));
-        if (update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged || forced) {
+        // A long note is parsed in several steps: each one can reveal new markers.
+        const parsed = syntaxTree(update.startState) !== syntaxTree(update.state);
+        if (update.docChanged || update.viewportChanged || update.selectionSet || update.focusChanged || parsed || forced) {
           this.decorations = buildDecorations(update.view, hooks);
         }
       }

@@ -2,6 +2,7 @@ import { createMentionChip } from "../connectors/mention-chip.js";
 import { el, icon } from "../core/dom.js";
 import { openLink } from "../core/routes.js";
 import { findByTitle } from "../core/state.js";
+import { EM, STRONG } from "../core/text.js";
 import { AGENT_MENTION } from "./agents.js";
 
 function parseMentionLabel(raw) {
@@ -62,10 +63,14 @@ export function renderUserMentions(text) {
   return frag;
 }
 
+const INLINE = new RegExp(
+  `${/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|`([^`\n]+)`/.source}|${STRONG.source}|${EM.source}|${/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/.source}`,
+  "g",
+);
+
 export function renderInline(text) {
   const frag = document.createDocumentFragment();
-  const tokenRe =
-    /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  const tokenRe = new RegExp(INLINE);
   let last = 0;
   let match;
   while ((match = tokenRe.exec(text)) !== null) {
@@ -82,9 +87,9 @@ export function renderInline(text) {
         frag.append(el("code", { class: "chat-inline-code", text: match[3] }));
       }
     } else if (match[4] !== undefined) {
-      frag.append(el("strong", { class: "chat-strong", text: match[4] }));
+      frag.append(el("strong", { class: "chat-strong" }, renderInline(match[4])));
     } else if (match[5] !== undefined) {
-      frag.append(el("em", { text: match[5] }));
+      frag.append(el("em", {}, renderInline(match[5])));
     } else if (match[6] !== undefined && match[7] !== undefined) {
       const mention = parseMentionLabel(match[6]);
       if (mention && createMentionChip) {

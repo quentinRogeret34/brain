@@ -1,5 +1,8 @@
 export const NOTE_LINK = /\[\[([^\[\]\n|]+)(?:\|[^\[\]\n]+)?\]\]/g;
 export const TASK_LINE = /^(\s*[-*+] )\[( |x|X)\] (.*)$/;
+/** Bold that can hold italics, and italics that can hold bold. */
+export const STRONG = /\*\*((?:[^*\n]|\*[^*\n]+\*)+?)\*\*/;
+export const EM = /\*((?:[^*\n]|\*\*[^*\n]+\*\*)+)\*/;
 
 export const normalize = (title) => title.trim().split(/\s+/).join(" ").toLowerCase();
 
